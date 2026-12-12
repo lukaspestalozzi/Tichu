@@ -173,10 +173,11 @@ The prototype needs no paid Apple account. Installs expire after 7 days.
 
 Revisit when: the prototype fails as described above; Q says a table only needs to work where Wi-Fi exists (then the simpler Wi-Fi link wins on effort); or Q already works in Kotlin and prefers it, in which case Kotlin Multiplatform is a defensible choice, at the cost of a younger BLE library.
 
-Open for Q:
+Q's decisions on 2026-12-12:
 
-- Must a table work where there is no Wi-Fi (train, hut, outdoors)?
-- Which of Dart, Kotlin and TypeScript does Q already use?
+- A table must work where there is no Wi-Fi. This rules out the local Wi-Fi link as the v1 link and leaves BLE.
+- Q has no language preference, so the "Q's skills" criterion stays equal for all stacks.
+- The prototype is written in Flutter. The stack and the link are confirmed or dropped when the prototype results are in.
 
 ## What this evaluation does not know
 
