@@ -28,6 +28,23 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 
 ## OKRs
 <!-- open -->
+
+[ASSUMPTION: objectives, key results and all bands are the PM's proposal of 2026-12-12. Q has not reacted to them.]
+
+**Objective 1: A complete, correct Tichu match runs on the phone.**
+**Objective 2: The strongest bot is a real opponent.**
+**Objective 3: Four phones play one match over Bluetooth with no server.**
+
+| ID | Measure | Passable | Good | Excellent | How it is measured | Epics |
+|----|---------|----------|------|-----------|--------------------|-------|
+| OKR-1 — Rule correctness | Simulated bot-only matches in a row with no rule violation and no crash | 1,000 | 10,000 | 100,000 | Headless simulation run in CI, read at each release | E01 |
+| OKR-2 — Bot ladder | Match win rate of each difficulty level against the level below (lowest level against random legal play), over 1,000 simulated matches | 55 % | 65 % | 75 % | Headless simulation, read when a bot changes | E02 |
+| OKR-3 — Bot against humans | Matches the strongest bot pair wins against Q and a human partner | 3 of 10 | 5 of 10 | 7 of 10 | Q counts 10 matches by hand | E02 |
+| OKR-4 — Bot move time | Longest time a bot takes for one move on a phone | 3 s | 1.5 s | 0.5 s | Timing log in a debug build | E02 |
+| OKR-5 — Bluetooth match completion | Matches with 4 phones (iPhone and Android mixed) that finish with no unrecovered drop | 3 of 5 | 5 of 5 | 10 of 10 | Q counts test matches with friends | E03 |
+| OKR-6 — Time to table | Time from "create game" until 4 players are seated | 60 s | 30 s | 15 s | Stopwatch during the same test matches | E03 |
+
+Counter-metric: OKR-4 keeps OKR-2 and OKR-3 honest. A stronger bot that makes players wait is not a win.
 <!-- What the delivery must prove, graded before anything is built. Ask what the user wants shown or proven when this ships, and who will judge it, in a message that proposes nothing, so their answer is not anchored on yours. Once they have answered, propose the key results with all three bands filled in, grounded in this domain and in what the journeys and epics suggest, each marked as your proposal for the user to react to and sharpen: most people freeze when asked for graded numbers from a blank page. A key result is a business outcome, or a quality the product must show, such as speed, reliability, accuracy, cost or adoption. One to three objectives, each an outcome in a sentence, with its key results in a table: OKR-N, the measure, where it stands today when known, then a column for each of three bands, Passable (the floor to ship: below it the release is held or rolled back), Good (the target for this delivery) and Excellent (the long-horizon stretch, which shows where the design must leave room), how production will measure it and when it is read, and the epics that move it. No key result stands until it names how it will be measured; one nobody can measure is cut or becomes an open question. A band the user has not reacted to stays tagged as yours. Press when the three sit so close they are one target, when Passable is where things already stand, or when every key result counts output shipped and none counts what changed for the user. Then the counter-metrics, each naming the key result it keeps honest. Done when the user could grade the finished delivery Passable, Good or Excellent from this table alone. -->
 
 ## Scope and non-goals
