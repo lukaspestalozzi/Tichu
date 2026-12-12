@@ -24,7 +24,6 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 - **Users:** Q and friends. The app is installed by sideload (Android) or TestFlight (iOS). A public store release is not decided.
 - **Second purpose:** the bots are a challenge in themselves. Q wants to find out how strong a Tichu bot the project can create.
 - [ASSUMPTION: the players already know the Tichu rules; the app does not teach the game.]
-<!-- Half a page at most. One line on who reads this and the inputs it builds on, with where they live. Then the problem and who has it, what this is, why it matters, and why now when timing matters; and who it serves, with their jobs, and the non-users when the boundary is not obvious. Ask who has the problem worst and what it costs them. -->
 
 ## OKRs
 <!-- open -->
@@ -39,16 +38,14 @@ Proposed by the PM and agreed by Q on 2026-12-12, with Q's changes to OKR-1, OKR
 |----|---------|----------|------|-----------|--------------------|-------|
 | OKR-1 — Crash-free matches | Simulated bot-only matches in a row with no crash | 1,000 | 10,000 | 100,000 | Headless simulation run in CI, read at each release | E01 |
 | OKR-2 — Bot ladder | Match win rate of each difficulty level against the level below (lowest level against random legal play), over 1,000 simulated matches | 55 % | 65 % | 75 % | Headless simulation, read when a bot changes | E02 |
-| OKR-3 — Bot against humans | Matches the strongest bot pair wins against Q and a human partner | 4 of 10 | 6 of 10 | 8 of 10 | Q counts 10 matches by hand | E02 |
+| OKR-3 — Bot against humans | Matches the strongest bot pair wins against Q and a human partner. The bots see only what a human in the same seat sees. | 4 of 10 | 6 of 10 | 8 of 10 | Q counts 10 matches by hand | E02 |
 | OKR-4 — Bot move time | Longest time a bot takes for one move on a phone | 10 s | 5 s | 2 s | Timing log in a debug build | E02 |
 | OKR-5 — Bluetooth match completion | Matches with 4 phones (iPhone and Android mixed) that finish with no unrecovered drop | 3 of 5 | 5 of 5 | 10 of 10 | Q counts test matches with friends | E03 |
 | OKR-6 — Time to table | Time from "create game" until 4 players are seated | 60 s | 30 s | 15 s | Stopwatch during the same test matches | E03 |
 
 Counter-metric: OKR-4 keeps OKR-2 and OKR-3 honest. A stronger bot that makes players wait is not a win.
-<!-- What the delivery must prove, graded before anything is built. Ask what the user wants shown or proven when this ships, and who will judge it, in a message that proposes nothing, so their answer is not anchored on yours. Once they have answered, propose the key results with all three bands filled in, grounded in this domain and in what the journeys and epics suggest, each marked as your proposal for the user to react to and sharpen: most people freeze when asked for graded numbers from a blank page. A key result is a business outcome, or a quality the product must show, such as speed, reliability, accuracy, cost or adoption. One to three objectives, each an outcome in a sentence, with its key results in a table: OKR-N, the measure, where it stands today when known, then a column for each of three bands, Passable (the floor to ship: below it the release is held or rolled back), Good (the target for this delivery) and Excellent (the long-horizon stretch, which shows where the design must leave room), how production will measure it and when it is read, and the epics that move it. No key result stands until it names how it will be measured; one nobody can measure is cut or becomes an open question. A band the user has not reacted to stays tagged as yours. Press when the three sit so close they are one target, when Passable is where things already stand, or when every key result counts output shipped and none counts what changed for the user. Then the counter-metrics, each naming the key result it keeps honest. Done when the user could grade the finished delivery Passable, Good or Excellent from this table alone. -->
 
 ## Scope and non-goals
-<!-- open -->
 
 **In now**
 - Standard Tichu rules: 4 players, 2 teams.
@@ -63,32 +60,52 @@ Counter-metric: OKR-4 keeps OKR-2 and OKR-3 honest. A stronger bot that makes pl
 - English and German user interface.
 
 **Later**
+- Bots that openly use more information than a human player in the same seat ("unfair bots"). Q thinks they can be fun. Declared bot information (INV-2) keeps them honest.
 - A Bluetooth game that survives the loss of the host's phone. In v1 the game ends when the host drops.
 - Extras such as statistics, match history, tutorial or hints. None are in v1; Q may add some later.
 - Public release on the app stores. Q decides after the first version is in use.
 
 **Never**
 - A central server. Q does not want one.
-<!-- Crisp bullets, settled before the metrics and seams drift: in now; later, each with what would bring it in; and never, what this is not and will not become, so no epic adds the nearby thing. Ask what a builder or a stakeholder would assume is in and is not, and which request the user expects in the first review and will turn down. When the work changes an existing product, add a table of what stays as it is, what changes, what is added and what must not change, and ask what users of the current product rely on that nobody wrote down. Then weigh the epic map against the team and the date: when it looks ambitious, say so in your own words, name the epics that could wait and why, and make the case for a first release small enough to finish, test fully and win with. Press hardest on an idea being tested and ease off where a mandate or regulation fixes the scope. The call is the user's: what they keep stays. Headless, list the candidates as an open question and cut nothing. -->
+- Protection against a tampered app. The app is for friends, so each phone may receive the full game state.
 
 ## Invariants
-<!-- open -->
 
-[ASSUMPTION: INV-2 to INV-8 are the PM's proposal of 2026-12-12. Q asked for a proposal and has not reacted. INV-1 is Q's own rule.]
+INV-1 and INV-2 are Q's own rules. Q accepted INV-3 to INV-7 from the PM's proposal on 2026-12-12 and dropped two others (fair bots, hidden cards between phones).
 
 - **INV-1 — Legal moves only:** The rules engine shall reject every move that violates the Tichu rules, from a human or from a bot.
-- **INV-2 — Fair bots:** A bot shall decide with only the information that a human player in the same seat can see.
-- **INV-3 — Hidden cards stay hidden:** The host shall send to each phone only the cards that the seat of that phone may see.
-- **INV-4 — No server:** The app shall run a complete match with no internet connection.
-- **INV-5 — One game state:** All phones at a Bluetooth table shall show the same game state after each move.
-- **INV-6 — Headless engine:** The rules engine and the bots shall run with no user interface.
-- **INV-7 — Bot time limit:** IF a bot has not moved within the Passable time of bot move time (OKR-4), THEN the app shall play a legal fallback move for the bot.
-- **INV-8 — Two languages:** The app shall show every user-visible text in English and in German.
-<!-- Binary pass or fail rules inherited by every epic, written in EARS Ubiquitous or Unwanted syntax: `- **INV-N — <short handle>:** <Subject> shall <rule>.` or `- **INV-N — <short handle>:** IF <unwanted condition>, THEN <Subject> shall <response>.` Coach it as a workout: ask what must always or never hold before you propose any, and never open with a drafted list. A quality that can be better or worse is an OKR, not an invariant: when it also needs a floor, the invariant cites the OKR by handle and id and takes its Passable band, so each number lives in one place. No generic non-functional list. A rule from a `brd` or a parent document keeps its id. -->
+- **INV-2 — Declared bot information:** The app shall show to the players which information each bot can access.
+- **INV-3 — No server:** The app shall run a complete match with no internet connection.
+- **INV-4 — One game state:** All phones at a Bluetooth table shall show the same game state after each move.
+- **INV-5 — Headless engine:** The rules engine and the bots shall run with no user interface.
+- **INV-6 — Bot time limit:** IF a bot exceeds the Passable band of bot move time (OKR-4), THEN the app shall play a legal fallback move for the bot.
+- **INV-7 — Two languages:** The app shall show every user-visible text in English and in German.
 
 ## Shared nouns and seams
 <!-- open -->
-<!-- A table of the five to fifteen nouns more than one epic touches: what each is, its major states, and which system holds its record. Draft it from what the user has said and ask which are wrong, missing or owned elsewhere; a noun only one epic uses is left to that epic. diagram: er, when three or more of the nouns relate; state, for a noun whose lifecycle several epics move. Then the seams: each system or contract outside this work that it touches, what crosses, and who owns the other side. diagram: flowchart of those systems and what moves between them. -->
+
+[ASSUMPTION: the PM drafted both tables from Q's answers. Q has not checked them.]
+
+| Noun | What it is | Major states | Record held by |
+|------|------------|--------------|----------------|
+| Match | A series of rounds between 2 teams, played to the target points | set up, running, finished | Rules engine |
+| Target points | The score that ends a match; set before the match starts | n/a | Rules engine |
+| Round | One deal, from dealing the cards to scoring | dealing, card exchange, playing, scored | Rules engine |
+| Seat | One of 4 places at the table; a human or a bot holds it | held by a human, held by a bot | Rules engine |
+| Team | 2 seats that sit opposite and score together | n/a | Rules engine |
+| Bot | A program that plays a seat; has a difficulty level and declared information | n/a | Bot code |
+| Game state | Everything the rules engine knows about a match | n/a | Solo: the player's phone. Bluetooth: the host's phone. |
+| Table | A Bluetooth game that players nearby can join | open, seating, playing, ended | Host's phone |
+| Host | The phone that creates the table and runs the rules engine | n/a | n/a |
+| Move | One action of a seat (play cards, pass, call Tichu, exchange cards, give the Dragon trick, make a wish) | proposed, accepted, rejected | Rules engine |
+
+**Seams**
+
+| Outside system | What crosses | Owner of the other side |
+|----------------|--------------|-------------------------|
+| Bluetooth on iOS and Android | Moves and game state between phones; Bluetooth permission prompts | Apple, Google |
+| Phone storage | The saved solo game and the settings | The phone's operating system |
+| TestFlight (iOS) and sideload (Android) | App builds for Q and friends | Apple; Q for the Android file |
 
 ## Journeys
 <!-- open -->
@@ -98,26 +115,48 @@ Counter-metric: OKR-4 keeps OKR-2 and OKR-3 honest. A stronger bot that makes pl
 - **UJ-1 — Solo game:** A player opens the app, sets target points and bot difficulty, plays a match with a bot partner against two bots, and sees the result.
 - **UJ-2 — Bluetooth table:** The host creates a game. Other players nearby join over Bluetooth, on iPhone or Android. The host assigns seats and teams. Bots fill the empty seats. The players play a match to the target points.
 - **UJ-3 — Drop and rejoin:** A player drops out of a Bluetooth game. A bot takes over the seat. The player rejoins and takes the seat back.
-<!-- The few end-to-end flows, UJ-N, each with a named person, where they start, what they get, and the steps between at the level of capabilities, with the epic that carries each step. No screens, filters or error messages, which belong to the epics. Structure them from the user's own telling and confirm. diagram: a flowchart for a journey that branches or passes between people or systems, in place of walking it in prose. -->
 
 ## Capabilities Matrix
-<!-- open -->
-<!-- Map durable product capabilities (`CAP-1`, `CAP-2`, ...) to shippable delivery epics (`E01`..) and `OKR-N` targets using table columns `| ID | Capability | Owning Epics | OKRs Moved |`. Support 1:1, 1:many (e.g., an MVP epic plus a later hardening epic sharing one `CAP-N`), and many:1 mappings so epics stay shippable while capabilities stay durable. -->
+
+| ID | Capability | Owning Epics | OKRs Moved |
+|----|------------|--------------|------------|
+| CAP-1 — Rule-correct match | Run a complete Tichu match under the standard rules to the target points | E01 | OKR-1 |
+| CAP-2 — Solo play | Play a match on one phone with bots in the other 3 seats; save and resume | E01 | OKR-1 |
+| CAP-3 — Simulation | Run bot-only matches with no user interface and report the results | E01, E02 | OKR-1, OKR-2 |
+| CAP-4 — Graded bots | Bots of different strength that state what they can see | E01, E02 | OKR-2, OKR-3, OKR-4 |
+| CAP-5 — Bluetooth table | Create a table, join it, seat humans and bots, play a match | E03 | OKR-5, OKR-6 |
+| CAP-6 — Drop and rejoin | A bot holds the seat of a dropped player until the player rejoins | E03 | OKR-5 |
+| CAP-7 — Settings and languages | Target points, bot choice, English and German | E04 | none |
 
 ## Epic map
-<!-- open -->
 
-Provisional, proposed by the PM on 2026-12-12; Q has not confirmed the split.
+Q agreed the split and the first epic on 2026-12-12.
 
-### E01: Rules engine and solo game
-### E02: Bot AI
+### E01: Rules engine and solo match
+Owns CAP-1 and CAP-2, and the first part of CAP-3 and CAP-4. It delivers a complete match on one phone against a simple bot that plays random legal moves. Check: a player finishes a match against 3 bots, and 1,000 simulated matches run with no crash. Moves OKR-1. Needs nothing from another epic.
+
+Saved for this epic:
+- Solo game: "the game is saved and resumes" when the app closes.
+
+### E02: Bot ladder
+Owns the rest of CAP-3 and CAP-4. It delivers stronger bots, the difficulty levels and the simulation runs that compare them. Check: each level beats the level below at the agreed rate. Moves OKR-2, OKR-3, OKR-4. Needs the rules engine and the simulation runner from E01.
+
 Saved for this epic:
 - "multiple difficulty levels. this is also a challenge how good a bot we can create."
+- The number of levels stays open "until we see what the bot work produces" (OQ-3).
+- "explicit unfair bots, which might be fun. But the Bots always declare what information the have access to."
+
 ### E03: Bluetooth table
+Owns CAP-5 and CAP-6. It delivers one match on 4 phones, iPhone and Android mixed, with bots in empty seats. Check: 4 phones finish a match, and a dropped player rejoins. Moves OKR-5, OKR-6. Needs the rules engine from E01.
+
 Saved for this epic:
-- Host drop: "4a with later expansion to b" (game ends in v1; surviving it comes later).
+- Host drop: "4a with later expansion to b" (the game ends in v1; a game that survives comes later).
+- The host assigns seats and teams.
+
 ### E04: App shell
-<!-- Proposed provisionally in the read-back and confirmed here once scope, OKRs, invariants, seams, and Capabilities Matrix settle. The epics are this initiative's shippable vertical slices, taken from the journey the user walked: each is something a person could see working by itself. When describing one takes an "and" that joins two things which each stand alone, it is two. Put a split the user brings to the same test. Each gets a `### E01: <Name>` heading, then three to five lines: the `CAP-N` IDs it owns, what it delivers and for whom, one outcome someone could check when it is done, the `OKR-N` IDs it moves, and what it needs from another epic. No requirement list. Under it, `Saved for this epic:` holds the single-epic details the user gave, in their words, one line each. Name the epic to take up first and why, and ask which the user is least sure of. Done when the user would defend the split and the first epic is chosen. -->
+Owns CAP-7. It delivers the settings, the two languages and the look of the app. Check: a player changes the language and the target points, and the next match uses them. Moves no OKR. Needs the screens from E01 and E03.
+
+**First epic: E01.** Every other epic needs the rules engine.
 
 ## Deferred decisions and risks
 <!-- open -->
@@ -125,7 +164,15 @@ Saved for this epic:
 | ID | Decision | Settled by | Needed |
 |----|----------|------------|--------|
 | OQ-1 — App stack | Cross-platform stack (Flutter, Kotlin Multiplatform, React Native). Q deferred it until requirements exist. | Q, in the architecture document | Before E01 starts |
-| OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Mixed tables are required in v1, and the design must leave room for host migration later. Q deferred the choice until requirements exist. | Q, in the architecture document | Before E03 starts |
-| OQ-4 — Bot levels | The number of difficulty levels. Q left it open until the bot work shows what is possible. | Q, in E02 | Before E02 ends |
-| OQ-3 — Public release | Whether the app goes to the app stores. | Q | After the first version is in use |
-<!-- This is the section for open questions. A table of what is deliberately not decided here: each decision or question (OQ-N), the epic that will settle it or the person who owns it, and when it is needed. Then the risks to the whole, each with what is being done; a risk inside one epic is saved for that epic. When several teams, a dated launch or users who must move are involved, the gates, each with an owner and a needed-by date. diagram: gantt, when the user gave the dates. -->
+| OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Mixed tables are required in v1, and the design must leave room for a game that survives a host drop. Q deferred the choice until requirements exist. | Q, in the architecture document | Before E03 starts |
+| OQ-3 — Bot levels | The number of difficulty levels. Q left it open until the bot work shows what is possible. | Q, in E02 | Before E02 ends |
+| OQ-4 — Public release | Whether the app goes to the app stores. A public release reopens the non-goal on tampered apps. | Q | After the first version is in use |
+| OQ-5 — iOS build and delivery | Whether Q has a Mac and an Apple Developer account. iOS builds and TestFlight need both. | Q | Before the architecture document closes |
+
+**Risks**
+
+| Risk | What is being done |
+|------|--------------------|
+| Bluetooth between 4 mixed iPhone and Android phones is not proven for this app. | The architecture work tests it with a small prototype before E03 is planned. |
+| Bot strength is research; the Good band of bot against humans (OKR-3) may be out of reach. | E02 measures each bot in simulation first. The bands are graded, so a Passable result still ships. |
+| The iOS app cannot be built or delivered without Apple tooling (OQ-5). | Q answers OQ-5 before the stack is chosen. |
