@@ -39,8 +39,14 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 - Bots with multiple difficulty levels.
 - Solo play with and against bots.
 - Bluetooth multiplayer where humans and bots can share one table. Every human player has the app installed.
+- iPhones and Android phones at the same Bluetooth table.
+- The host assigns seats and teams at a Bluetooth table.
+- A bot takes over the seat of a player who drops out of a Bluetooth game. The player can rejoin.
+- A solo game is saved when the app closes and resumes later.
+- English and German user interface.
 
 **Later**
+- A Bluetooth game that survives the loss of the host's phone. In v1 the game ends when the host drops.
 - Extras such as statistics, match history, tutorial or hints. None are in v1; Q may add some later.
 - Public release on the app stores. Q decides after the first version is in use.
 
@@ -62,7 +68,8 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 [ASSUMPTION: drafts structured from Q's short answers; Q has not narrated them yet.]
 
 - **UJ-1 — Solo game:** A player opens the app, sets target points and bot difficulty, plays a match with a bot partner against two bots, and sees the result.
-- **UJ-2 — Bluetooth table:** One player creates a game. Other players nearby join over Bluetooth. Bots fill the empty seats. The players play a match to the target points.
+- **UJ-2 — Bluetooth table:** The host creates a game. Other players nearby join over Bluetooth, on iPhone or Android. The host assigns seats and teams. Bots fill the empty seats. The players play a match to the target points.
+- **UJ-3 — Drop and rejoin:** A player drops out of a Bluetooth game. A bot takes over the seat. The player rejoins and takes the seat back.
 <!-- The few end-to-end flows, UJ-N, each with a named person, where they start, what they get, and the steps between at the level of capabilities, with the epic that carries each step. No screens, filters or error messages, which belong to the epics. Structure them from the user's own telling and confirm. diagram: a flowchart for a journey that branches or passes between people or systems, in place of walking it in prose. -->
 
 ## Capabilities Matrix
@@ -79,6 +86,8 @@ Provisional, proposed by the PM on 2026-12-12; Q has not confirmed the split.
 Saved for this epic:
 - "multiple difficulty levels. this is also a challenge how good a bot we can create."
 ### E03: Bluetooth table
+Saved for this epic:
+- Host drop: "4a with later expansion to b" (game ends in v1; surviving it comes later).
 ### E04: App shell
 <!-- Proposed provisionally in the read-back and confirmed here once scope, OKRs, invariants, seams, and Capabilities Matrix settle. The epics are this initiative's shippable vertical slices, taken from the journey the user walked: each is something a person could see working by itself. When describing one takes an "and" that joins two things which each stand alone, it is two. Put a split the user brings to the same test. Each gets a `### E01: <Name>` heading, then three to five lines: the `CAP-N` IDs it owns, what it delivers and for whom, one outcome someone could check when it is done, the `OKR-N` IDs it moves, and what it needs from another epic. No requirement list. Under it, `Saved for this epic:` holds the single-epic details the user gave, in their words, one line each. Name the epic to take up first and why, and ask which the user is least sure of. Done when the user would defend the split and the first epic is chosen. -->
 
@@ -88,6 +97,6 @@ Saved for this epic:
 | ID | Decision | Settled by | Needed |
 |----|----------|------------|--------|
 | OQ-1 — App stack | Cross-platform stack (Flutter, Kotlin Multiplatform, React Native). Q deferred it until requirements exist. | Q, in the architecture document | Before E01 starts |
-| OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Q deferred it until requirements exist. | Q, in the architecture document | Before E03 starts |
+| OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Mixed tables are required in v1, and the design must leave room for host migration later. Q deferred the choice until requirements exist. | Q, in the architecture document | Before E03 starts |
 | OQ-3 — Public release | Whether the app goes to the app stores. | Q | After the first version is in use |
 <!-- This is the section for open questions. A table of what is deliberately not decided here: each decision or question (OQ-N), the epic that will settle it or the person who owns it, and when it is needed. Then the risks to the whole, each with what is being done; a risk inside one epic is saved for that epic. When several teams, a dated launch or users who must move are involved, the gates, each with an owner and a needed-by date. diagram: gantt, when the user gave the dates. -->
