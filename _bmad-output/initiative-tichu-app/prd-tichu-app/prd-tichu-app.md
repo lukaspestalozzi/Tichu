@@ -3,19 +3,30 @@ title: "Tichu mobile app"
 template: prd
 label: "Initiative PRD"
 version: 1.5.0
-status: draft
+status: final
 created: "2026-12-12"
 updated: "2026-12-12"
 sources:
   - "Q, project thread, 2026-12-12"
+  - "https://developer.apple.com/support/compare-memberships"
 ---
 
 # Tichu mobile app
 
 ## Table of Contents
 
+- [Problem and users](#problem-and-users)
+- [OKRs](#okrs)
+- [Scope and non-goals](#scope-and-non-goals)
+- [Invariants](#invariants)
+- [Shared nouns and seams](#shared-nouns-and-seams)
+- [Journeys](#journeys)
+- [Capabilities Matrix](#capabilities-matrix)
+- [Epic map](#epic-map)
+- [Deferred decisions and risks](#deferred-decisions-and-risks)
+- [Assumptions](#assumptions)
+
 ## Problem and users
-<!-- open -->
 
 Readers: Q and the coding agents that build the app. Input: Q's answers in the project thread on 2026-12-12.
 
@@ -23,12 +34,11 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 
 - **Users:** Q and friends. The app is installed by sideload (Android) or TestFlight (iOS). A public store release is not decided.
 - **Second purpose:** the bots are a challenge in themselves. Q wants to find out how strong a Tichu bot the project can create.
-- [ASSUMPTION: the players already know the Tichu rules; the app does not teach the game.]
+- The players already know the Tichu rules. The app does not teach the game.
 
 ## OKRs
-<!-- open -->
 
-Proposed by the PM and agreed by Q on 2026-12-12, with Q's changes to OKR-1, OKR-3 and OKR-4. [ASSUMPTION: the Passable and Excellent bands of OKR-1 and the Excellent band of OKR-3 are the PM's; Q has not confirmed them.]
+Proposed by the PM and agreed by Q on 2026-12-12, with Q's changes to OKR-1, OKR-3 and OKR-4.
 
 **Objective 1: A complete, correct Tichu match runs on the phone.**
 **Objective 2: The strongest bot is a real opponent.**
@@ -62,6 +72,7 @@ Counter-metric: OKR-4 keeps OKR-2 and OKR-3 honest. A stronger bot that makes pl
 **Later**
 - Bots that openly use more information than a human player in the same seat ("unfair bots"). Q thinks they can be fun. Declared bot information (INV-2) keeps them honest.
 - A Bluetooth game that survives the loss of the host's phone. In v1 the game ends when the host drops.
+- A phone as a stand-in in a game with real cards. Q's idea for v2: "one (or multiple) phones could participate as standins in a real game with real cards."
 - Extras such as statistics, match history, tutorial or hints. None are in v1; Q may add some later.
 - Public release on the app stores. Q decides after the first version is in use.
 
@@ -82,9 +93,6 @@ INV-1 and INV-2 are Q's own rules. Q accepted INV-3 to INV-7 from the PM's propo
 - **INV-7 — Two languages:** The app shall show every user-visible text in English and in German.
 
 ## Shared nouns and seams
-<!-- open -->
-
-[ASSUMPTION: the PM drafted both tables from Q's answers. Q has not checked them.]
 
 | Noun | What it is | Major states | Record held by |
 |------|------------|--------------|----------------|
@@ -108,9 +116,6 @@ INV-1 and INV-2 are Q's own rules. Q accepted INV-3 to INV-7 from the PM's propo
 | TestFlight (iOS) and sideload (Android) | App builds for Q and friends | Apple; Q for the Android file |
 
 ## Journeys
-<!-- open -->
-
-[ASSUMPTION: drafts structured from Q's short answers; Q has not narrated them yet.]
 
 - **UJ-1 — Solo game:** A player opens the app, sets target points and bot difficulty, plays a match with a bot partner against two bots, and sees the result.
 - **UJ-2 — Bluetooth table:** The host creates a game. Other players nearby join over Bluetooth, on iPhone or Android. The host assigns seats and teams. Bots fill the empty seats. The players play a match to the target points.
@@ -159,7 +164,6 @@ Owns CAP-7. It delivers the settings, the two languages and the look of the app.
 **First epic: E01.** Every other epic needs the rules engine.
 
 ## Deferred decisions and risks
-<!-- open -->
 
 | ID | Decision | Settled by | Needed |
 |----|----------|------------|--------|
@@ -167,7 +171,7 @@ Owns CAP-7. It delivers the settings, the two languages and the look of the app.
 | OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Mixed tables are required in v1, and the design must leave room for a game that survives a host drop. Q deferred the choice until requirements exist. | Q, in the architecture document | Before E03 starts |
 | OQ-3 — Bot levels | The number of difficulty levels. Q left it open until the bot work shows what is possible. | Q, in E02 | Before E02 ends |
 | OQ-4 — Public release | Whether the app goes to the app stores. A public release reopens the non-goal on tampered apps. | Q | After the first version is in use |
-| OQ-5 — iOS build and delivery | Whether Q has a Mac and an Apple Developer account. iOS builds and TestFlight need both. | Q | Before the architecture document closes |
+| OQ-5 — Apple Developer Program | Q has a Mac and no paid Apple Developer account. A free account installs the app from Xcode on up to 3 registered iPhones, and each install expires after 7 days. TestFlight needs the paid program. Q decides when to buy it. | Q | Before friends with iPhones test E03 |
 
 **Risks**
 
@@ -175,4 +179,12 @@ Owns CAP-7. It delivers the settings, the two languages and the look of the app.
 |------|--------------------|
 | Bluetooth between 4 mixed iPhone and Android phones is not proven for this app. | The architecture work tests it with a small prototype before E03 is planned. |
 | Bot strength is research; the Good band of bot against humans (OKR-3) may be out of reach. | E02 measures each bot in simulation first. The bands are graded, so a Passable result still ships. |
-| The iOS app cannot be built or delivered without Apple tooling (OQ-5). | Q answers OQ-5 before the stack is chosen. |
+| Without the paid Apple program, each iPhone install expires after 7 days (OQ-5). | Development and the first Bluetooth tests use the free account. Q buys the program when the weekly reinstall costs too much time. |
+
+## Assumptions
+
+Q has not confirmed these items. Each one stands until Q changes it.
+
+- OKR-1 (crash-free matches): Q set the Good band. The Passable and Excellent bands are the PM's.
+- Journeys UJ-1 to UJ-3: the PM structured them from Q's short answers.
+- Shared nouns and seams: the PM drafted both tables.
