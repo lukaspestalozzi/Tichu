@@ -6,7 +6,8 @@ version: 1.5.0
 status: draft
 created: "2026-12-12"
 updated: "2026-12-12"
-sources: []
+sources:
+  - "Q, project thread, 2026-12-12"
 ---
 
 # Tichu mobile app
@@ -15,6 +16,14 @@ sources: []
 
 ## Problem and users
 <!-- open -->
+
+Readers: Q and the coding agents that build the app. Input: Q's answers in the project thread on 2026-12-12.
+
+This is a new product. The app lets a person play Tichu on an Android phone or an iPhone, with and against bots. It also lets players at the same place play one game together over Bluetooth, with no central server.
+
+- **Users:** Q and friends. The app is installed by sideload (Android) or TestFlight (iOS). A public store release is not decided.
+- **Second purpose:** the bots are a challenge in themselves. Q wants to find out how strong a Tichu bot the project can create.
+- [ASSUMPTION: the players already know the Tichu rules; the app does not teach the game.]
 <!-- Half a page at most. One line on who reads this and the inputs it builds on, with where they live. Then the problem and who has it, what this is, why it matters, and why now when timing matters; and who it serves, with their jobs, and the non-users when the boundary is not obvious. Ask who has the problem worst and what it costs them. -->
 
 ## OKRs
@@ -23,6 +32,20 @@ sources: []
 
 ## Scope and non-goals
 <!-- open -->
+
+**In now**
+- Standard Tichu rules: 4 players, 2 teams.
+- Configurable target points for a match.
+- Bots with multiple difficulty levels.
+- Solo play with and against bots.
+- Bluetooth multiplayer where humans and bots can share one table. Every human player has the app installed.
+
+**Later**
+- Extras such as statistics, match history, tutorial or hints. None are in v1; Q may add some later.
+- Public release on the app stores. Q decides after the first version is in use.
+
+**Never**
+- A central server. Q does not want one.
 <!-- Crisp bullets, settled before the metrics and seams drift: in now; later, each with what would bring it in; and never, what this is not and will not become, so no epic adds the nearby thing. Ask what a builder or a stakeholder would assume is in and is not, and which request the user expects in the first review and will turn down. When the work changes an existing product, add a table of what stays as it is, what changes, what is added and what must not change, and ask what users of the current product rely on that nobody wrote down. Then weigh the epic map against the team and the date: when it looks ambitious, say so in your own words, name the epics that could wait and why, and make the case for a first release small enough to finish, test fully and win with. Press hardest on an idea being tested and ease off where a mandate or regulation fixes the scope. The call is the user's: what they keep stays. Headless, list the candidates as an open question and cut nothing. -->
 
 ## Invariants
@@ -35,6 +58,11 @@ sources: []
 
 ## Journeys
 <!-- open -->
+
+[ASSUMPTION: drafts structured from Q's short answers; Q has not narrated them yet.]
+
+- **UJ-1 — Solo game:** A player opens the app, sets target points and bot difficulty, plays a match with a bot partner against two bots, and sees the result.
+- **UJ-2 — Bluetooth table:** One player creates a game. Other players nearby join over Bluetooth. Bots fill the empty seats. The players play a match to the target points.
 <!-- The few end-to-end flows, UJ-N, each with a named person, where they start, what they get, and the steps between at the level of capabilities, with the epic that carries each step. No screens, filters or error messages, which belong to the epics. Structure them from the user's own telling and confirm. diagram: a flowchart for a journey that branches or passes between people or systems, in place of walking it in prose. -->
 
 ## Capabilities Matrix
@@ -43,8 +71,23 @@ sources: []
 
 ## Epic map
 <!-- open -->
+
+Provisional, proposed by the PM on 2026-12-12; Q has not confirmed the split.
+
+### E01: Rules engine and solo game
+### E02: Bot AI
+Saved for this epic:
+- "multiple difficulty levels. this is also a challenge how good a bot we can create."
+### E03: Bluetooth table
+### E04: App shell
 <!-- Proposed provisionally in the read-back and confirmed here once scope, OKRs, invariants, seams, and Capabilities Matrix settle. The epics are this initiative's shippable vertical slices, taken from the journey the user walked: each is something a person could see working by itself. When describing one takes an "and" that joins two things which each stand alone, it is two. Put a split the user brings to the same test. Each gets a `### E01: <Name>` heading, then three to five lines: the `CAP-N` IDs it owns, what it delivers and for whom, one outcome someone could check when it is done, the `OKR-N` IDs it moves, and what it needs from another epic. No requirement list. Under it, `Saved for this epic:` holds the single-epic details the user gave, in their words, one line each. Name the epic to take up first and why, and ask which the user is least sure of. Done when the user would defend the split and the first epic is chosen. -->
 
 ## Deferred decisions and risks
 <!-- open -->
+
+| ID | Decision | Settled by | Needed |
+|----|----------|------------|--------|
+| OQ-1 — App stack | Cross-platform stack (Flutter, Kotlin Multiplatform, React Native). Q deferred it until requirements exist. | Q, in the architecture document | Before E01 starts |
+| OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Q deferred it until requirements exist. | Q, in the architecture document | Before E03 starts |
+| OQ-3 — Public release | Whether the app goes to the app stores. | Q | After the first version is in use |
 <!-- This is the section for open questions. A table of what is deliberately not decided here: each decision or question (OQ-N), the epic that will settle it or the person who owns it, and when it is needed. Then the risks to the whole, each with what is being done; a risk inside one epic is saved for that epic. When several teams, a dated launch or users who must move are involved, the gates, each with an owner and a needed-by date. diagram: gantt, when the user gave the dates. -->
