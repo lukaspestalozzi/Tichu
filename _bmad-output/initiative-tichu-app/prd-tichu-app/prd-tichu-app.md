@@ -29,7 +29,7 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 ## OKRs
 <!-- open -->
 
-[ASSUMPTION: objectives, key results and all bands are the PM's proposal of 2026-12-12. Q has not reacted to them.]
+Proposed by the PM and agreed by Q on 2026-12-12, with Q's changes to OKR-1, OKR-3 and OKR-4. [ASSUMPTION: the Passable and Excellent bands of OKR-1 and the Excellent band of OKR-3 are the PM's; Q has not confirmed them.]
 
 **Objective 1: A complete, correct Tichu match runs on the phone.**
 **Objective 2: The strongest bot is a real opponent.**
@@ -37,10 +37,10 @@ This is a new product. The app lets a person play Tichu on an Android phone or a
 
 | ID | Measure | Passable | Good | Excellent | How it is measured | Epics |
 |----|---------|----------|------|-----------|--------------------|-------|
-| OKR-1 — Rule correctness | Simulated bot-only matches in a row with no rule violation and no crash | 1,000 | 10,000 | 100,000 | Headless simulation run in CI, read at each release | E01 |
+| OKR-1 — Crash-free matches | Simulated bot-only matches in a row with no crash | 1,000 | 10,000 | 100,000 | Headless simulation run in CI, read at each release | E01 |
 | OKR-2 — Bot ladder | Match win rate of each difficulty level against the level below (lowest level against random legal play), over 1,000 simulated matches | 55 % | 65 % | 75 % | Headless simulation, read when a bot changes | E02 |
-| OKR-3 — Bot against humans | Matches the strongest bot pair wins against Q and a human partner | 3 of 10 | 5 of 10 | 7 of 10 | Q counts 10 matches by hand | E02 |
-| OKR-4 — Bot move time | Longest time a bot takes for one move on a phone | 3 s | 1.5 s | 0.5 s | Timing log in a debug build | E02 |
+| OKR-3 — Bot against humans | Matches the strongest bot pair wins against Q and a human partner | 4 of 10 | 6 of 10 | 8 of 10 | Q counts 10 matches by hand | E02 |
+| OKR-4 — Bot move time | Longest time a bot takes for one move on a phone | 10 s | 5 s | 2 s | Timing log in a debug build | E02 |
 | OKR-5 — Bluetooth match completion | Matches with 4 phones (iPhone and Android mixed) that finish with no unrecovered drop | 3 of 5 | 5 of 5 | 10 of 10 | Q counts test matches with friends | E03 |
 | OKR-6 — Time to table | Time from "create game" until 4 players are seated | 60 s | 30 s | 15 s | Stopwatch during the same test matches | E03 |
 
@@ -73,6 +73,17 @@ Counter-metric: OKR-4 keeps OKR-2 and OKR-3 honest. A stronger bot that makes pl
 
 ## Invariants
 <!-- open -->
+
+[ASSUMPTION: INV-2 to INV-8 are the PM's proposal of 2026-12-12. Q asked for a proposal and has not reacted. INV-1 is Q's own rule.]
+
+- **INV-1 — Legal moves only:** The rules engine shall reject every move that violates the Tichu rules, from a human or from a bot.
+- **INV-2 — Fair bots:** A bot shall decide with only the information that a human player in the same seat can see.
+- **INV-3 — Hidden cards stay hidden:** The host shall send to each phone only the cards that the seat of that phone may see.
+- **INV-4 — No server:** The app shall run a complete match with no internet connection.
+- **INV-5 — One game state:** All phones at a Bluetooth table shall show the same game state after each move.
+- **INV-6 — Headless engine:** The rules engine and the bots shall run with no user interface.
+- **INV-7 — Bot time limit:** IF a bot has not moved within the Passable time of bot move time (OKR-4), THEN the app shall play a legal fallback move for the bot.
+- **INV-8 — Two languages:** The app shall show every user-visible text in English and in German.
 <!-- Binary pass or fail rules inherited by every epic, written in EARS Ubiquitous or Unwanted syntax: `- **INV-N — <short handle>:** <Subject> shall <rule>.` or `- **INV-N — <short handle>:** IF <unwanted condition>, THEN <Subject> shall <response>.` Coach it as a workout: ask what must always or never hold before you propose any, and never open with a drafted list. A quality that can be better or worse is an OKR, not an invariant: when it also needs a floor, the invariant cites the OKR by handle and id and takes its Passable band, so each number lives in one place. No generic non-functional list. A rule from a `brd` or a parent document keeps its id. -->
 
 ## Shared nouns and seams
@@ -115,5 +126,6 @@ Saved for this epic:
 |----|----------|------------|--------|
 | OQ-1 — App stack | Cross-platform stack (Flutter, Kotlin Multiplatform, React Native). Q deferred it until requirements exist. | Q, in the architecture document | Before E01 starts |
 | OQ-2 — Bluetooth approach | How 4 phones (iOS and Android mixed) connect without a server. Mixed tables are required in v1, and the design must leave room for host migration later. Q deferred the choice until requirements exist. | Q, in the architecture document | Before E03 starts |
+| OQ-4 — Bot levels | The number of difficulty levels. Q left it open until the bot work shows what is possible. | Q, in E02 | Before E02 ends |
 | OQ-3 — Public release | Whether the app goes to the app stores. | Q | After the first version is in use |
 <!-- This is the section for open questions. A table of what is deliberately not decided here: each decision or question (OQ-N), the epic that will settle it or the person who owns it, and when it is needed. Then the risks to the whole, each with what is being done; a risk inside one epic is saved for that epic. When several teams, a dated launch or users who must move are involved, the gates, each with an owner and a needed-by date. diagram: gantt, when the user gave the dates. -->
