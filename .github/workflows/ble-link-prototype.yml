@@ -1,0 +1,85 @@
+name: BLE link prototype
+
+# Builds the throwaway prototype in prototypes/ble_link.
+# The Android APK and the macOS app are uploaded as artifacts.
+# The iOS job only proves that the app compiles: an iPhone accepts no unsigned build.
+
+on:
+  push:
+    branches: [master, "claude/**"]
+    paths:
+      - "prototypes/ble_link/**"
+      - ".github/workflows/ble-link-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ble-link-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+defaults:
+  run:
+    working-directory: prototypes/ble_link
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ble-link-android-apk
+          path: prototypes/ble_link/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  apple:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Zip the macOS app
+        run: ditto -c -k --keepParent build/macos/Build/Products/Release/ble_link.app "$RUNNER_TEMP/ble_link-macos.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ble-link-macos-app
+          path: ${{ runner.temp }}/ble_link-macos.zip
+          if-no-files-found: error
+      - name: Compile for iOS (no signing, not installable)
+        run: flutter build ios --release --no-codesign
