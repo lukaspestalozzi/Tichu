@@ -16,7 +16,7 @@ The tests and pass marks come from the tech evaluation, section "Spike and verif
 Open the latest "BLE link prototype" run under the repository's Actions tab and download the artifacts.
 
 - Android: unzip `ble-link-android-apk` and install `app-release.apk`. Each CI build has a new debug signature, so uninstall the old app first.
-- macOS: unzip `ble-link-macos-app`. The app is not notarized; open it with right-click, Open.
+- macOS: unzip `ble-link-macos-app`. The app is not notarized, so macOS blocks the first start; allow it under System Settings, Privacy & Security. Whether Bluetooth works in this build is not tested. If it does not, build on the Mac as described below.
 - iPhone: CI cannot deliver an installable build. Use the steps below with the Mac.
 
 ## Build and run
