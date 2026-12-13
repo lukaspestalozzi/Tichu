@@ -8,7 +8,16 @@ The tests and pass marks come from the tech evaluation, section "Spike and verif
 ## State
 
 - Checked in the cloud session on 2026-12-12 with Flutter 3.50.3: `flutter analyze` reports no issues, and the 3 unit tests pass (message framing, session over a fake link).
-- Not checked: the app has not been built for Android, iOS or macOS, and it has never run on a device. Expect to fix things on the first run.
+- CI builds it on every push (`.github/workflows/ble-link-prototype.yml`). The first run on 2026-12-13 passed: Android APK, macOS app, and an unsigned iOS compile. The APK and the macOS app are artifacts of each run.
+- Not checked: the app has never run on a device. Expect to fix things on the first run.
+
+## Install from CI
+
+Open the latest "BLE link prototype" run under the repository's Actions tab and download the artifacts.
+
+- Android: unzip `ble-link-android-apk` and install `app-release.apk`. Each CI build has a new debug signature, so uninstall the old app first.
+- macOS: unzip `ble-link-macos-app`. The app is not notarized; open it with right-click, Open.
+- iPhone: CI cannot deliver an installable build. Use the steps below with the Mac.
 
 ## Build and run
 

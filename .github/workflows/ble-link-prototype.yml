@@ -9,6 +9,7 @@ on:
     branches: [master, "claude/**"]
     paths:
       - "prototypes/ble_link/**"
+      - "!prototypes/ble_link/**.md"
       - ".github/workflows/ble-link-prototype.yml"
   workflow_dispatch:
 
