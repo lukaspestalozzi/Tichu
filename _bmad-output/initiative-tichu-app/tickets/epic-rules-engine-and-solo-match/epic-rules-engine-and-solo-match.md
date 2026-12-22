@@ -59,7 +59,7 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 - **E01-REQ-14 — Round score:** WHEN a round ends, the rules engine shall score card points, the double victory and each Tichu call as the rule reference states.
 - **E01-REQ-15 — Illegal move:** IF a seat proposes an illegal move, THEN the rules engine shall return a rejection with a reason code and no new game state.
 - **E01-REQ-16 — Legal moves:** The rules engine shall list the legal moves of each seat in each game state.
-- **E01-REQ-17 — Seat view:** The rules engine shall build for each seat a seat view that holds no hand card of another seat.
+- **E01-REQ-17 — Seat view:** The rules engine shall build for each seat a seat view with no hand card of another seat, except its own 3 exchange cards.
 - **E01-REQ-18 — Match end:** WHEN a round is scored, the rules engine shall end the match if a team has reached the target points and the totals differ.
 - **E01-REQ-19 — Random bot:** The random bot shall choose one legal move of its seat with a random number generator that starts from its seed.
 - **E01-REQ-20 — Declared seat view:** The table shall give the random bot the seat view of its seat and no other game data.

@@ -39,7 +39,7 @@ The rules engine runs one complete round: deal, Grand Tichu, card exchange, tric
 - **E01-REQ-14 — Round score:** WHEN a round ends, the rules engine shall score card points, the double victory and each Tichu call as the rule reference states.
 - **E01-REQ-15 — Illegal move:** IF a seat proposes an illegal move, THEN the rules engine shall return a rejection with a reason code and no new game state.
 - **E01-REQ-16 — Legal moves:** The rules engine shall list the legal moves of each seat in each game state.
-- **E01-REQ-17 — Seat view:** The rules engine shall build for each seat a seat view that holds no hand card of another seat.
+- **E01-REQ-17 — Seat view:** The rules engine shall build for each seat a seat view with no hand card of another seat, except its own 3 exchange cards.
 
 ## Invariants & Boundaries
 
@@ -66,7 +66,7 @@ The rules engine runs one complete round: deal, Grand Tichu, card exchange, tric
 | E01-REQ-14 | Scripted rounds: normal end, double victory, failed Grand Tichu | Scores match the hand-computed values; card points sum to 100 | Unit test |
 | E01-REQ-15 | 1,000 random rounds; one illegal proposal before each move | Rejection each time; the game state object is unchanged | Property test |
 | E01-REQ-16 | 1,000 random rounds that play only listed legal moves | Every listed move is accepted; every round reaches the scored state | Property test |
-| E01-REQ-17 | Seat view of seat 0 in the middle of a round | Hand of seat 0, card counts of the other seats, no other hand card | Unit test |
+| E01-REQ-17 | Seat view of seat 0 in the middle of a round | Hand of seat 0, card counts of the other seats, the 3 cards that seat 0 gave away, no other hand card | Unit test |
 | INV-5 | Package dependencies | `tichu_engine` has no Flutter dependency; the tests run with `dart test` on Linux | CI |
 
 Verify: `dart test` in `packages/tichu_engine` passes, including the test that plays 1,000 random rounds to the end with 100 card points in each round.
@@ -80,5 +80,5 @@ Verify: `dart test` in `packages/tichu_engine` passes, including the test that p
 ## Notes
 
 - Assumption: the fallback move is a pass when a pass is legal, else the legal play with the fewest cards and the lowest rank. For a decision that is not a play, the fallback declines the call, gives the 3 lowest cards, makes no wish and gives the Dragon trick to the next seat of the other team.
-- Assumption: the nine edge cases in the rule reference stand as written until Q changes one.
+- Assumption: the ten edge cases in the rule reference stand as written until Q changes one.
 - Decision: 2026-12-22. One check beyond the criteria: Q reads the section "Edge cases to confirm" of the rule reference.

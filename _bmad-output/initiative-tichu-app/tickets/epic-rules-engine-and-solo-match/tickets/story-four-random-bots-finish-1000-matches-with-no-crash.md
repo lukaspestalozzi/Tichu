@@ -65,3 +65,4 @@ Verify: `dart run tichu_table:simulate --matches 1000 --seed 1` prints 1,000 fin
 ## Notes
 
 - Assumption: 1,000 matches finish within 5 minutes in CI. If not, the build moves the gate to a nightly run and records a `Decision:` line in the epic.
+- From the build of 1.1: legalMoves takes a full GameState. A bot gets only its seat view (AD-7), so 1.2 must give the bot its legal moves, either as a list from the table or through a function on the seat view. The exchange phase lists 2,184 moves per seat; do not copy that list per bot call.

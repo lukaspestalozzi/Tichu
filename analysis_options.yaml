@@ -1,0 +1,3 @@
+# Shared analysis options of the workspace packages.
+# prototypes/ble_link has its own file.
+include: package:lints/recommended.yaml

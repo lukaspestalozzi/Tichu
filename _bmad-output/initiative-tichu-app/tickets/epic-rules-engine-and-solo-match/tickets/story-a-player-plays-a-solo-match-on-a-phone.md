@@ -67,3 +67,4 @@ Verify: Q installs the APK from the CI run on an Android phone, plays one match 
 - Assumption: a new match uses 1,000 target points. E04 adds the setting.
 - Decision: 2026-12-22. One check beyond the criteria: Q plays a full match on the phone and reports each move that the screen made hard to play.
 - Decision: 2026-12-22. The iPhone build needs Q's Mac and is not part of this story's check.
+- From the build of 1.1: the engine type Card clashes with the Card widget of material_ui; import one of them with hide or a prefix.

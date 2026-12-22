@@ -9,3 +9,6 @@ __pycache__/
 *.py[cod]
 
 # Flutter and Dart projects carry their own .gitignore.
+
+# Dart workspace (pubspec.yaml at the root)
+.dart_tool/

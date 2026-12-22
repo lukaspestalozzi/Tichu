@@ -61,7 +61,8 @@ This file is the rule reference for E01. It restates the standard rules of the c
 - The Mah Jong has rank 1. It is the lowest single and may start a straight (1, 2, 3, 4, 5).
 - The seat that plays the Mah Jong may wish for one rank from 2 to Ace. The wish is optional.
 - While a wish is open, a seat at turn that holds a suit card of the wished rank and can play it in a legal combination must play such a combination.
-- The wish ends when a card of the wished rank is played.
+- The wish starts after the play that holds the Mah Jong. A card of the wished rank in that same play does not end the wish.
+- The wish ends when a later play holds a card of the wished rank.
 - The Phoenix cannot fulfil a wish.
 
 ## Dog
@@ -89,7 +90,7 @@ This file is the rule reference for E01. It restates the standard rules of the c
 ## Tichu calls
 
 - Grand Tichu: a seat may call it after its first 8 cards and before it sees more cards. It scores plus 200 or minus 200.
-- Tichu: a seat may call it at any time before it plays its first card of the round. It scores plus 100 or minus 100.
+- Tichu: a seat that holds all 14 cards may call it at any time before it plays its first card of the round. It scores plus 100 or minus 100.
 - A seat that called Grand Tichu cannot call Tichu.
 - A call succeeds when the seat finishes first in the round. Otherwise the call fails.
 - The team scores the call in addition to the card points, also after a double victory.
@@ -126,5 +127,6 @@ Each line is the choice that the engine implements until Q changes it.
 5. Own trick: a seat may play a bomb on a trick that it is winning itself.
 6. Dragon and the end of a round: if the last trick of a round is won with the Dragon, the winner still chooses the seat that gets the trick.
 7. Full house with the Phoenix and two pairs: the player chooses which pair becomes the triple.
-8. Tichu timing: a seat may call Tichu before the card exchange, after it, and up to the moment before its first card.
+8. Tichu timing: a seat may call Tichu from the moment it holds 14 cards: before the card exchange, after it, and up to the moment before its first card. A seat with only 8 cards can call Grand Tichu only.
 9. Equal totals at or above the target: the match goes on.
+10. Phoenix in a straight: when the other cards leave a gap, the Phoenix fills the gap. When they leave no gap, the Phoenix counts as the top card. When they leave no gap and the top card is an Ace, the Phoenix counts as the bottom card. The player has no choice here.
