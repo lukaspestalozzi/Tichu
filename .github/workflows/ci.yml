@@ -41,7 +41,9 @@ jobs:
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: dart --version
-      - run: dart pub get
+      # The workspace holds the Flutter app, so pub needs the Flutter SDK:
+      # `dart pub get` fails here with "the Flutter SDK is not available".
+      - run: flutter pub get
       - name: No package depends on Flutter
         run: |
           if grep -nE '^[[:space:]]*(flutter|sdk:[[:space:]]*flutter)' packages/*/pubspec.yaml; then
