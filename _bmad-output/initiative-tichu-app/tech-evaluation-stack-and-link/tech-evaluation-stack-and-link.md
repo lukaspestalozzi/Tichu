@@ -4,7 +4,7 @@ template: tech-evaluation
 version: 1.0.0
 status: draft
 created: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-22"
 sources:
   - "../prd-tichu-app/prd-tichu-app.md"
   - "criteria.md"
@@ -178,6 +178,11 @@ Q's decisions on 2026-12-12:
 - A table must work where there is no Wi-Fi. This rules out the local Wi-Fi link as the v1 link and leaves BLE.
 - Q has no language preference, so the "Q's skills" criterion stays equal for all stacks.
 - The prototype is written in Flutter. The stack and the link are confirmed or dropped when the prototype results are in.
+
+Q's decision on 2026-12-22:
+
+- Q had no time for the device tests and said to assume that the prototype works and to continue. Flutter and the BLE star are now the working choice for the architecture.
+- [ASSUMPTION: the BLE link works between iPhone and Android as tested by H1 to H6. No device test has run. The prototype builds in CI for Android, macOS and iOS, and that is all that is verified.] The tests stay open and run before E03 is planned.
 
 ## What this evaluation does not know
 
