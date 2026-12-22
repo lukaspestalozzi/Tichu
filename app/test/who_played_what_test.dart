@@ -826,8 +826,49 @@ void main() {
       expect(dimCards(tester), ['3s', '9j', '9s', 'Ap']);
     });
 
-    testWidgets('when the legal moves hold no play of cards, no card is '
-        'dim', (tester) async {
+    testWidgets('when the player can only pass, every hand card is dim and '
+        '"Pass" is the marked button', (tester) async {
+      // The player is at turn: no card of the hand beats 2 Aces.
+      final session = await pumpMatch(
+        tester,
+        seatView(
+          hand: '2j 3s 9j 9s Kp Ap',
+          turn: 0,
+          trick: [trickPlay(3, 'As Ar')],
+          cardCounts: [6, 14, 14, 12],
+        ),
+      );
+      expect(session.view.legalMoves, [const Pass()]);
+      expect(dimCards(tester), ['2j', '3s', '9j', '9s', 'Kp', 'Ap']);
+      expect(tester.widget(byKey('pass')), isA<FilledButton>());
+      expect(tester.widget(byKey('play')), isA<OutlinedButton>());
+      // A selected card keeps its raised look; "Play" still answers with
+      // the reason.
+      await tapHandCard(tester, 'Ap');
+      expect(raisedCards(tester), ['Ap']);
+      expect(dimCards(tester), ['2j', '3s', '9j', '9s', 'Kp']);
+      await tapHandCard(tester, 'Ap');
+      expect(raisedCards(tester), isEmpty);
+
+      // With a legal play, "Play" is the marked button again.
+      session.publish(
+        sessionView(
+          seatView(
+            hand: '2j 3s 9j 9s Kp Ap',
+            turn: 0,
+            trick: [trickPlay(3, '5s 5j')],
+            cardCounts: [6, 14, 14, 12],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.widget(byKey('pass')), isA<OutlinedButton>());
+      expect(tester.widget(byKey('play')), isA<FilledButton>());
+      expect(dimCards(tester), ['2j', '3s', 'Kp', 'Ap']);
+    });
+
+    testWidgets('when the player has no legal move in the trick, no card '
+        'is dim', (tester) async {
       // Another seat is at turn, and the player holds no bomb.
       final session = await pumpMatch(
         tester,
@@ -845,20 +886,8 @@ void main() {
       expect(raisedCards(tester), ['9j']);
       expect(dimCards(tester), isEmpty);
 
-      // The player is at turn and can only pass: no card beats 2 Aces.
-      session.publish(
-        sessionView(
-          seatView(
-            hand: '2j 3s 9j 9s Kp Ap',
-            turn: 0,
-            trick: [trickPlay(3, 'As Ar')],
-            cardCounts: [6, 14, 14, 12],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(session.view.legalMoves, [const Pass()]);
-      expect(dimCards(tester), isEmpty);
+      // "Pass" is not the marked button while the player cannot pass.
+      expect(tester.widget(byKey('pass')), isA<OutlinedButton>());
 
       // The Dragon trick of another seat, and the end of a trick with
       // another seat at the lead.

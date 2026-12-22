@@ -115,6 +115,10 @@ class MatchController extends ChangeNotifier {
 
   bool get canPass => _isLegal(const Pass());
 
+  /// The player may pass and no play of cards is legal (E01-REQ-46).
+  bool get canOnlyPass =>
+      canPass && !sessionView.legalMoves.any((move) => move is PlayCards);
+
   bool get canStartNextRound => _isLegal(const StartNextRound());
 
   /// The seats that can get the Dragon trick from the player.
@@ -169,8 +173,10 @@ class MatchController extends ChangeNotifier {
   /// The legal moves of the session decide, and the screen adds no rule
   /// (INV-1): a card is bright when a play in the legal moves holds every
   /// selected card and this card. A selected card is never in the set.
-  /// When the legal moves hold no play of cards, the set is empty. A dim
-  /// card can still be selected, and "Play" still sends any selection.
+  /// When the legal moves hold no play of cards, the set is empty, but
+  /// when the player can only pass, every card that is not selected is in
+  /// it. A dim card can still be selected, and "Play" still sends any
+  /// selection.
   ///
   /// The set is computed once for each view and selection.
   Set<Card> get dimmedCards => _dimmed ??= _dimmedCards();
@@ -198,7 +204,7 @@ class MatchController extends ChangeNotifier {
         bright[cards[i].id] = true;
       }
     }
-    if (!anyPlay) return const {};
+    if (!anyPlay && !canPass) return const {};
     return {
       for (final card in view.hand)
         if (!bright[card.id] && !selected[card.id]) card,

@@ -22,7 +22,7 @@ context:
 
 ## Intent
 
-**Traces:** E01-REQ-41 to E01-REQ-45, INV-1, INV-2, INV-7, AD-5, AD-8
+**Traces:** E01-REQ-41 to E01-REQ-46, INV-1, INV-2, INV-7, AD-5, AD-8
 
 **Problem:** Q played a match on a phone and found the table hard to read. The plays of a trick stand in one row in the middle, so it is not clear at a glance who played what. A finished trick is gone from the screen. Every hand card looks playable. The cards from the exchange stay marked until the player's own first play.
 
@@ -93,7 +93,8 @@ context:
 **Acceptance Criteria:**
 - E01-REQ-41: WHEN the property test plays 1,000 random rounds, the cards of the finished tricks that each seat took shall equal the won cards of that seat at every state.
 - E01-REQ-42: WHEN the layout tests run at 568 x 320 with a play at every seat, no widget shall overflow and each play shall lie nearer to its own seat panel than to any other.
-- E01-REQ-44: WHEN the legal moves hold no play of cards, no hand card shall be dim.
+- E01-REQ-44: WHEN the legal moves hold neither a play of cards nor a pass, no hand card shall be dim. (Changed on 2026-12-22, see the Plan Change Log.)
+- E01-REQ-46: WHEN the legal moves hold a pass and no play of cards, every hand card that is not selected shall be dim and "Pass" shall be the filled button.
 - The simulation output for `--matches 300 --seed 1` is the same text as at the baseline revision.
 - The existing gate stays green: `dart analyze --fatal-infos` and `dart test` in each package, `flutter analyze` and `flutter test` in `app/`, and 1,000 simulated matches with `finished 1000, failed 0`.
 
@@ -120,6 +121,7 @@ context:
 
 - 2026-12-22, before the build: Q answered the 3 open questions. The memory helper has no switch until the settings screen of E04 exists; it shows the finished tricks and all 56 cards with the played ones marked; the dimming follows the selection. The frozen block was written with these answers.
 - 2026-12-22, review pass 1: the Design Notes said that a seat that passed shows "passed" in the place of its play. That made the cards of a seat vanish and come back within one trick. The seat now keeps its cards and shows "passed" on them. KEEP: everything else of the build.
+- 2026-12-22, after Q's test of the APK: Q wrote that all cards should be grey and "Pass" highlighted when no card can be played. The frozen matrix row of E01-REQ-44 said "When the legal moves hold no play of cards, no card is dim"; that stays true only when the player cannot pass either. New E01-REQ-46 for the button. Test first: "when the player can only pass, every hand card is dim and "Pass" is the marked button" failed with no dim card, then passed. One older expectation (no dim card when the player can only pass) moved into that test with the new result.
 
 ## Review Triage Log
 
@@ -140,7 +142,7 @@ Pass 1 (quick lens, 2026-12-22, diff from the baseline to the working tree after
 - Table layout, landscape: the play of seat 3 lies right of the left seat panel, the play of seat 2 under the top panel, the play of seat 1 left of the right panel, the play of the player above the hand. Each play is a `CardFan` that shrinks or overlaps to fit its place. The highest play (the last one in the open trick) has a clear mark, for example a coloured border, and the earlier plays are a little faded as today. A seat that played more than once in the trick shows its last play only. A seat that passed since its last play shows "passed" in that place.
 - Line after a trick (in the place of the old last-move line, keys below): while the open trick is empty in the phase `playing` and the round has a finished trick, show one of: "{seat}: played the Dog" for a trick that is one Dog; "Dragon trick: {winner} → {receiver}" when `takenBy` differs from the winner; else "{seat} takes the trick". A prompt or a rejection has priority, as today.
 - Memory helper: a button with a text label ("Tricks" / "Stiche") and the number of finished tricks, in the score line. It opens a dialog or a panel with 2 parts. Part 1 is the card overview: all 56 cards in a fixed grid (one row for each suit from 2 to Ace, and the 4 special cards), small. A played card (in a finished trick or in the open trick) is clearly marked, for example faded with a line through it; a card in the player's own hand has another mark; every other card is plain. Part 2 is a scrollable list: one row for each finished trick, oldest first, with its number, each play as seat name and small cards, and "taken by {seat}". The player closes the helper and is back at the table. Both parts must be usable on 568 x 320: side by side, or one scroll view, whichever fits.
-- Dim cards: a hand card is bright when some `PlayCards` in the legal moves of the session contains all selected cards and this card. Selected cards keep their raised look. When the legal moves hold no `PlayCards` (not the player's turn and no bomb, or another phase), no card is dim. When the selection fits no legal play, every unselected card is dim. Compute the set once for each change of view or selection, not in each card widget. A lead with 14 cards can have a few thousand legal plays: measure that the computation stays well under one frame (about 16 ms) on that case and say the number in the Implementation Notes.
+- Dim cards: a hand card is bright when some `PlayCards` in the legal moves of the session contains all selected cards and this card. Selected cards keep their raised look. When the legal moves hold no `PlayCards` and no `Pass` (not the player's turn and no bomb, or another phase), no card is dim. When they hold `Pass` and no `PlayCards` (the player can only pass), every unselected card is dim, and "Pass" is the filled button with "Play" as the outlined one (`MatchController.canOnlyPass`). When the selection fits no legal play, every unselected card is dim. Compute the set once for each change of view or selection, not in each card widget. A lead with 14 cards can have a few thousand legal plays: measure that the computation stays well under one frame (about 16 ms) on that case and say the number in the Implementation Notes.
 - Exchange mark: the first card of the round is played when the open trick is not empty or a finished trick exists (a led Dog is a finished trick at once).
 - Bots: the random bot ignores the tricks. E02 may use them.
 - Keys for tests: `play-seat-N` for the play in front of seat N, `passed-seat-N`, `top-play` on the marked play, `after-trick` for the line after a trick, `tricks-button`, `tricks-panel`, `trick-row-N` (N from 1), `tricks-empty`, `tricks-close`, `overview-<card>` for a card of the overview with the card in the text form of the engine (for example `overview-Kj`), with a test helper that tells played, own and plain apart; a dim hand card is found by a test helper that reads its opacity or a flag, as `isRaised` does for the selection.

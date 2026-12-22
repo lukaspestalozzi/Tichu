@@ -468,22 +468,39 @@ class _ActionBar extends StatelessWidget {
         }
       case Phase.playing:
         if (view.hand.isNotEmpty) {
+          final onPass = controller.canPass && idle ? controller.pass : null;
+          final onPlayCards = controller.selected.isNotEmpty && idle
+              ? onPlay
+              : null;
+          // The filled button is the one for the usual move: "Pass" when
+          // the player can only pass (E01-REQ-46), "Play" otherwise.
+          final passOnly = controller.canOnlyPass;
           controls
             ..add(
-              OutlinedButton(
-                key: const Key('pass'),
-                onPressed: controller.canPass && idle ? controller.pass : null,
-                child: Text(l10n.pass),
-              ),
+              passOnly
+                  ? FilledButton(
+                      key: const Key('pass'),
+                      onPressed: onPass,
+                      child: Text(l10n.pass),
+                    )
+                  : OutlinedButton(
+                      key: const Key('pass'),
+                      onPressed: onPass,
+                      child: Text(l10n.pass),
+                    ),
             )
             ..add(
-              FilledButton(
-                key: const Key('play'),
-                onPressed: controller.selected.isNotEmpty && idle
-                    ? onPlay
-                    : null,
-                child: Text(l10n.play),
-              ),
+              passOnly
+                  ? OutlinedButton(
+                      key: const Key('play'),
+                      onPressed: onPlayCards,
+                      child: Text(l10n.play),
+                    )
+                  : FilledButton(
+                      key: const Key('play'),
+                      onPressed: onPlayCards,
+                      child: Text(l10n.play),
+                    ),
             );
         }
       case Phase.dragonGift:
