@@ -8,11 +8,33 @@ import 'seat_driver.dart';
 
 /// What every phone shows of a table: the game state, who holds each seat,
 /// and a version number that grows with every change (AD-5).
+/// A move and the seat that made it.
+final class SeatMove {
+  const SeatMove(this.seat, this.move);
+
+  final int seat;
+
+  /// The move. Null in a view for a seat that may not see it: the exchange
+  /// cards of another seat.
+  final Move? move;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SeatMove && other.seat == seat && other.move == move;
+
+  @override
+  int get hashCode => Object.hash(seat, move);
+
+  @override
+  String toString() => 'SeatMove(seat $seat, $move)';
+}
+
 final class TableSnapshot {
   const TableSnapshot({
     required this.stateVersion,
     required this.state,
     required this.holders,
+    this.lastMove,
   });
 
   /// 0 for the first snapshot. The table adds 1 after each accepted move
@@ -24,11 +46,18 @@ final class TableSnapshot {
   /// The holder of each seat: a human name or a bot specification.
   final List<SeatHolder> holders;
 
+  /// The accepted move that made [state]. Null for the first snapshot and
+  /// for a snapshot after a change of a seat holder. A screen shows it
+  /// where the game state keeps no trace of the move: a led Dog, the pass
+  /// that ends a trick, the last play of a round.
+  final SeatMove? lastMove;
+
   @override
   bool operator ==(Object other) {
     if (other is! TableSnapshot ||
         other.stateVersion != stateVersion ||
         other.state != state ||
+        other.lastMove != lastMove ||
         other.holders.length != holders.length) {
       return false;
     }
@@ -39,7 +68,8 @@ final class TableSnapshot {
   }
 
   @override
-  int get hashCode => Object.hash(stateVersion, state, Object.hashAll(holders));
+  int get hashCode =>
+      Object.hash(stateVersion, state, lastMove, Object.hashAll(holders));
 
   @override
   String toString() =>
@@ -179,6 +209,7 @@ final class Table {
 
   GameState _state;
   int _version = 0;
+  SeatMove? _lastMove;
   bool _started = false;
   bool _stopped = false;
 
@@ -208,6 +239,7 @@ final class Table {
     holders: List<SeatHolder>.unmodifiable([
       for (final driver in _drivers) driver.holder,
     ]),
+    lastMove: _lastMove,
   );
 
   /// The bot faults of the match so far, oldest first.
@@ -258,6 +290,7 @@ final class Table {
     RangeError.checkValidIndex(seat, _drivers, 'seat');
     _cancel(seat);
     _drivers[seat] = driver;
+    _lastMove = null;
     _version++;
     _publish();
     _interrupt();
@@ -325,7 +358,7 @@ final class Table {
       final result = apply(state, seat, move);
       switch (result) {
         case Accepted():
-          _advance(result.state);
+          _advance(result.state, SeatMove(seat, move));
           return;
         case Rejected():
           // Back to the driver, and the wait goes on.
@@ -351,7 +384,7 @@ final class Table {
       final result = apply(_state, seat, move);
       switch (result) {
         case Accepted():
-          _advance(result.state);
+          _advance(result.state, SeatMove(seat, move));
           return true;
         case Rejected():
           _recordFault(
@@ -371,15 +404,16 @@ final class Table {
         '$result',
       );
     }
-    _advance(result.state);
+    _advance(result.state, SeatMove(seat, fallback));
     return true;
   }
 
   /// (4) The next game state: no request is open any more, and every phone
   /// gets a new snapshot.
-  void _advance(GameState next) {
+  void _advance(GameState next, SeatMove move) {
     _cancelAll();
     _state = next;
+    _lastMove = move;
     _version++;
     _publish();
   }

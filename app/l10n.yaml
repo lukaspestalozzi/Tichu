@@ -1,0 +1,13 @@
+# Flutter gen-l10n: builds lib/l10n/app_localizations*.dart from the arb files.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: false
+# English is the first supported locale: a phone with another language than
+# German gets the English texts (E01-REQ-35).
+preferred-supported-locales:
+  - en
+# Lists each key of app_en.arb that app_de.arb lacks. CI fails when the file
+# names a key (INV-7).
+untranslated-messages-file: l10n_untranslated.json

@@ -1,0 +1,663 @@
+import 'dart:async';
+
+import 'package:test/test.dart';
+import 'package:tichu_bots/tichu_bots.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart';
+
+import 'helpers.dart';
+
+/// The move that the scripted player proposes in [view], from the legal
+/// moves alone: a pass when a pass is legal, else the first move that is
+/// not a call. Null when the seat has no such move.
+Move? scriptedMove(SessionView view) {
+  final moves = view.legalMoves;
+  if (moves.contains(const Pass())) return const Pass();
+  for (final move in moves) {
+    if (move is CallTichu) continue;
+    if (move is GrandTichuDecision && move.call) continue;
+    return move;
+  }
+  return null;
+}
+
+/// Plays the seat of [session] through `send`: one move for each view in
+/// which the match waits for the seat. Records every view and every answer
+/// of `send`.
+class ScriptedPlayer {
+  ScriptedPlayer(this.session, {this.onView}) {
+    views.add(session.view);
+    session.addListener(_onView);
+    _act();
+  }
+
+  final GameSession session;
+  final void Function(SessionView view)? onView;
+  final views = <SessionView>[];
+  final answers = <(Move, RejectReason?)>[];
+  bool _sending = false;
+
+  void _onView() {
+    views.add(session.view);
+    onView?.call(session.view);
+    _act();
+  }
+
+  void _act() {
+    if (_sending || !session.view.mustAct) return;
+    final move = scriptedMove(session.view)!;
+    _sending = true;
+    unawaited(
+      session.send(move).then((reason) {
+        answers.add((move, reason));
+        _sending = false;
+        _act();
+      }),
+    );
+  }
+}
+
+/// Fake time for the bot pace: timers that fire when the test moves the
+/// clock.
+class FakeClock {
+  Duration now = Duration.zero;
+  final _timers = <_FakeTimer>[];
+
+  Timer createTimer(Duration duration, void Function() callback) {
+    final timer = _FakeTimer(this, now + duration, callback);
+    _timers.add(timer);
+    return timer;
+  }
+
+  bool get hasTimers => _timers.isNotEmpty;
+
+  /// Moves the clock to its next timer and fires it.
+  void fireNext() {
+    _timers.sort((a, b) => a.due.compareTo(b.due));
+    final timer = _timers.removeAt(0);
+    now = timer.due;
+    timer.callback();
+  }
+}
+
+class _FakeTimer implements Timer {
+  _FakeTimer(this.clock, this.due, this.callback);
+
+  final FakeClock clock;
+  final Duration due;
+  final void Function() callback;
+
+  @override
+  void cancel() => clock._timers.remove(this);
+
+  @override
+  bool get isActive => clock._timers.contains(this);
+
+  @override
+  int get tick => 0;
+}
+
+/// Lets every microtask and every timer of zero length run.
+Future<void> settle() async {
+  for (var i = 0; i < 5; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+/// The seat whose move made [next] from [previous], for two views in a
+/// row of the phases `playing` and `dragonGift`.
+int moverOf(SeatView previous, SeatView next) {
+  for (var seat = 0; seat < seatCount; seat++) {
+    if (previous.calls[seat] != next.calls[seat]) return seat;
+  }
+  if (next.trick.length > previous.trick.length) return next.trick.last.seat;
+  // A pass, a Dragon trick that was given away, or a play that ended the
+  // trick or the round: the seat at turn.
+  return previous.turn!;
+}
+
+bool isPaced(Phase phase) =>
+    phase == Phase.playing || phase == Phase.dragonGift;
+
+void main() {
+  group('local game session', () {
+    test('a solo session seats the player at seat 0 and 3 random bots', () {
+      final session = LocalGameSession.solo(seed: 5, botPace: Duration.zero);
+      addTearDown(session.dispose);
+
+      expect(session.seat, 0);
+      final view = session.view;
+      expect(view.stateVersion, 0);
+      expect(view.seat, 0);
+      expect(view.holders, [
+        const HumanHolder(''),
+        for (var seat = 1; seat < seatCount; seat++)
+          BotHolder(randomSpec(5, seat)),
+      ]);
+      final state = newGame(const MatchSetup(seed: 5));
+      expect(view.view, viewFor(state, 0));
+      expect(view.view.targetPoints, 1000);
+      expect(view.legalMoves, legalMoves(state, 0));
+      expect(view.mustAct, isTrue);
+    });
+
+    test('the constructor checks its arguments', () {
+      const setup = MatchSetup(seed: 1);
+      BotSpec spec(int seat) => randomSpec(1, seat);
+      expect(
+        () => LocalGameSession(setup: setup, bots: {1: spec(1), 2: spec(2)}),
+        throwsArgumentError,
+      );
+      expect(
+        () => LocalGameSession(
+          setup: setup,
+          bots: {0: spec(0), 1: spec(1), 2: spec(2), 3: spec(3)},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => LocalGameSession(
+          setup: setup,
+          seat: 4,
+          bots: {1: spec(1), 2: spec(2), 3: spec(3)},
+        ),
+        throwsRangeError,
+      );
+    });
+
+    test('a scripted player plays a short match to its end through send '
+        '(E01-REQ-28)', () async {
+      final log = <String>[];
+      final session = LocalGameSession(
+        setup: shortMatch(21),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(21, seat),
+        },
+        botPace: Duration.zero,
+        log: log.add,
+      );
+      addTearDown(session.dispose);
+      final player = ScriptedPlayer(session);
+
+      final last = await session.done;
+
+      expect(last.phase, Phase.matchEnd);
+      expect(session.view.view.phase, Phase.matchEnd);
+      expect(session.view.view.winningTeam, last.winningTeam);
+      expect(session.view.view, viewFor(last, 0));
+      expect(session.view.mustAct, isFalse);
+      expect(session.view.legalMoves, isEmpty);
+      // Each accepted move is one view, and no view is lost.
+      for (var i = 0; i < player.views.length; i++) {
+        expect(player.views[i].stateVersion, i);
+      }
+      // The player made every kind of move that a seat must make, and the
+      // table accepted each one.
+      await settle();
+      expect(player.answers, isNotEmpty);
+      for (final (move, reason) in player.answers) {
+        expect(reason, isNull, reason: '$move');
+      }
+      final kinds = {for (final (move, _) in player.answers) move.runtimeType};
+      expect(
+        kinds,
+        containsAll([
+          GrandTichuDecision,
+          ExchangeCards,
+          PlayCards,
+          Pass,
+          StartNextRound,
+        ]),
+      );
+      expect(log, isEmpty);
+    });
+
+    test('a view names the last move and hides the exchange cards of '
+        'another seat', () async {
+      final session = LocalGameSession.solo(
+        seed: 5,
+        targetPoints: 200,
+        botPace: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      final player = ScriptedPlayer(session);
+      await session.done;
+
+      expect(player.views.first.lastMove, isNull);
+      var hidden = 0;
+      var own = 0;
+      var plays = 0;
+      for (final view in player.views.skip(1)) {
+        final last = view.lastMove!;
+        final move = last.move;
+        if (move == null) {
+          // The exchange cards of a bot.
+          expect(last.seat, isNot(0));
+          expect(view.view.exchanged[last.seat], isTrue);
+          hidden++;
+          continue;
+        }
+        if (move is ExchangeCards) {
+          expect(last.seat, 0);
+          own++;
+        }
+        if (move is PlayCards) plays++;
+      }
+      expect(own, greaterThan(0));
+      expect(hidden, own * 3);
+      expect(plays, greaterThan(20));
+    });
+
+    test('the same seed and the same moves give the same match', () async {
+      Future<List<SessionView>> play() async {
+        final session = LocalGameSession.solo(
+          seed: 8,
+          targetPoints: 200,
+          botPace: Duration.zero,
+        );
+        final player = ScriptedPlayer(session);
+        await session.done;
+        session.dispose();
+        return player.views;
+      }
+
+      final first = await play();
+      final second = await play();
+      expect(second.length, first.length);
+      expect(second.last.view, first.last.view);
+    });
+
+    test('a rejected move returns its reason and the wait goes on '
+        '(E01-REQ-31)', () async {
+      final session = LocalGameSession.solo(seed: 3, botPace: Duration.zero);
+      addTearDown(session.dispose);
+      var notified = 0;
+      session.addListener(() => notified++);
+      await settle();
+      // The 3 bots have answered "Grand Tichu?"; the table waits for the
+      // player.
+      expect(session.view.stateVersion, 3);
+      expect(session.view.mustAct, isTrue);
+      final hand = session.view.view.hand;
+
+      expect(await session.send(const Pass()), RejectReason.wrongPhase);
+      expect(
+        await session.send(PlayCards([hand.first])),
+        RejectReason.wrongPhase,
+      );
+      await settle();
+      // No new view: the game state did not change.
+      expect(session.view.stateVersion, 3);
+      expect(session.view.view.hand, hand);
+      expect(notified, 3);
+
+      // The wait goes on: the next move is accepted.
+      expect(await session.send(const GrandTichuDecision(false)), isNull);
+      expect(session.view.view.phase, Phase.exchange);
+      expect(session.view.view.hand, hasLength(14));
+
+      // A rejection in the exchange: the same card twice.
+      final card = session.view.view.hand.first;
+      expect(
+        await session.send(ExchangeCards([card, card, card])),
+        RejectReason.invalidExchange,
+      );
+      expect(session.view.view.phase, Phase.exchange);
+      expect(session.view.view.exchanged[0], isFalse);
+    });
+
+    test('the future of an accepted move completes after the new view '
+        '(AD-6)', () async {
+      final session = LocalGameSession.solo(seed: 3, botPace: Duration.zero);
+      addTearDown(session.dispose);
+      await settle();
+      final before = session.view.stateVersion;
+      final answer = session.send(const GrandTichuDecision(true));
+      // Sending is asynchronous: nothing has changed yet.
+      expect(session.view.stateVersion, before);
+      expect(await answer, isNull);
+      expect(session.view.stateVersion, greaterThan(before));
+      expect(session.view.view.calls[0], TichuCall.grandTichu);
+    });
+
+    test('send with no legal move returns the reason of the engine', () async {
+      final session = LocalGameSession.solo(seed: 4, botPace: Duration.zero);
+      addTearDown(session.dispose);
+      final answers = <Future<RejectReason?>>[];
+      SessionView? idle;
+      // The first view of the phase `playing` in which the seat has no
+      // legal move: not at turn, no bomb, no Tichu call.
+      ScriptedPlayer(
+        session,
+        onView: (view) {
+          if (idle != null) return;
+          if (view.view.phase != Phase.playing || view.legalMoves.isNotEmpty) {
+            return;
+          }
+          idle = view;
+          answers
+            ..add(session.send(PlayCards([view.view.hand.first])))
+            ..add(session.send(const Pass()))
+            ..add(session.send(const GrandTichuDecision(false)));
+        },
+      );
+      while (idle == null) {
+        await settle();
+      }
+      expect(await Future.wait(answers), [
+        RejectReason.notYourTurn,
+        RejectReason.notYourTurn,
+        RejectReason.wrongPhase,
+      ]);
+    });
+
+    test('send at the end of the match returns a reason', () async {
+      final session = LocalGameSession.solo(
+        seed: 8,
+        targetPoints: 100,
+        botPace: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      ScriptedPlayer(session);
+      await session.done;
+      expect(
+        await session.send(const StartNextRound()),
+        RejectReason.wrongPhase,
+      );
+    });
+
+    test('several sends reach the table one after the other', () async {
+      final session = LocalGameSession.solo(seed: 3, botPace: Duration.zero);
+      addTearDown(session.dispose);
+      // Sent before the table has asked the seat.
+      expect(await session.send(const GrandTichuDecision(false)), isNull);
+      await settle();
+      final hand = session.view.view.hand;
+      expect(hand, hasLength(14));
+
+      final answers = await Future.wait([
+        session.send(const CallTichu()),
+        session.send(const CallTichu()),
+        session.send(ExchangeCards(hand.sublist(0, 3))),
+        session.send(ExchangeCards(hand.sublist(3, 6))),
+      ]);
+
+      expect(answers, [
+        null,
+        RejectReason.tichuAlreadyCalled,
+        null,
+        RejectReason.alreadyExchanged,
+      ]);
+      expect(session.view.view.calls[0], TichuCall.tichu);
+      expect(session.view.view.given, hand.sublist(0, 3));
+    });
+
+    test('a move that meets the move of a bot in the same moment is not '
+        'lost', () async {
+      // The bot of seat 1 answers "Grand Tichu?" when the test says so. The
+      // player sends its answer a number of microtasks later. In some of
+      // these runs the table takes the bot first and drops the answer of
+      // the player; the session must send it again.
+      for (var gap = 0; gap < 12; gap++) {
+        final release = Completer<void>();
+        final session = LocalGameSession(
+          setup: const MatchSetup(seed: 6),
+          bots: {
+            for (var seat = 1; seat < seatCount; seat++)
+              seat: randomSpec(6, seat),
+          },
+          botPace: Duration.zero,
+          botFactory: (spec) => spec == randomSpec(6, 1)
+              ? _HeldBot(spec, release.future)
+              : RandomBot(spec),
+        );
+        await settle();
+        expect(session.view.stateVersion, 0, reason: 'gap $gap');
+
+        release.complete();
+        for (var i = 0; i < gap; i++) {
+          await Future<void>.microtask(() {});
+        }
+        final reason = await session.send(const GrandTichuDecision(true));
+        await settle();
+
+        expect(reason, isNull, reason: 'gap $gap');
+        expect(session.view.view.phase, Phase.exchange, reason: 'gap $gap');
+        expect(
+          session.view.view.calls[0],
+          TichuCall.grandTichu,
+          reason: 'gap $gap',
+        );
+        session.dispose();
+      }
+    });
+
+    test('dispose stops the match', () async {
+      final session = LocalGameSession.solo(seed: 3, botPace: Duration.zero);
+      var notified = 0;
+      session.addListener(() => notified++);
+      await settle();
+      final seen = notified;
+      final version = session.view.stateVersion;
+
+      session.dispose();
+      final last = await session.done;
+
+      expect(last.phase, Phase.grandTichu);
+      expect(
+        () => session.send(const GrandTichuDecision(false)),
+        throwsStateError,
+      );
+      await settle();
+      expect(notified, seen);
+      expect(session.view.stateVersion, version);
+      // A second call does nothing.
+      session.dispose();
+    });
+
+    test('a removed listener is not called', () async {
+      final session = LocalGameSession.solo(seed: 3, botPace: Duration.zero);
+      addTearDown(session.dispose);
+      var calls = 0;
+      void listener() => calls++;
+      session
+        ..addListener(listener)
+        ..removeListener(listener);
+      await settle();
+      expect(session.view.stateVersion, 3);
+      expect(calls, 0);
+    });
+
+    test('an exception of a bot ends the match with that error', () async {
+      final session = LocalGameSession(
+        setup: const MatchSetup(seed: 2),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(2, seat),
+        },
+        botPace: Duration.zero,
+        botFactory: (spec) =>
+            spec == randomSpec(2, 2) ? ThrowingBot(spec) : RandomBot(spec),
+      );
+      addTearDown(session.dispose);
+      expect(session.failure, isNull);
+      var failureSeen = false;
+      session.addListener(() => failureSeen = session.failure != null);
+      await expectLater(session.done, throwsStateError);
+      // The screen learns of it: the session keeps the error and calls its
+      // listeners.
+      expect(session.failure, isStateError);
+      expect(failureSeen, isTrue);
+    });
+  });
+
+  group('bot pace (E01-REQ-32)', () {
+    test('a bot move in the phases playing and dragonGift comes at least '
+        '1 s after the view before it', () async {
+      final clock = FakeClock();
+      final times = <Duration>[Duration.zero];
+      final session = LocalGameSession.solo(
+        seed: 12,
+        targetPoints: 200,
+        createTimer: clock.createTimer,
+      );
+      addTearDown(session.dispose);
+      expect(session.botPace, const Duration(seconds: 1));
+      final player = ScriptedPlayer(
+        session,
+        onView: (_) => times.add(clock.now),
+      );
+      var ended = false;
+      unawaited(session.done.then((_) => ended = true));
+
+      while (!ended) {
+        await settle();
+        if (ended) break;
+        // The match stands still: only the pace holds a bot back.
+        expect(clock.hasTimers, isTrue);
+        clock.fireNext();
+      }
+
+      final views = player.views;
+      expect(views.length, times.length);
+      var pacedBotMoves = 0;
+      var longestRun = 0;
+      var run = 0;
+      for (var i = 1; i < views.length; i++) {
+        final previous = views[i - 1].view;
+        final next = views[i].view;
+        final waited = times[i] - times[i - 1];
+        if (!isPaced(previous.phase)) {
+          // Grand Tichu answers, exchange cards and "ready for the next
+          // round" are not held back.
+          expect(waited, Duration.zero, reason: 'view $i');
+          run = 0;
+          continue;
+        }
+        if (moverOf(previous, next) == 0) {
+          // A move of the player is shown at once.
+          expect(waited, Duration.zero, reason: 'view $i');
+          run = 0;
+          continue;
+        }
+        expect(
+          waited,
+          greaterThanOrEqualTo(const Duration(seconds: 1)),
+          reason: 'view $i',
+        );
+        pacedBotMoves++;
+        run++;
+        if (run > longestRun) longestRun = run;
+      }
+      expect(pacedBotMoves, greaterThan(50));
+      // 3 bots played or passed in a row, each one at least 1 s after the
+      // bot before it.
+      expect(longestRun, greaterThanOrEqualTo(3));
+    });
+
+    test('with no pace no timer is started', () async {
+      final clock = FakeClock();
+      final session = LocalGameSession.solo(
+        seed: 12,
+        targetPoints: 100,
+        botPace: Duration.zero,
+        createTimer: clock.createTimer,
+      );
+      addTearDown(session.dispose);
+      ScriptedPlayer(session);
+      await session.done;
+      expect(clock.hasTimers, isFalse);
+      expect(clock.now, Duration.zero);
+    });
+
+    test('dispose cancels the timer of the pace', () async {
+      final clock = FakeClock();
+      final session = LocalGameSession.solo(
+        seed: 12,
+        createTimer: clock.createTimer,
+      );
+      final player = ScriptedPlayer(session);
+      while (!clock.hasTimers) {
+        await settle();
+      }
+      expect(isPaced(player.views.last.view.phase), isTrue);
+      session.dispose();
+      expect(clock.hasTimers, isFalse);
+      await session.done;
+    });
+
+    test('the pace does not turn a bot move into a fault, and a late bot '
+        'still gets its fault (INV-6)', () async {
+      // The bot of seat 1 needs 60 ms for its first answer. That is longer
+      // than the time limit of 30 ms and shorter than the limit of the
+      // table, 30 ms plus the pace of 150 ms.
+      final log = <String>[];
+      final late = <LateBot>[];
+      final session = LocalGameSession(
+        setup: const MatchSetup(seed: 9, targetPoints: 100),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(9, seat),
+        },
+        botPace: const Duration(milliseconds: 150),
+        botTimeLimit: const Duration(milliseconds: 30),
+        botFactory: (spec) {
+          if (spec != randomSpec(9, 1)) return RandomBot(spec);
+          late.add(LateBot(spec, const Duration(milliseconds: 60)));
+          return late.single;
+        },
+        log: log.add,
+      );
+      addTearDown(session.dispose);
+
+      // The player waits, so the table waits for the bot of seat 1.
+      while (session.view.stateVersion < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      // The late answer was a Grand Tichu call. The table played the
+      // fallback move instead: no call.
+      expect(late.single.answeredLate, isTrue);
+      expect(log, hasLength(1));
+      expect(log.single, startsWith('bot fault: timeout, seat 1'));
+      expect(session.view.view.grandTichuDecided, [false, true, true, true]);
+      expect(session.view.view.calls[1], TichuCall.none);
+
+      // Each bot move of the first tricks waits for the pace, which is
+      // longer than the time limit of the bots: no new fault.
+      final player = ScriptedPlayer(session);
+      var paced = 0;
+      session.addListener(() {
+        final views = player.views;
+        if (views.length > 1 &&
+            isPaced(views[views.length - 2].view.phase) &&
+            moverOf(views[views.length - 2].view, views.last.view) != 0) {
+          paced++;
+        }
+      });
+      while (paced < 4) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(log, hasLength(1));
+    });
+  });
+}
+
+/// A bot that answers its first request when [release] completes, with "no
+/// Grand Tichu", and then answers like the random bot.
+class _HeldBot implements Bot {
+  _HeldBot(this.spec, this.release) : _inner = RandomBot(spec);
+
+  @override
+  final BotSpec spec;
+  final Future<void> release;
+  final Bot _inner;
+  int _requests = 0;
+
+  @override
+  Future<Move?> chooseMove(BotRequest request) async {
+    if (++_requests > 1) return _inner.chooseMove(request);
+    await release;
+    return const GrandTichuDecision(false);
+  }
+}

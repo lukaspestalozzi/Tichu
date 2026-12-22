@@ -9,3 +9,6 @@
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/tickets/story-four-random-bots-finish-1000-matches-with-no-crash-plan.md`
   summary: At a table with a human, a bot cannot call Tichu before the exchange, because the table asks the bots only when every human seat has given its cards.
   evidence: `packages/tichu_table/lib/src/table.dart`, step 2 (`holdBots`). The random bot does not care. E02 decides how a bot with a plan calls before the exchange.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/tickets/story-a-player-plays-a-solo-match-on-a-phone-plan.md`
+  summary: The app cannot show the bot faults and the table log of a solo match, and the longest bot move of a solo table includes the bot pace, so it is no measure for OKR-4.
+  evidence: `app/lib/app_log.dart` keeps the log lines in memory with no screen for them; `packages/tichu_table/lib/src/local_game_session.dart` waits inside the bot driver. E04 adds the screen for the log ("copy log"). E02 measures the thinking time of a bot without the pace, when the first bot that thinks exists.

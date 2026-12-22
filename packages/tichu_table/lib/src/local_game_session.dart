@@ -1,0 +1,414 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:tichu_bots/tichu_bots.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+
+import 'game_session.dart';
+import 'seat_driver.dart';
+import 'simulation.dart' show BotFactory;
+import 'table.dart';
+
+/// Starts a timer that calls [callback] once after [duration]. The clock of
+/// the bot pace: a test passes a function with fake time.
+typedef TimerFactory = Timer Function(
+  Duration duration,
+  void Function() callback,
+);
+
+/// A game session that runs the table on this phone: one human seat and a
+/// bot at each other seat (AD-4, AD-6). A solo match uses it now, and the
+/// host of a Bluetooth table later.
+///
+/// The match starts in the constructor. The session runs a [Table]; only
+/// the table makes the game state go on.
+///
+/// Bot pace: the answer of a bot in the phases `playing` and `dragonGift`
+/// reaches the table at the earliest [botPace] after the last published
+/// view. So a player sees each bot move for that time before the next bot
+/// move (E01-REQ-32). The other bot moves (Grand Tichu answers, exchange
+/// cards, "ready for the next round") and a request about optional moves
+/// that a bot declines are not held back.
+///
+/// The pace does not hold a move of the human back, with one exception: a
+/// bot that plays a bomb out of turn or calls Tichu. The table asks the
+/// bots about such moves before it asks the human seat, so the move of the
+/// human waits until the move of the bot is on the table. The engine then
+/// checks the move of the human against the new game state.
+///
+/// The wait lies inside the request of the table to the bot, so the table
+/// gets a time limit of [botTimeLimit] plus [botPace]. A bot that needs
+/// longer than [botTimeLimit] for its own answer still gets a bot fault and
+/// the fallback move (INV-6): the session keeps its late answer back until
+/// the limit of the table ends.
+final class LocalGameSession implements GameSession {
+  /// A session for [seat] in a new match.
+  ///
+  /// [bots] names the bot of each other seat. [playerName] is the name in
+  /// the holder of [seat]. The session calls [log] with each log line of
+  /// the table and [createTimer] for each wait of the bot pace.
+  LocalGameSession({
+    required MatchSetup setup,
+    required Map<int, BotSpec> bots,
+    this.seat = 0,
+    String playerName = '',
+    this.botPace = defaultBotPace,
+    this.botTimeLimit = Table.defaultBotTimeLimit,
+    Duration? botBudget,
+    BotFactory botFactory = createBot,
+    this.createTimer = Timer.new,
+    void Function(String line)? log,
+  }) {
+    RangeError.checkValueInInterval(seat, 0, seatCount - 1, 'seat');
+    if (botPace.isNegative) {
+      throw ArgumentError.value(botPace, 'botPace', 'must not be negative');
+    }
+    final drivers = <SeatDriver>[];
+    for (var s = 0; s < seatCount; s++) {
+      if (s == seat) {
+        drivers.add(_human = _HumanDriver(HumanHolder(playerName), this));
+        continue;
+      }
+      final spec = bots[s];
+      if (spec == null) {
+        throw ArgumentError.value(bots, 'bots', 'no bot for seat $s');
+      }
+      drivers.add(_PacedBotDriver(BotDriver(botFactory(spec)), this));
+    }
+    if (bots.length != seatCount - 1) {
+      throw ArgumentError.value(bots, 'bots', 'must name 3 bot seats');
+    }
+    _table = Table(
+      setup: setup,
+      drivers: drivers,
+      // The pace wait is part of each bot request of the table.
+      botTimeLimit: botTimeLimit + botPace,
+      botBudget:
+          botBudget ??
+          (botTimeLimit < Table.defaultBotBudget
+              ? botTimeLimit
+              : Table.defaultBotBudget),
+      onSnapshot: _onSnapshot,
+      log: log,
+    );
+    final first = _table.snapshot;
+    _state = first.state;
+    _view = SessionView.of(first, seat);
+    done = _table.run().then(
+      (state) {
+        _ended = true;
+        _openGate();
+        _pump();
+        return state;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _ended = true;
+        _openGate();
+        // The moves that wait get no answer: the screen shows the failure.
+        _sends.clear();
+        if (!_disposed) {
+          _failure = error;
+          log?.call('the match stopped on an error: $error\n$stackTrace');
+          for (final listener in [..._listeners]) {
+            listener();
+          }
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
+  }
+
+  /// A solo match: the player at seat 0 and a random bot at each other
+  /// seat. The bot of seat `s` gets the seed `seed * 4 + s`, as in the
+  /// simulation.
+  factory LocalGameSession.solo({
+    required int seed,
+    int targetPoints = 1000,
+    String playerName = '',
+    Duration botPace = defaultBotPace,
+    TimerFactory createTimer = Timer.new,
+    void Function(String line)? log,
+  }) => LocalGameSession(
+    setup: MatchSetup(seed: seed, targetPoints: targetPoints),
+    bots: {
+      for (var s = 1; s < seatCount; s++)
+        s: BotSpec(botId: RandomBot.id, seed: seed * 4 + s),
+    },
+    playerName: playerName,
+    botPace: botPace,
+    createTimer: createTimer,
+    log: log,
+  );
+
+  /// How long a player sees a bot move before the next bot move.
+  static const Duration defaultBotPace = Duration(seconds: 1);
+
+  @override
+  final int seat;
+
+  /// The least time between a view in the phases `playing` and `dragonGift`
+  /// and the next bot move. Zero for no wait.
+  final Duration botPace;
+
+  /// The time that a bot has for its own answer (INV-6).
+  final Duration botTimeLimit;
+
+  /// Completes with the last game state when the match ends or the session
+  /// is disposed. Completes with an error when a bot throws: an exception
+  /// is a bug, and the match does not go on. The same error is [failure].
+  late final Future<GameState> done;
+
+  @override
+  Object? get failure => _failure;
+  Object? _failure;
+
+  /// Starts each wait of the bot pace.
+  final TimerFactory createTimer;
+
+  late final Table _table;
+  late final _HumanDriver _human;
+  final List<void Function()> _listeners = [];
+
+  late GameState _state;
+  late SessionView _view;
+  bool _disposed = false;
+
+  /// True when the loop of the table has returned.
+  bool _ended = false;
+
+  /// The moves of [send] that have no answer yet. Only the first one can be
+  /// with the table.
+  final Queue<_PendingSend> _sends = Queue();
+
+  /// Closed while a bot move must wait for the pace; null when open.
+  Completer<void>? _gate;
+  Timer? _gateTimer;
+
+  @override
+  SessionView get view => _view;
+
+  @override
+  void addListener(void Function() listener) => _listeners.add(listener);
+
+  @override
+  void removeListener(void Function() listener) => _listeners.remove(listener);
+
+  @override
+  Future<RejectReason?> send(Move move) {
+    if (_disposed) throw StateError('the session is disposed');
+    final pending = _PendingSend(move);
+    _sends.add(pending);
+    _pump();
+    return pending.completer.future;
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _listeners.clear();
+    _sends.clear();
+    _table.stop();
+    _openGate();
+  }
+
+  // -------------------------------------------------------------------------
+  // Moves of the human
+
+  /// Hands the first waiting move to the table, or answers it at once when
+  /// the table will not ask the seat.
+  void _pump() {
+    while (_sends.isNotEmpty && !_disposed) {
+      final pending = _sends.first;
+      // The table has the move: its answer is a new snapshot or a
+      // rejection.
+      if (pending.sentOn != null) return;
+      final request = _human.request;
+      if (request != null) {
+        pending.sentOn = request.state;
+        _human.answer(pending.move);
+        return;
+      }
+      // The table asks a human seat whenever the seat has a legal move. The
+      // request can come a moment later: the table first asks the bots
+      // about their optional moves.
+      if (!_ended && _view.legalMoves.isNotEmpty) return;
+      // No request will come: the answer is the reason of a dry `apply`.
+      _sends.removeFirst();
+      switch (apply(_state, seat, pending.move)) {
+        case Rejected(:final reason):
+          pending.completer.complete(reason);
+        case Accepted():
+          pending.completer.completeError(
+            StateError('the table does not run and cannot take a move'),
+            StackTrace.current,
+          );
+      }
+    }
+  }
+
+  void _moveRejected(Move move, RejectReason reason) {
+    if (_sends.isEmpty) return;
+    final pending = _sends.removeFirst();
+    pending.completer.complete(reason);
+    // The table asks the seat again; the next move goes out with that
+    // request.
+  }
+
+  void _onSnapshot(TableSnapshot snapshot) {
+    // `run` publishes the first snapshot again.
+    if (snapshot.stateVersion == _view.stateVersion) return;
+    _state = snapshot.state;
+    _view = SessionView.of(snapshot, seat);
+
+    if (_sends.isNotEmpty) {
+      final pending = _sends.first;
+      final sentOn = pending.sentOn;
+      if (sentOn != null) {
+        // Was this the move of the session? The table drops an answer that
+        // comes in the same moment as the accepted move of another seat,
+        // and it gives no sign of that. So the session compares: the next
+        // state of its own move is this state, or the move was dropped.
+        final expected = apply(sentOn, seat, pending.move);
+        if (expected is Accepted && expected.state == snapshot.state) {
+          _sends.removeFirst();
+          pending.completer.complete(null);
+        } else {
+          // Dropped: the move goes out again with the next request.
+          pending.sentOn = null;
+        }
+      }
+    }
+
+    final phase = snapshot.state.phase;
+    if (phase == Phase.playing || phase == Phase.dragonGift) {
+      _closeGate();
+    } else {
+      _openGate();
+    }
+    for (final listener in [..._listeners]) {
+      if (_disposed) return;
+      listener();
+    }
+    _pump();
+  }
+
+  // -------------------------------------------------------------------------
+  // Bot pace
+
+  /// Starts the wait of the bot pace, from now.
+  ///
+  /// The table cancels every open request before it publishes a snapshot,
+  /// so a bot answer that still waits at the old gate is stale: the old
+  /// gate opens, and the table drops that answer.
+  void _closeGate() {
+    _openGate();
+    if (botPace == Duration.zero || _disposed) return;
+    final gate = _gate = Completer<void>();
+    _gateTimer = createTimer(botPace, () {
+      if (identical(_gate, gate)) {
+        _gate = null;
+        _gateTimer = null;
+      }
+      if (!gate.isCompleted) gate.complete();
+    });
+  }
+
+  void _openGate() {
+    _gateTimer?.cancel();
+    _gateTimer = null;
+    final gate = _gate;
+    _gate = null;
+    if (gate != null && !gate.isCompleted) gate.complete();
+  }
+}
+
+/// A move of `send` that waits for its answer.
+final class _PendingSend {
+  _PendingSend(this.move);
+
+  final Move move;
+  final Completer<RejectReason?> completer = Completer();
+
+  /// The game state of the request that took the move to the table. Null
+  /// while the move waits for a request.
+  GameState? sentOn;
+}
+
+/// The driver of the human seat: it keeps the open request of the table
+/// until the session has a move for it.
+final class _HumanDriver implements SeatDriver {
+  _HumanDriver(this.holder, this._session);
+
+  @override
+  final HumanHolder holder;
+  final LocalGameSession _session;
+
+  /// The open request, or null.
+  MoveRequest? request;
+  Completer<Move?>? _answer;
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) {
+    final answer = _answer = Completer<Move?>();
+    this.request = request;
+    _session._pump();
+    return answer.future;
+  }
+
+  /// Answers the open request with [move].
+  void answer(Move move) {
+    final answer = _answer!;
+    request = null;
+    _answer = null;
+    answer.complete(move);
+  }
+
+  @override
+  void cancelRequest() {
+    request = null;
+    _answer = null;
+  }
+
+  @override
+  void moveRejected(Move move, RejectReason reason) =>
+      _session._moveRejected(move, reason);
+}
+
+/// The driver of a bot seat in a local session: a [BotDriver] with the bot
+/// pace.
+final class _PacedBotDriver implements SeatDriver {
+  _PacedBotDriver(this._inner, this._session);
+
+  final BotDriver _inner;
+  final LocalGameSession _session;
+
+  @override
+  SeatHolder get holder => _inner.holder;
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) async {
+    final watch = Stopwatch()..start();
+    final move = await _inner.requestMove(request);
+    if (watch.elapsed >= _session.botTimeLimit) {
+      // Late. The limit of the table is longer by the bot pace, so the
+      // table would still take this answer. No answer: the table records
+      // the timeout and plays the fallback move.
+      return Completer<Move?>().future;
+    }
+    // The bot declines its optional moves: nothing to show, no wait.
+    if (move == null) return null;
+    final phase = request.state.phase;
+    if (phase == Phase.playing || phase == Phase.dragonGift) {
+      await _session._gate?.future;
+    }
+    return move;
+  }
+
+  @override
+  void cancelRequest() => _inner.cancelRequest();
+
+  @override
+  void moveRejected(Move move, RejectReason reason) =>
+      _inner.moveRejected(move, reason);
+}

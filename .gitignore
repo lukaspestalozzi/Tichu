@@ -12,3 +12,5 @@ __pycache__/
 
 # Dart workspace (pubspec.yaml at the root)
 .dart_tool/
+# The flutter tool writes build/.last_build_id at the workspace root.
+/build/

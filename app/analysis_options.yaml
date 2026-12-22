@@ -1,0 +1,9 @@
+# The lints of the Flutter app. The packages in packages/ use the file at
+# the root of the workspace.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
