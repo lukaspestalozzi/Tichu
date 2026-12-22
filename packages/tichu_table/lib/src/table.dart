@@ -6,17 +6,35 @@ import 'package:tichu_engine/tichu_engine.dart';
 
 import 'seat_driver.dart';
 
-/// What every phone shows of a table: the game state, who holds each seat,
-/// and a version number that grows with every change (AD-5).
+/// The schema version of the JSON form of a table snapshot (AD-8). The
+/// game state and the move inside a snapshot carry the schema version of
+/// the engine. A decoder accepts this value only.
+const int tableSchemaVersion = 1;
+
 /// A move and the seat that made it.
 final class SeatMove {
   const SeatMove(this.seat, this.move);
+
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for malformed input.
+  factory SeatMove.fromJson(Object? json) {
+    final object = JsonObject(json, 'seat move');
+    final move = object.value('move');
+    return SeatMove(
+      object.integer('seat', min: 0, max: seatCount - 1),
+      move == null ? null : Move.fromJson(move),
+    );
+  }
 
   final int seat;
 
   /// The move. Null in a view for a seat that may not see it: the exchange
   /// cards of another seat.
   final Move? move;
+
+  /// The JSON form: the seat and the JSON form of the move, or null.
+  Map<String, Object?> toJson() => {'seat': seat, 'move': move?.toJson()};
 
   @override
   bool operator ==(Object other) =>
@@ -29,6 +47,11 @@ final class SeatMove {
   String toString() => 'SeatMove(seat $seat, $move)';
 }
 
+/// What every phone shows of a table: the game state, who holds each seat,
+/// and a version number that grows with every change (AD-5).
+///
+/// The JSON form of a snapshot is the saved match and the data on the link
+/// (AD-8). No other code encodes game data.
 final class TableSnapshot {
   const TableSnapshot({
     required this.stateVersion,
@@ -36,6 +59,31 @@ final class TableSnapshot {
     required this.holders,
     this.lastMove,
   });
+
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for an unknown schema version of the table
+  /// form or of the game state in it, and for malformed input: a missing
+  /// field, a wrong type, a value out of range, not 4 holders. No other
+  /// exception leaves the decoder for bad input. The decoder does not
+  /// prove that the rules can reach the game state.
+  factory TableSnapshot.fromJson(Object? json) {
+    const what = 'table snapshot';
+    final object = JsonObject(json, what)
+      ..checkSchemaVersion(tableSchemaVersion);
+    final lastMove = object.value('lastMove');
+    return TableSnapshot(
+      stateVersion: object.integer('stateVersion', min: 0),
+      state: GameState.fromJson(object.value('state')),
+      holders: jsonListOf(
+        object.value('holders'),
+        '$what.holders',
+        (json, _) => SeatHolder.fromJson(json),
+        length: seatCount,
+      ),
+      lastMove: lastMove == null ? null : SeatMove.fromJson(lastMove),
+    );
+  }
 
   /// 0 for the first snapshot. The table adds 1 after each accepted move
   /// and each change of a seat holder.
@@ -51,6 +99,18 @@ final class TableSnapshot {
   /// where the game state keeps no trace of the move: a led Dog, the pass
   /// that ends a trick, the last play of a round.
   final SeatMove? lastMove;
+
+  /// The JSON form of the snapshot, with the schema version of the table
+  /// form: plain maps, lists, numbers, strings, booleans and null, so
+  /// `jsonEncode` needs no helper. The game state in it carries the schema
+  /// version of the engine form.
+  Map<String, Object?> toJson() => {
+    schemaVersionKey: tableSchemaVersion,
+    'stateVersion': stateVersion,
+    'state': state.toJson(),
+    'holders': [for (final holder in holders) holder.toJson()],
+    'lastMove': lastMove?.toJson(),
+  };
 
   @override
   bool operator ==(Object other) {
@@ -164,15 +224,64 @@ final class Table {
   Table({
     required MatchSetup setup,
     required List<SeatDriver> drivers,
-    this.botTimeLimit = defaultBotTimeLimit,
+    Duration botTimeLimit = defaultBotTimeLimit,
     Duration? botBudget,
-    this.onSnapshot,
-    this.log,
+    void Function(TableSnapshot snapshot)? onSnapshot,
+    void Function(String line)? log,
+  }) : this._(
+         state: newGame(setup),
+         drivers: drivers,
+         botTimeLimit: botTimeLimit,
+         botBudget: botBudget,
+         onSnapshot: onSnapshot,
+         log: log,
+       );
+
+  /// A table for a match that goes on from [snapshot]: a saved match
+  /// (AD-8).
+  ///
+  /// The table starts with the game state, the state version and the last
+  /// move of [snapshot]. [run] publishes that snapshot first and then goes
+  /// on; the state version counts on from there. [drivers] holds the driver
+  /// of each seat. Their holders must equal the holders of [snapshot]: the
+  /// same players go on. The other parameters are those of [Table.new].
+  ///
+  /// A bot is built again from its specification, so its random numbers
+  /// start again at its seed. A resumed match need not equal the same match
+  /// played without a stop.
+  Table.resume({
+    required TableSnapshot snapshot,
+    required List<SeatDriver> drivers,
+    Duration botTimeLimit = defaultBotTimeLimit,
+    Duration? botBudget,
+    void Function(TableSnapshot snapshot)? onSnapshot,
+    void Function(String line)? log,
+  }) : this._(
+         state: snapshot.state,
+         version: snapshot.stateVersion,
+         lastMove: snapshot.lastMove,
+         holders: snapshot.holders,
+         drivers: drivers,
+         botTimeLimit: botTimeLimit,
+         botBudget: botBudget,
+         onSnapshot: onSnapshot,
+         log: log,
+       );
+
+  Table._({
+    required this._state,
+    required List<SeatDriver> drivers,
+    required this.botTimeLimit,
+    required Duration? botBudget,
+    required this.onSnapshot,
+    required this.log,
+    this._version = 0,
+    this._lastMove,
+    List<SeatHolder>? holders,
   }) : botBudget =
            botBudget ??
            (botTimeLimit < defaultBotBudget ? botTimeLimit : defaultBotBudget),
-       _drivers = [...drivers],
-       _state = newGame(setup) {
+       _drivers = [...drivers] {
     if (drivers.length != seatCount) {
       throw ArgumentError.value(drivers, 'drivers', 'must hold 4 drivers');
     }
@@ -182,6 +291,21 @@ final class Table {
         'botBudget',
         'must not be longer than the time limit',
       );
+    }
+    if (holders != null) {
+      if (holders.length != seatCount) {
+        throw ArgumentError.value(holders, 'snapshot', 'must hold 4 holders');
+      }
+      for (var seat = 0; seat < seatCount; seat++) {
+        if (drivers[seat].holder != holders[seat]) {
+          throw ArgumentError.value(
+            drivers,
+            'drivers',
+            'the holder of seat $seat is ${drivers[seat].holder}, and the '
+                'snapshot names ${holders[seat]}',
+          );
+        }
+      }
     }
   }
 
@@ -208,7 +332,7 @@ final class Table {
   final List<Duration> _longestBotMove = List.filled(seatCount, Duration.zero);
 
   GameState _state;
-  int _version = 0;
+  int _version;
   SeatMove? _lastMove;
   bool _started = false;
   bool _stopped = false;

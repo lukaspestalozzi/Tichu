@@ -4,16 +4,42 @@ import 'package:tichu_engine/tichu_engine.dart';
 /// Who holds a seat: a human or a bot. The table snapshot carries one holder
 /// for each seat, so every phone can show who plays and what a bot may know
 /// (INV-2).
+///
+/// The JSON form (AD-8) has a `type` field: `human` with the name, or `bot`
+/// with the bot specification. The bot specification of a seat lives here
+/// and not in the match setup.
 sealed class SeatHolder {
   const SeatHolder();
+
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for an unknown type and for malformed
+  /// input.
+  factory SeatHolder.fromJson(Object? json) {
+    final object = JsonObject(json, 'seat holder');
+    final type = object.string('type');
+    return switch (type) {
+      HumanHolder._type => HumanHolder(object.string('name')),
+      BotHolder._type => BotHolder(BotSpec.fromJson(object.value('spec'))),
+      _ => throw FormatException('seat holder: unknown type $type'),
+    };
+  }
+
+  /// The JSON form of the holder.
+  Map<String, Object?> toJson();
 }
 
 /// A human holds the seat.
 final class HumanHolder extends SeatHolder {
   const HumanHolder(this.name);
 
+  static const String _type = 'human';
+
   /// The name that the player chose.
   final String name;
+
+  @override
+  Map<String, Object?> toJson() => {'type': _type, 'name': name};
 
   @override
   bool operator ==(Object other) => other is HumanHolder && other.name == name;
@@ -29,8 +55,13 @@ final class HumanHolder extends SeatHolder {
 final class BotHolder extends SeatHolder {
   const BotHolder(this.spec);
 
+  static const String _type = 'bot';
+
   /// The bot specification, with the declared information access.
   final BotSpec spec;
+
+  @override
+  Map<String, Object?> toJson() => {'type': _type, 'spec': spec.toJson()};
 
   @override
   bool operator ==(Object other) => other is BotHolder && other.spec == spec;

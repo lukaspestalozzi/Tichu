@@ -16,6 +16,21 @@ final class BotSpec {
     this.information = InformationAccess.seatView,
   });
 
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for malformed input: a missing field, a
+  /// wrong type, a level below 0, an unknown information access. A bot id
+  /// that no bot has is not malformed: `createBot` throws for it.
+  factory BotSpec.fromJson(Object? json) {
+    final object = JsonObject(json, 'bot specification');
+    return BotSpec(
+      botId: object.string('botId'),
+      level: object.integer('level', min: 0),
+      seed: object.integer('seed'),
+      information: object.enumValue('information', InformationAccess.values),
+    );
+  }
+
   /// Which bot, for example `'random'`. See `createBot`.
   final String botId;
 
@@ -28,6 +43,15 @@ final class BotSpec {
 
   /// What the bot may know of the game state.
   final InformationAccess information;
+
+  /// The JSON form of the bot specification (AD-8). It carries no schema
+  /// version of its own: it travels in the holders of a table snapshot.
+  Map<String, Object?> toJson() => {
+    'botId': botId,
+    'level': level,
+    'seed': seed,
+    'information': information.name,
+  };
 
   @override
   bool operator ==(Object other) =>

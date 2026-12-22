@@ -3,6 +3,12 @@
   "appTitle": "Tichu",
   "homeSubtitle": "Einzelpartie gegen 3 Bots",
   "newMatch": "Neue Partie",
+  "continueMatch": "Weiterspielen",
+  "replaceQuestion": "Neue Partie starten?",
+  "replaceWarning": "Die gespeicherte Partie wird gelöscht.",
+  "replaceConfirm": "Ja",
+  "replaceCancel": "Nein",
+  "saveUnreadable": "Die gespeicherte Partie konnte nicht gelesen werden und wurde gelöscht.",
 
   "seatYou": "Du",
   "seatRight": "Rechts",
@@ -61,10 +67,6 @@
   "backToHome": "Zurück zum Start",
 
   "leaveMatch": "Partie verlassen",
-  "leaveQuestion": "Partie verlassen?",
-  "leaveWarning": "Die Partie wird nicht gespeichert.",
-  "leaveConfirm": "Verlassen",
-  "leaveCancel": "Bleiben",
 
   "cardMahJong": "Mah Jong",
   "cardDog": "Hund",

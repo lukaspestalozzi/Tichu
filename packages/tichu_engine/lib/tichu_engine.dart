@@ -8,6 +8,16 @@ export 'src/card.dart';
 export 'src/combination.dart';
 export 'src/engine.dart';
 export 'src/game_state.dart';
+export 'src/json.dart'
+    show
+        JsonObject,
+        engineSchemaVersion,
+        jsonBoolean,
+        jsonEnum,
+        jsonInteger,
+        jsonList,
+        jsonListOf,
+        schemaVersionKey;
 export 'src/move.dart';
 export 'src/rng.dart';
 export 'src/seat_view.dart';

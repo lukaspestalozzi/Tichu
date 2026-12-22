@@ -8,6 +8,7 @@ import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/match/texts.dart';
+import 'package:tichu_app/storage.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'support.dart';
@@ -1230,7 +1231,8 @@ void main() {
         await tester.pumpWidget(
           TichuApp(
             key: ValueKey(locales),
-            newSession: () => throw StateError('not tapped'),
+            newSession: (_) => throw StateError('not tapped'),
+            storage: MemoryStorage(),
           ),
         );
         await tester.pumpAndSettle();
@@ -1251,7 +1253,8 @@ void main() {
           TichuApp(
             key: ValueKey(locale),
             locale: locale,
-            newSession: () => throw StateError('not tapped'),
+            newSession: (_) => throw StateError('not tapped'),
+            storage: MemoryStorage(),
           ),
         );
         await tester.pumpAndSettle();
@@ -1290,24 +1293,30 @@ void main() {
   });
 
   group('leaving the match', () {
-    testWidgets('the player confirms, and the session is disposed', (
-      tester,
-    ) async {
+    testWidgets('the player leaves with no question, and the session is '
+        'disposed (E01-REQ-38)', (tester) async {
       final session = await pumpMatch(
         tester,
         seatView(hand: fullHand, turn: 1),
       );
       await tapButton(tester, 'leave');
-      expect(find.text('Leave the match?'), findsOneWidget);
-      await tapButton(tester, 'leave-cancel');
-      expect(find.byType(MatchScreen), findsOneWidget);
-      expect(session.disposed, isFalse);
+      // The match is saved, so the app does not ask.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(MatchScreen), findsNothing);
+      expect(byKey('new-match'), findsOneWidget);
+      expect(session.disposed, isTrue);
+    });
 
-      // The back button of the phone asks the same question.
+    testWidgets('the back button of the phone leaves the match the same '
+        'way', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: fullHand, turn: 1),
+      );
+      expect(session.disposed, isFalse);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Leave the match?'), findsOneWidget);
-      await tapButton(tester, 'leave-confirm');
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(MatchScreen), findsNothing);
       expect(byKey('new-match'), findsOneWidget);
       expect(session.disposed, isTrue);

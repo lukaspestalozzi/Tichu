@@ -37,36 +37,11 @@ class _MatchScreenState extends State<MatchScreen> {
     super.dispose();
   }
 
-  /// Back to the home screen. A running match is lost, so the player
-  /// confirms first.
-  Future<void> _leave() async {
-    if (_controller.view.phase != Phase.matchEnd) {
-      final leave = await showDialog<bool>(
-        context: context,
-        builder: (context) {
-          final l10n = AppLocalizations.of(context);
-          return AlertDialog(
-            title: Text(l10n.leaveQuestion),
-            content: Text(l10n.leaveWarning),
-            actions: [
-              TextButton(
-                key: const Key('leave-confirm'),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(l10n.leaveConfirm),
-              ),
-              FilledButton(
-                key: const Key('leave-cancel'),
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(l10n.leaveCancel),
-              ),
-            ],
-          );
-        },
-      );
-      if (leave != true) return;
-    }
-    if (mounted) Navigator.of(context).pop();
-  }
+  /// Back to the home screen, with no question: the app has saved the
+  /// match, and the home screen offers to continue it (E01-REQ-38). The
+  /// back button of the phone does the same. The screen leaves the tree
+  /// and disposes the session.
+  void _leave() => Navigator.of(context).pop();
 
   /// Plays the selected cards. Asks first for what the legal moves leave
   /// open: the reading of the Phoenix and the wish.
@@ -166,42 +141,35 @@ class _MatchScreenState extends State<MatchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _leave();
-      },
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.15,
-        child: Scaffold(
-          body: SafeArea(
-            child: ListenableBuilder(
-              listenable: _controller,
-              builder: (context, _) {
-                final phase = _controller.view.phase;
-                final ended =
-                    phase == Phase.roundEnd || phase == Phase.matchEnd;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ScoreLine(controller: _controller, onLeave: _leave),
-                    if (ended)
-                      Expanded(
-                        child: ResultView(
-                          controller: _controller,
-                          onHome: _leave,
-                        ),
-                      )
-                    else ...[
-                      Expanded(child: _TableArea(controller: _controller)),
-                      _MessageLine(controller: _controller),
-                      _ActionBar(controller: _controller, onPlay: _play),
-                      HandRow(controller: _controller),
-                    ],
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: Scaffold(
+        body: SafeArea(
+          child: ListenableBuilder(
+            listenable: _controller,
+            builder: (context, _) {
+              final phase = _controller.view.phase;
+              final ended = phase == Phase.roundEnd || phase == Phase.matchEnd;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _ScoreLine(controller: _controller, onLeave: _leave),
+                  if (ended)
+                    Expanded(
+                      child: ResultView(
+                        controller: _controller,
+                        onHome: _leave,
+                      ),
+                    )
+                  else ...[
+                    Expanded(child: _TableArea(controller: _controller)),
+                    _MessageLine(controller: _controller),
+                    _ActionBar(controller: _controller, onPlay: _play),
+                    HandRow(controller: _controller),
                   ],
-                );
-              },
-            ),
+                ],
+              );
+            },
           ),
         ),
       ),

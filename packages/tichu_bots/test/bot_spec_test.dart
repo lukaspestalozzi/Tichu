@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:test/test.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 
@@ -17,6 +19,54 @@ void main() {
 
     test('"seat view" is the only information access value', () {
       expect(InformationAccess.values, [InformationAccess.seatView]);
+    });
+  });
+
+  group('AD-8 JSON form of a bot specification', () {
+    test('a bot specification comes back equal from its JSON text', () {
+      for (final spec in const [
+        BotSpec(botId: 'random', seed: 7),
+        BotSpec(botId: 'random', seed: 0, level: 3),
+        BotSpec(botId: 'genius', seed: 7065600000001, level: 12),
+        BotSpec(botId: '', seed: -5),
+      ]) {
+        final text = jsonEncode(spec.toJson());
+        expect(BotSpec.fromJson(jsonDecode(text)), spec);
+      }
+      expect(const BotSpec(botId: 'random', seed: 7).toJson(), {
+        'botId': 'random',
+        'level': 0,
+        'seed': 7,
+        'information': 'seatView',
+      });
+    });
+
+    test('malformed input is a FormatException', () {
+      final json = const BotSpec(botId: 'random', seed: 7).toJson();
+      final bad = <Object?>[
+        null,
+        'random',
+        7,
+        <Object?>[],
+        <String, Object?>{},
+        for (final key in json.keys) {...json}..remove(key),
+        for (final key in json.keys) {...json, key: null},
+        for (final key in json.keys) {...json, key: 1.5},
+        for (final key in json.keys) {...json, key: true},
+        {...json, 'botId': 7},
+        {...json, 'level': -1},
+        {...json, 'level': '0'},
+        {...json, 'seed': '7'},
+        {...json, 'information': 'everything'},
+        {...json, 'information': 0},
+      ];
+      for (final value in bad) {
+        expect(
+          () => BotSpec.fromJson(jsonDecode(jsonEncode(value))),
+          throwsA(isA<FormatException>()),
+          reason: '$value',
+        );
+      }
     });
   });
 
