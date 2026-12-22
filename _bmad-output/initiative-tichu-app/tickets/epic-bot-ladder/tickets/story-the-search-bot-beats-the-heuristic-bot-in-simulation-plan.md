@@ -189,6 +189,11 @@ Temporary script (not in the repository): matches of the search bot against the 
 - The gate run of story 1 after the review: the same 1,002 lines as at the baseline. `search:10` against `heuristic`, 4 matches, 2 times: the same text. Crash gate: `finished 20, failed 0` in 35 s. 20 matches of 4 search bots (`search:8`): `finished 20, failed 0`.
 - Tests after the review: `tichu_bots` 83, `tichu_table` 127, `app` 189, all pass.
 
+**On GitHub (commit ddcf603, 2026-12-22)**
+
+- CI of the pull request: `packages` (with the new step "The search bot finishes its matches"), `app` and `android` passed; `ios` was skipped as planned.
+- OKR-2, ladder run 51153935640, started with the label `ladder` on pull request 8: all 20 parts and the summary passed. Heuristic against random: 1,000 matches, 1,000 wins, 0 failed, 100.0 %. `search:80` against heuristic: 1,000 matches, 736 wins, 264 losses, 0 failed, 73.6 % (Passable 55 %, Good 65 %, Excellent 75 %). A part took 8 to 15 minutes; the whole run about 17 minutes.
+
 ## Plan Change Log
 
 - 2026-12-22, after the review: readings of 2 rows of the frozen matrix, taken over as built. The main session wrote the matrix and decides this under Q's "continue"; Q sees it in the pull request.
