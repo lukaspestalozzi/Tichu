@@ -185,6 +185,331 @@ void main() {
     }
   }
 
+  // E01-REQ-42: a play at each seat, a straight of 14 cards at one of them
+  // and 14 cards in the hand of the player.
+  const longStraight = 'Mah 2j 3s 4p 5r 6j 7s 8p 9r Tj Js Qp Kr Aj';
+  const shortPlays = ['2s 3j 4s 5p 6r', '3p 4j 5s 6p 7r', '4r 5j 6s 7p 8r'];
+  SeatView playAtEachSeat(int longSeat, {bool allLong = false}) {
+    var short = 0;
+    return seatView(
+      hand: 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
+      turn: 0,
+      trick: [
+        // The seat with the long play is the last one: its play is on top.
+        for (final seat in [
+          for (var seat = 0; seat < seatCount; seat++)
+            if (seat != longSeat) seat,
+          longSeat,
+        ])
+          trickPlay(
+            seat,
+            seat == longSeat || allLong ? longStraight : shortPlays[short++],
+          ),
+      ],
+      wish: 9,
+      calls: [
+        TichuCall.grandTichu,
+        TichuCall.grandTichu,
+        TichuCall.grandTichu,
+        TichuCall.grandTichu,
+      ],
+      totals: [-1320, -1180],
+      roundIndex: 12,
+      cardCounts: [14, 9, 9, 9],
+      tricks: [
+        for (var i = 0; i < 12; i++) finishedTrick([trickPlay(1, 'As')]),
+      ],
+    );
+  }
+
+  /// Checks the places of what lies in front of the seats: on the screen,
+  /// on no seat panel, not on each other, not on the hand, and each one
+  /// nearer to its own seat panel than to any other.
+  void checkPlaces(WidgetTester tester, Size size, String reason) {
+    final screen = Offset.zero & size;
+    final panels = [
+      for (var seat = 0; seat < seatCount; seat++)
+        tester.getRect(byKey('seat-$seat')),
+    ];
+    final hand = tester.getRect(byKey('hand'));
+    final places = <int, Rect>{};
+    for (var seat = 0; seat < seatCount; seat++) {
+      final play = byKey('play-seat-$seat');
+      final passed = byKey('passed-seat-$seat');
+      final key = play.evaluate().isNotEmpty
+          ? 'play-seat-$seat'
+          : 'passed-seat-$seat';
+      expect(byKey(key), findsOneWidget, reason: '$reason, seat $seat');
+      expect(
+        play.evaluate().length + passed.evaluate().length,
+        1,
+        reason: '$reason, seat $seat',
+      );
+      final rect = tester.getRect(byKey(key));
+      places[seat] = rect;
+      expect(rect.isEmpty, isFalse, reason: '$reason, seat $seat');
+      expect(
+        screen.contains(rect.topLeft) && screen.contains(rect.bottomRight),
+        isTrue,
+        reason: '$reason, seat $seat: $rect is not on the screen',
+      );
+      expect(nearestSeat(tester, key), seat, reason: reason);
+      for (var other = 0; other < seatCount; other++) {
+        expect(
+          rect.overlaps(panels[other]),
+          isFalse,
+          reason: '$reason: seat $seat lies on the panel of seat $other',
+        );
+      }
+      expect(
+        rect.overlaps(hand),
+        isFalse,
+        reason: '$reason: seat $seat lies on the hand',
+      );
+      // Each card of the play lies inside the place of the play, at a
+      // width that a player can read.
+      for (final face
+          in find
+              .descendant(of: byKey(key), matching: find.byType(CardFace))
+              .evaluate()) {
+        final card = tester.getRect(find.byWidget(face.widget));
+        expect(
+          rect.inflate(0.5).contains(card.topLeft) &&
+              rect.inflate(0.5).contains(card.bottomRight),
+          isTrue,
+          reason: '$reason, seat $seat: $card is not in $rect',
+        );
+        expect(
+          card.width,
+          greaterThanOrEqualTo(19.9),
+          reason: '$reason, seat $seat',
+        );
+      }
+    }
+    for (var a = 0; a < seatCount; a++) {
+      for (var b = a + 1; b < seatCount; b++) {
+        expect(
+          places[a]!.overlaps(places[b]!),
+          isFalse,
+          reason: '$reason: seat $a lies on seat $b',
+        );
+      }
+    }
+  }
+
+  for (final size in [phoneSize, smallPhoneSize, const Size(568, 320)]) {
+    for (final locale in ['en', 'de']) {
+      final name =
+          '${size.width.toInt()} x ${size.height.toInt()} '
+          '($locale)';
+      testWidgets('E01-REQ-42: a play at each seat, one of them a straight '
+          'of 14 cards, lies at its own seat at $name', (tester) async {
+        for (var longSeat = 0; longSeat < seatCount; longSeat++) {
+          final session = await pumpMatch(
+            tester,
+            playAtEachSeat(longSeat),
+            locale: Locale(locale),
+            size: size,
+          );
+          expect(handCards(tester), hasLength(14));
+          expect(playAtSeat(tester, longSeat), hasLength(14));
+          expect(isTopPlay(tester, longSeat), isTrue);
+          checkPlaces(tester, size, 'long play at seat $longSeat');
+          expect(tester.takeException(), isNull);
+
+          // The same with the longest text in the line of the messages.
+          session.answer = (_) => RejectReason.wrongType;
+          await tapHandCard(tester, '3s');
+          await tester.tap(find.byKey(const Key('play')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('rejection')), findsOneWidget);
+          checkPlaces(tester, size, 'rejection, long play at seat $longSeat');
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.byKey(const Key('leave')));
+          await tester.pumpAndSettle();
+        }
+      });
+
+      testWidgets('E01-REQ-42: 4 plays of 14 cards fit $name', (tester) async {
+        await pumpMatch(
+          tester,
+          playAtEachSeat(1, allLong: true),
+          locale: Locale(locale),
+          size: size,
+        );
+        for (var seat = 0; seat < seatCount; seat++) {
+          expect(playAtSeat(tester, seat), hasLength(14));
+        }
+        checkPlaces(tester, size, '4 long plays');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('E01-REQ-42: "passed" at 3 seats and a play at the fourth '
+          'lie at their seats at $name', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        for (var playSeat = 0; playSeat < seatCount; playSeat++) {
+          await pumpMatch(
+            tester,
+            seatView(
+              hand: 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
+              phase: Phase.dragonGift,
+              turn: playSeat,
+              trick: [trickPlay(playSeat, 'Dra')],
+              passes: [
+                for (var i = 1; i < seatCount; i++) (playSeat + i) % seatCount,
+              ],
+              cardCounts: [14, 9, 9, 9],
+            ),
+            locale: Locale(locale),
+            size: size,
+          );
+          for (var seat = 0; seat < seatCount; seat++) {
+            expect(
+              byKey('passed-seat-$seat'),
+              seat == playSeat ? findsNothing : findsOneWidget,
+            );
+            if (seat == playSeat) continue;
+            // The whole word shows.
+            final paragraph = tester.renderObject<RenderParagraph>(
+              byKey('passed-seat-$seat'),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: '$seat');
+          }
+          checkPlaces(tester, size, 'play at seat $playSeat');
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.byKey(const Key('leave')));
+          await tester.pumpAndSettle();
+        }
+      });
+
+      // E01-REQ-43: both parts of the memory helper on a small screen.
+      testWidgets('E01-REQ-43: the memory helper with many long tricks fits '
+          '$name', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        await pumpMatch(
+          tester,
+          seatView(
+            hand: 'Dog 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx',
+            turn: 0,
+            trick: [trickPlay(3, longStraight)],
+            cardCounts: [12, 9, 9, 0],
+            finishOrder: [3],
+            tricks: [
+              finishedTrick([
+                trickPlay(1, longStraight),
+                trickPlay(2, longStraight),
+                trickPlay(3, longStraight),
+                trickPlay(0, longStraight),
+                trickPlay(1, longStraight),
+                trickPlay(2, longStraight),
+              ]),
+              finishedTrick([trickPlay(2, 'Dog')]),
+              finishedTrick([
+                trickPlay(3, 'As'),
+                trickPlay(0, 'Dra'),
+              ], takenBy: 1),
+              for (var i = 0; i < 20; i++)
+                finishedTrick([
+                  trickPlay(i % 4, '2s 3j 4s 5p 6r'),
+                  trickPlay((i + 1) % 4, '3p 4j 5s 6p 7r'),
+                  trickPlay((i + 2) % 4, '4r 5j 6s 7p 8r'),
+                  trickPlay((i + 3) % 4, '5r 6j 7s 8p 9r'),
+                ]),
+            ],
+          ),
+          locale: Locale(locale),
+          size: size,
+        );
+        // The button with its number is in full view.
+        final button = find.descendant(
+          of: byKey('tricks-button'),
+          matching: find.byType(Text),
+        );
+        expect(tester.widget<Text>(button).data, endsWith(': 23'));
+        expect(
+          tester.renderObject<RenderParagraph>(button).didExceedMaxLines,
+          isFalse,
+        );
+        expect(byKey('tricks-button').hitTestable(), findsOneWidget);
+
+        await tester.tap(byKey('tricks-button'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        // The panel is the surface of the dialog. It is on the screen.
+        final screen = Offset.zero & size;
+        final panel = tester.getRect(
+          find
+              .descendant(
+                of: byKey('tricks-panel'),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(panel.size < size, isTrue, reason: '$panel');
+        expect(screen.expandToInclude(panel), screen, reason: '$panel');
+
+        // Part 1: each of the 56 cards is in sight with no scrolling.
+        for (final card in fullDeck()) {
+          final face = byKey('overview-$card');
+          final rect = tester.getRect(face);
+          expect(
+            panel.expandToInclude(rect),
+            panel,
+            reason: '$card: $rect is not in $panel',
+          );
+          expect(face.hitTestable(), findsOneWidget, reason: '$card');
+          expect(rect.width, greaterThanOrEqualTo(16), reason: '$card');
+        }
+
+        // Part 2: the list is beside the overview and shows the newest
+        // trick first; the older ones come with scrolling.
+        final list = tester.getRect(byKey('tricks-list'));
+        final overview = tester.getRect(byKey('overview'));
+        expect(list.overlaps(overview), isFalse);
+        expect(panel.expandToInclude(list), panel, reason: '$list');
+        expect(panel.expandToInclude(overview), panel, reason: '$overview');
+        expect(byKey('trick-row-23-taken').hitTestable(), findsOneWidget);
+        await tester.dragUntilVisible(
+          byKey('trick-row-1'),
+          byKey('tricks-list'),
+          const Offset(0, 120),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        // The trick with 6 plays of 14 cards: each play inside the list.
+        for (var play = 1; play <= 6; play++) {
+          final rect = tester.getRect(byKey('trick-row-1-play-$play'));
+          expect(rect.left, greaterThanOrEqualTo(list.left), reason: '$play');
+          expect(rect.right, lessThanOrEqualTo(list.right), reason: '$play');
+          expect(
+            find.descendant(
+              of: byKey('trick-row-1-play-$play'),
+              matching: find.byType(CardFace),
+            ),
+            findsNWidgets(14),
+          );
+        }
+        for (final key in ['trick-row-1-taken', 'trick-row-3-taken']) {
+          await tester.dragUntilVisible(
+            byKey(key).hitTestable(),
+            byKey('tricks-list'),
+            const Offset(0, -40),
+          );
+          final text = tester.renderObject<RenderParagraph>(byKey(key));
+          expect(text.didExceedMaxLines, isFalse, reason: key);
+        }
+
+        // The way back is in reach.
+        expect(byKey('tricks-close').hitTestable(), findsOneWidget);
+        await tester.tap(byKey('tricks-close'));
+        await tester.pumpAndSettle();
+        expect(byKey('tricks-panel'), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   testWidgets('the dialogs fit a small phone', (tester) async {
     for (final locale in ['en', 'de']) {
       await pumpMatch(

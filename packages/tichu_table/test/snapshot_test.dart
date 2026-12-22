@@ -43,7 +43,8 @@ void main() {
     test('the snapshots of random matches come back equal from their JSON '
         'text, in every phase', () async {
       final phases = <Phase, int>{};
-      final lastMoves = <Type>{};
+      var withTricks = 0;
+      var dragonTricksGiven = 0;
       var count = 0;
       var longest = 0;
       for (var seed = 0; seed < 8; seed++) {
@@ -59,14 +60,16 @@ void main() {
           expect(decoded.stateVersion, snapshot.stateVersion);
           expect(decoded.state.toString(), snapshot.state.toString());
           expect(decoded.holders, snapshot.holders);
-          expect(decoded.lastMove, snapshot.lastMove);
+          expect(decoded.state.tricks, snapshot.state.tricks);
           expect(jsonEncode(decoded.toJson()), text);
           count++;
           if (text.length > longest) longest = text.length;
           phases[snapshot.state.phase] =
               (phases[snapshot.state.phase] ?? 0) + 1;
-          final move = snapshot.lastMove?.move;
-          if (move != null) lastMoves.add(move.runtimeType);
+          if (snapshot.state.tricks.isNotEmpty) withTricks++;
+          for (final trick in snapshot.state.tricks) {
+            if (trick.takenBy != trick.wonBy) dragonTricksGiven++;
+          }
         }
       }
       // The ticket asks for 100 random game states.
@@ -74,23 +77,17 @@ void main() {
       for (final phase in Phase.values) {
         expect(phases[phase] ?? 0, greaterThan(0), reason: phase.name);
       }
-      expect(
-        lastMoves,
-        containsAll([
-          GrandTichuDecision,
-          ExchangeCards,
-          PlayCards,
-          Pass,
-          StartNextRound,
-        ]),
-      );
+      // E01-REQ-41: the finished tricks of the round travel in the game
+      // state of the snapshot.
+      expect(withTricks, greaterThan(500));
+      expect(dragonTricksGiven, greaterThan(0));
       // The size of the longest snapshot, for E03 (spine: Assumptions).
       printOnFailure('longest snapshot: $longest characters');
       expect(longest, lessThan(4096));
     });
 
-    test('a snapshot after a change of a seat holder, and a last move with '
-        'hidden cards, come back equal', () async {
+    test('a snapshot after a change of a seat holder comes back '
+        'equal', () async {
       final snapshots = <TableSnapshot>[];
       final human = WaitingHuman();
       final table = Table(
@@ -104,42 +101,23 @@ void main() {
       );
       final done = table.run();
       await Future<void>.delayed(Duration.zero);
-      // A bot takes the seat of the human: no last move in that snapshot.
+      // A bot takes the seat of the human.
       table.replaceDriver(0, BotDriver.fromSpec(randomSpec(4, 0)));
       await done;
       final changed = snapshots.firstWhere(
         (snapshot) => snapshot.holders[0] is BotHolder,
       );
-      expect(changed.lastMove, isNull);
       expect(changed.stateVersion, greaterThan(0));
       expect(TableSnapshot.fromJson(throughText(changed.toJson())), changed);
-
-      // The form that a joiner gets: the exchange cards of another seat
-      // are not in it.
-      final hidden = TableSnapshot(
-        stateVersion: 12,
-        state: snapshots[12].state,
-        holders: snapshots[12].holders,
-        lastMove: const SeatMove(2, null),
-      );
-      final decoded = TableSnapshot.fromJson(throughText(hidden.toJson()));
-      expect(decoded, hidden);
-      expect(decoded.lastMove, const SeatMove(2, null));
     });
 
     test('the form carries the schema version of the table and, in the game '
         'state, the schema version of the engine', () async {
       final snapshot = (await humanMatch(100))[30];
       final json = snapshot.toJson();
-      expect(json.keys, [
-        'schemaVersion',
-        'stateVersion',
-        'state',
-        'holders',
-        'lastMove',
-      ]);
+      expect(json.keys, ['schemaVersion', 'stateVersion', 'state', 'holders']);
       expect(json['schemaVersion'], tableSchemaVersion);
-      expect(tableSchemaVersion, 1);
+      expect(tableSchemaVersion, 2);
       expect(json['stateVersion'], 30);
       expect(json['state'], snapshot.state.toJson());
       expect((json['state']! as Map)['schemaVersion'], engineSchemaVersion);
@@ -156,20 +134,19 @@ void main() {
             },
           },
       ]);
-      final last = snapshot.lastMove!;
-      expect(json['lastMove'], {
-        'seat': last.seat,
-        'move': last.move!.toJson(),
-      });
+      // AD-5: the game state in the snapshot keeps the finished tricks of
+      // the round.
+      expect((json['state']! as Map).keys, contains('tricks'));
       // The map of `toJson` is itself a valid input of the decoder.
       expect(TableSnapshot.fromJson(json), snapshot);
     });
 
     test('an unknown schema version is a FormatException: of the table '
-        'form, of the game state and of the last move', () async {
+        'form and of the game state', () async {
       final json = (await botMatch(1))[40].toJson();
       expect(TableSnapshot.fromJson(throughText(json)), isA<TableSnapshot>());
-      for (final version in [0, 2, 99, '1', null, 1.5, 1.0]) {
+      // 1 is the schema version before: no decoder reads it.
+      for (final version in [0, 1, 3, 99, '2', null, 2.5, 2.0]) {
         expect(
           () => TableSnapshot.fromJson(
             throughText({...json, 'schemaVersion': version}),
@@ -184,15 +161,6 @@ void main() {
           throwsFormat,
           reason: 'game state: $version',
         );
-        expect(
-          () => TableSnapshot.fromJson(
-            throughText(
-              replaced(json, ['lastMove', 'move', 'schemaVersion'], version),
-            ),
-          ),
-          throwsFormat,
-          reason: 'last move: $version',
-        );
       }
       expect(
         () => TableSnapshot.fromJson(
@@ -202,8 +170,57 @@ void main() {
       );
     });
 
+    test('a saved match of the schema version before is unreadable: a '
+        'FormatException, and no migration', () async {
+      final snapshot = (await botMatch(1)).firstWhere(
+        (snapshot) =>
+            snapshot.state.tricks.length > 1 && snapshot.state.trick.isNotEmpty,
+      );
+      final json = snapshot.toJson();
+      expect(TableSnapshot.fromJson(throughText(json)), snapshot);
+      // The form that the table wrote before: version 1 of both forms, a
+      // last move, and a game state with no finished tricks.
+      final stateBefore = {
+        ...json['state']! as Map<String, Object?>,
+        'schemaVersion': 1,
+      }..remove('tricks');
+      final before = {
+        'schemaVersion': 1,
+        'stateVersion': json['stateVersion'],
+        'state': stateBefore,
+        'holders': json['holders'],
+        'lastMove': {
+          'seat': 2,
+          'move': {'schemaVersion': 1, 'type': 'pass'},
+        },
+      };
+      expect(() => TableSnapshot.fromJson(throughText(before)), throwsFormat);
+      // Each of the 2 old versions alone is unreadable too.
+      expect(
+        () => TableSnapshot.fromJson(
+          throughText({...before, 'schemaVersion': 2}),
+        ),
+        throwsFormat,
+      );
+      expect(
+        () => TableSnapshot.fromJson(
+          throughText({...before, 'state': json['state']}),
+        ),
+        throwsFormat,
+      );
+      // A field that the form no longer has does not make a snapshot of the
+      // new version unreadable, and it does not come back.
+      final extra = TableSnapshot.fromJson(
+        throughText({...json, 'lastMove': null}),
+      );
+      expect(extra, snapshot);
+      expect(extra.toJson().keys, isNot(contains('lastMove')));
+    });
+
     test('malformed input is a FormatException', () async {
-      final json = (await humanMatch(101))[40].toJson();
+      final json = (await humanMatch(101))
+          .firstWhere((snapshot) => snapshot.state.tricks.isNotEmpty)
+          .toJson();
       final holders = json['holders']! as List<Object?>;
       final bad = <Object?>[
         null,
@@ -211,7 +228,7 @@ void main() {
         7,
         <Object?>[],
         <String, Object?>{},
-        '{"schemaVersion":1}',
+        '{"schemaVersion":2}',
         for (final key in json.keys) {...json}..remove(key),
         for (final key in json.keys) {...json, key: 'x'},
         for (final key in json.keys) {...json, key: 1.5},
@@ -230,10 +247,9 @@ void main() {
         replaced(json, ['holders', 1, 'spec', 'seed'], 'x'),
         replaced(json, ['holders', 1, 'spec', 'information'], 'all'),
         replaced(json, ['holders', 1, 'spec', 'level'], -1),
-        replaced(json, ['lastMove', 'seat'], 4),
-        replaced(json, ['lastMove', 'seat'], null, remove: true),
-        replaced(json, ['lastMove', 'move'], null, remove: true),
-        replaced(json, ['lastMove', 'move', 'type'], 'fold'),
+        replaced(json, ['state', 'tricks', 0, 'takenBy'], 4),
+        replaced(json, ['state', 'tricks', 0, 'plays'], <Object?>[]),
+        replaced(json, ['state', 'tricks'], null, remove: true),
         replaced(json, ['state', 'hands', 0, 0], 56),
         replaced(json, ['state', 'turn'], 4),
       ];

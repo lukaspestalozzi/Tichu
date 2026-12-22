@@ -167,6 +167,77 @@ final class TrickPlay {
   String toString() => 'seat $seat: $combination';
 }
 
+/// Reads [json] as the plays of a trick, oldest first. A Phoenix single gets
+/// its rank from the play under it.
+List<TrickPlay> _playsFromJson(List<Object?> json) {
+  final plays = <TrickPlay>[];
+  for (final play in json) {
+    plays.add(
+      TrickPlay.fromJson(
+        play,
+        on: plays.isEmpty ? null : plays.last.combination,
+      ),
+    );
+  }
+  return List<TrickPlay>.unmodifiable(plays);
+}
+
+/// A trick that is over: its plays and the seat that took its cards.
+///
+/// Every card of a finished trick was played face up, so every seat may see
+/// it. A led Dog is a finished trick of one play.
+final class FinishedTrick {
+  /// A finished trick. [plays] must hold at least one play.
+  const FinishedTrick({required this.plays, required this.takenBy});
+
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for malformed input and for a trick with
+  /// no play.
+  factory FinishedTrick.fromJson(Object? json) {
+    final object = JsonObject(json, 'finished trick');
+    final plays = _playsFromJson(object.list('plays'));
+    if (plays.isEmpty) {
+      throw const FormatException('finished trick: no play');
+    }
+    return FinishedTrick(
+      plays: plays,
+      takenBy: object.integer('takenBy', min: 0, max: seatCount - 1),
+    );
+  }
+
+  /// The plays of the trick, oldest first.
+  final List<TrickPlay> plays;
+
+  /// The seat that has the cards of the trick in its won tricks. It differs
+  /// from [wonBy] for a Dragon trick, which the winner gives away.
+  final int takenBy;
+
+  /// The seat of the last play: the seat that won the trick.
+  int get wonBy => plays.last.seat;
+
+  /// The cards of all plays, in the order of the plays.
+  List<Card> get cards => [for (final play in plays) ...play.combination.cards];
+
+  /// The JSON form: the plays and the seat that took the trick.
+  Map<String, Object?> toJson() => {
+    'plays': [for (final play in plays) play.toJson()],
+    'takenBy': takenBy,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FinishedTrick &&
+      other.takenBy == takenBy &&
+      listEquals(other.plays, plays);
+
+  @override
+  int get hashCode => Object.hash(takenBy, listHash(plays));
+
+  @override
+  String toString() => 'FinishedTrick($plays, taken by seat $takenBy)';
+}
+
 /// The score of a round. Every list has one entry for each team.
 final class RoundResult {
   const RoundResult({
@@ -251,6 +322,7 @@ final class GameState {
     this.trick = const [],
     this.passes = const [],
     this.won = const [[], [], [], []],
+    this.tricks = const [],
     this.wish,
     this.finishOrder = const [],
     this.result,
@@ -272,15 +344,6 @@ final class GameState {
     List<int> seatList(String key) =>
         jsonListOf(object.value(key), '$what.$key', _seat);
 
-    final trick = <TrickPlay>[];
-    for (final play in object.list('trick')) {
-      trick.add(
-        TrickPlay.fromJson(
-          play,
-          on: trick.isEmpty ? null : trick.last.combination,
-        ),
-      );
-    }
     final result = object.value('result');
     return GameState(
       setup: MatchSetup._read(JsonObject(object.value('setup'), '$what.setup')),
@@ -299,9 +362,14 @@ final class GameState {
             json == null ? null : cardsFromJson(json, what, length: 3),
       ),
       turn: object.integerOrNull('turn', min: 0, max: seatCount - 1),
-      trick: List<TrickPlay>.unmodifiable(trick),
+      trick: _playsFromJson(object.list('trick')),
       passes: seatList('passes'),
       won: seats('won', cardsFromJson),
+      tricks: jsonListOf(
+        object.value('tricks'),
+        '$what.tricks',
+        (json, _) => FinishedTrick.fromJson(json),
+      ),
       wish: object.integerOrNull('wish', min: 2, max: Card.aceRank),
       finishOrder: seatList('finishOrder'),
       result: result == null ? null : RoundResult.fromJson(result),
@@ -346,6 +414,10 @@ final class GameState {
   /// The cards in the won tricks of each seat.
   final List<List<Card>> won;
 
+  /// The finished tricks of the round, oldest first. Empty after each deal.
+  /// The cards of the tricks that a seat took are its cards in [won].
+  final List<FinishedTrick> tricks;
+
   /// The open wish (a rank from 2 to 14), or null.
   final int? wish;
 
@@ -380,6 +452,7 @@ final class GameState {
     'trick': [for (final play in trick) play.toJson()],
     'passes': [...passes],
     'won': [for (final pile in won) cardsToJson(pile)],
+    'tricks': [for (final trick in tricks) trick.toJson()],
     'wish': wish,
     'finishOrder': [...finishOrder],
     'result': result?.toJson(),
@@ -408,6 +481,7 @@ final class GameState {
     List<TrickPlay>? trick,
     List<int>? passes,
     List<List<Card>>? won,
+    List<FinishedTrick>? tricks,
     Object? wish = _keep,
     List<int>? finishOrder,
     Object? result = _keep,
@@ -425,6 +499,7 @@ final class GameState {
     trick: trick ?? this.trick,
     passes: passes ?? this.passes,
     won: won ?? this.won,
+    tricks: tricks ?? this.tricks,
     wish: identical(wish, _keep) ? this.wish : wish as int?,
     finishOrder: finishOrder ?? this.finishOrder,
     result: identical(result, _keep) ? this.result : result as RoundResult?,
@@ -445,6 +520,7 @@ final class GameState {
       listEquals(other.calls, calls) &&
       listEquals(other.trick, trick) &&
       listEquals(other.passes, passes) &&
+      listEquals(other.tricks, tricks) &&
       listEquals(other.finishOrder, finishOrder) &&
       listEquals(other.readyForNextRound, readyForNextRound) &&
       nestedListEquals(other.hands, hands) &&
@@ -464,6 +540,7 @@ final class GameState {
     listHash(calls),
     listHash(trick),
     listHash(passes),
+    listHash(tricks),
     listHash(finishOrder),
     listHash(readyForNextRound),
     nestedListHash(hands),
@@ -475,6 +552,7 @@ final class GameState {
   String toString() =>
       'GameState(round $roundIndex, ${phase.name}, turn: $turn, '
       'hands: $hands, trick: $trick, passes: $passes, won: $won, '
+      'tricks: $tricks, '
       'wish: $wish, calls: ${calls.map((c) => c.name).toList()}, '
       'grandTichuDecided: $grandTichuDecided, exchanges: $exchanges, '
       'finishOrder: $finishOrder, totals: $totals, result: $result, '

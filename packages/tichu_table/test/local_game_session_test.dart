@@ -214,40 +214,53 @@ void main() {
       expect(log, isEmpty);
     });
 
-    test('a view names the last move and hides the exchange cards of '
-        'another seat', () async {
+    test('a view holds the finished tricks of the round (E01-REQ-41) and '
+        'no exchange card of another seat before the cards change '
+        'hands', () async {
+      final snapshots = <TableSnapshot>[];
       final session = LocalGameSession.solo(
         seed: 5,
         targetPoints: 200,
         botPace: Duration.zero,
+        onSnapshot: snapshots.add,
       );
       addTearDown(session.dispose);
       final player = ScriptedPlayer(session);
       await session.done;
 
-      expect(player.views.first.lastMove, isNull);
+      expect(player.views.first.view.tricks, isEmpty);
+      expect(player.views.length, snapshots.length);
       var hidden = 0;
-      var own = 0;
-      var plays = 0;
-      for (final view in player.views.skip(1)) {
-        final last = view.lastMove!;
-        final move = last.move;
-        if (move == null) {
-          // The exchange cards of a bot.
-          expect(last.seat, isNot(0));
-          expect(view.view.exchanged[last.seat], isTrue);
+      var tricksEnded = 0;
+      var rounds = 0;
+      for (var i = 1; i < player.views.length; i++) {
+        final view = player.views[i].view;
+        final before = player.views[i - 1].view;
+        final state = snapshots[i].state;
+        // The tricks of the view are the tricks of the game state: they
+        // are public.
+        expect(view.tricks, state.tricks, reason: 'view $i');
+        if (view.tricks.length > before.tricks.length) {
+          expect(view.tricks.length, before.tricks.length + 1);
+          tricksEnded++;
+        }
+        if (view.roundIndex > before.roundIndex) {
+          expect(before.tricks, isNotEmpty);
+          expect(view.tricks, isEmpty);
+          rounds++;
+        }
+        // A bot has given its cards and another seat has not: the snapshot
+        // holds the cards, and the view shows only that the bot is done.
+        if (state.phase == Phase.exchange && state.exchanges[1] != null) {
+          expect(view.exchanged[1], isTrue);
+          expect(view.received, isNull);
+          expect(view.hand, state.hands[0]);
           hidden++;
-          continue;
         }
-        if (move is ExchangeCards) {
-          expect(last.seat, 0);
-          own++;
-        }
-        if (move is PlayCards) plays++;
       }
-      expect(own, greaterThan(0));
-      expect(hidden, own * 3);
-      expect(plays, greaterThan(20));
+      expect(hidden, greaterThan(0));
+      expect(tricksEnded, greaterThan(20));
+      expect(rounds, greaterThan(0));
     });
 
     test('the same seed and the same moves give the same match', () async {
@@ -660,7 +673,7 @@ void main() {
         snapshots.single.state,
         newGame(const MatchSetup(seed: 6, targetPoints: 200)),
       );
-      expect(snapshots.single.lastMove, isNull);
+      expect(snapshots.single.state.tricks, isEmpty);
 
       // At each view the newest snapshot is the one of that view: the
       // session hands the snapshot out before it calls its listeners.
@@ -681,14 +694,17 @@ void main() {
         expect(player.views[i].view, viewFor(snapshots[i].state, 0));
       }
       expect(snapshots.last.state, last);
-      // The snapshot holds the full last move, also the exchange cards of
+      // The snapshot holds the full game state, also the exchange cards of
       // a bot, which the view hides.
       final exchange = snapshots.firstWhere(
         (snapshot) =>
-            snapshot.lastMove?.seat == 1 &&
-            snapshot.lastMove?.move is ExchangeCards,
+            snapshot.state.phase == Phase.exchange &&
+            snapshot.state.exchanges[1] != null,
       );
-      expect(player.views[exchange.stateVersion].lastMove!.move, isNull);
+      expect(exchange.state.exchanges[1], hasLength(3));
+      final view = player.views[exchange.stateVersion].view;
+      expect(view.exchanged[1], isTrue);
+      expect(view.received, isNull);
     });
 
     test('a disposed session hands out no snapshot', () async {
@@ -751,7 +767,7 @@ void main() {
       expect(actual.view, expected.view);
       expect(actual.holders, expected.holders);
       expect(actual.legalMoves, expected.legalMoves);
-      expect(actual.lastMove, expected.lastMove);
+      expect(actual.view.tricks, expected.view.tricks);
       expect(actual.mustAct, expected.mustAct);
     }
 
@@ -779,8 +795,8 @@ void main() {
       );
       addTearDown(session.dispose);
 
-      // The same hand, trick, totals, holders, legal moves and last move,
-      // with the state version of the saved snapshot.
+      // The same hand, trick, finished tricks, totals, holders and legal
+      // moves, with the state version of the saved snapshot.
       expect(session.seat, 0);
       expectSameView(session.view, expected);
       expect(session.view.stateVersion, start);
@@ -816,7 +832,15 @@ void main() {
         // The exchange cards of a bot: the view hides them, the saved
         // snapshot holds them.
         match.views.indexWhere(
-          (view) => view.lastMove != null && view.lastMove!.move == null,
+          (view) => view.view.phase == Phase.exchange && view.view.exchanged[1],
+        ),
+        // A trick has just ended: the view shows it from the finished
+        // tricks of the saved game state.
+        match.views.indexWhere(
+          (view) =>
+              view.view.phase == Phase.playing &&
+              view.view.trick.isEmpty &&
+              view.view.tricks.length > 1,
         ),
         match.views.indexWhere(
           (view) => view.view.phase == Phase.playing && !view.mustAct,
@@ -864,7 +888,6 @@ void main() {
         stateVersion: snapshot.stateVersion,
         state: snapshot.state,
         holders: holders,
-        lastMove: snapshot.lastMove,
       );
       final bot = BotHolder(randomSpec(17, 1));
       expect(

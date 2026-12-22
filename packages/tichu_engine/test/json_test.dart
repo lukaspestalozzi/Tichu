@@ -170,37 +170,38 @@ void main() {
     });
 
     test('the form is plain: a type name, card ids, the schema version', () {
-      expect(const Pass().toJson(), {'schemaVersion': 1, 'type': 'pass'});
+      expect(const Pass().toJson(), {'schemaVersion': 2, 'type': 'pass'});
       expect(const CallTichu().toJson()['type'], 'callTichu');
       expect(const StartNextRound().toJson()['type'], 'startNextRound');
       expect(const GrandTichuDecision(true).toJson(), {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'type': 'grandTichuDecision',
         'call': true,
       });
       expect(const GiveDragonTrick(3).toJson(), {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'type': 'giveDragonTrick',
         'toSeat': 3,
       });
       expect(ExchangeCards(cs('2j Ks Dra')).toJson(), {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'type': 'exchangeCards',
         'cards': [0, 45, 55],
       });
       expect(play('Mah 2j 3j 4j 5j', wish: 9).toJson(), {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'type': 'playCards',
         'cards': [0, 4, 8, 12, 52],
         'phoenixAs': null,
         'wish': 9,
       });
-      expect(engineSchemaVersion, 1);
+      expect(engineSchemaVersion, 2);
     });
 
     test('an unknown schema version is a FormatException', () {
       for (final move in moves) {
-        for (final version in [0, 2, '1', null, 1.5, 1.0]) {
+        // 1 is the schema version before: no decoder reads it.
+        for (final version in [0, 1, 3, '2', null, 2.5, 2.0]) {
           final json = {...move.toJson(), 'schemaVersion': version};
           expect(() => Move.fromJson(throughText(json)), throwsFormat);
         }
@@ -211,16 +212,16 @@ void main() {
 
     test('malformed input is a FormatException', () {
       Map<String, Object?> json(String type, [Map<String, Object?>? fields]) =>
-          {'schemaVersion': 1, 'type': type, ...?fields};
+          {'schemaVersion': 2, 'type': type, ...?fields};
       final bad = <Object?>[
         null,
         'pass',
         7,
         <Object?>[],
         <String, Object?>{},
-        {'schemaVersion': 1},
+        {'schemaVersion': 2},
         json('fold'),
-        {'schemaVersion': 1, 'type': 7},
+        {'schemaVersion': 2, 'type': 7},
         json('grandTichuDecision'),
         json('grandTichuDecision', {'call': 'yes'}),
         json('grandTichuDecision', {'call': 1}),
@@ -304,7 +305,7 @@ void main() {
         expect(MatchSetup.fromJson(throughText(setup.toJson())), setup);
       }
       expect(const MatchSetup(seed: 7).toJson(), {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'seed': 7,
         'targetPoints': 1000,
       });
@@ -318,14 +319,16 @@ void main() {
         <Object?>[],
         <String, Object?>{},
         {'seed': 7, 'targetPoints': 1000},
-        {'schemaVersion': 2, 'seed': 7, 'targetPoints': 1000},
+        {'schemaVersion': 3, 'seed': 7, 'targetPoints': 1000},
+        // The schema version before.
+        {'schemaVersion': 1, 'seed': 7, 'targetPoints': 1000},
         {'schemaVersion': 0, 'seed': 7, 'targetPoints': 1000},
-        {'schemaVersion': '1', 'seed': 7, 'targetPoints': 1000},
-        {'schemaVersion': 1, 'targetPoints': 1000},
-        {'schemaVersion': 1, 'seed': 7},
-        {'schemaVersion': 1, 'seed': '7', 'targetPoints': 1000},
-        {'schemaVersion': 1, 'seed': 7.5, 'targetPoints': 1000},
-        {'schemaVersion': 1, 'seed': 7, 'targetPoints': null},
+        {'schemaVersion': '2', 'seed': 7, 'targetPoints': 1000},
+        {'schemaVersion': 2, 'targetPoints': 1000},
+        {'schemaVersion': 2, 'seed': 7},
+        {'schemaVersion': 2, 'seed': '7', 'targetPoints': 1000},
+        {'schemaVersion': 2, 'seed': 7.5, 'targetPoints': 1000},
+        {'schemaVersion': 2, 'seed': 7, 'targetPoints': null},
       ];
       for (final value in bad) {
         expect(
@@ -468,6 +471,102 @@ void main() {
     });
   });
 
+  group('AD-8 JSON form of a finished trick (E01-REQ-41)', () {
+    final king = combo('Kj');
+    final tricks = [
+      FinishedTrick(plays: [TrickPlay(2, combo('Dog'))], takenBy: 2),
+      FinishedTrick(
+        plays: [
+          TrickPlay(0, king),
+          TrickPlay(1, combo('Phx').playedOn(king)),
+          TrickPlay(3, combo('Dra')),
+        ],
+        takenBy: 2,
+      ),
+      FinishedTrick(
+        plays: [
+          TrickPlay(1, combo('5j 5s 9p 9r Phx', phoenixAs: 5)),
+          TrickPlay(2, combo('6j 6s Tp Tr Phx')),
+          TrickPlay(1, combo('2j 2s 2p 2r')),
+        ],
+        takenBy: 1,
+      ),
+    ];
+
+    test('a finished trick comes back equal from its JSON text', () {
+      for (final trick in tricks) {
+        final json = trick.toJson();
+        expect(json.keys, ['plays', 'takenBy']);
+        final decoded = FinishedTrick.fromJson(throughText(json));
+        expect(decoded, trick);
+        expect(decoded.hashCode, trick.hashCode);
+        expect(decoded.toString(), trick.toString());
+        expect(decoded.wonBy, trick.wonBy);
+        expect(
+          [for (final play in decoded.plays) play.combination.rank2],
+          [for (final play in trick.plays) play.combination.rank2],
+        );
+        expect(() => decoded.plays.clear(), throwsUnsupportedError);
+      }
+      expect(tricks[0].toJson(), {
+        'plays': [
+          {
+            'seat': 2,
+            'cards': [53],
+            'phoenixRank': null,
+          },
+        ],
+        'takenBy': 2,
+      });
+      // The Phoenix on the King counts as 13.5, as in the open trick.
+      final decoded = FinishedTrick.fromJson(throughText(tricks[1].toJson()));
+      expect(decoded.plays[1].combination.rank2, 27);
+    });
+
+    test('malformed input is a FormatException', () {
+      final json = tricks[1].toJson();
+      final bad = <Object?>[
+        null,
+        'x',
+        <Object?>[],
+        <String, Object?>{},
+        // A trick has at least one play.
+        {'plays': <Object?>[], 'takenBy': 0},
+        {...json, 'takenBy': 4},
+        {...json, 'takenBy': -1},
+        {...json, 'takenBy': '2'},
+        {...json, 'takenBy': null},
+        {...json}..remove('takenBy'),
+        {...json}..remove('plays'),
+        {...json, 'plays': 'Kj'},
+        {
+          ...json,
+          'plays': [
+            {
+              'seat': 0,
+              'cards': [44, 45, 46],
+              'phoenixRank': 13,
+            },
+          ],
+        },
+        replaced(json, ['plays', 0, 'seat'], 4),
+        replaced(json, ['plays', 1, 'cards', 0], 56),
+      ];
+      for (final value in bad) {
+        expect(
+          () => FinishedTrick.fromJson(throughText(value)),
+          throwsFormat,
+          reason: '$value',
+        );
+      }
+      var rejected = 0;
+      for (final trick in tricks) {
+        rejected += sweep(trick.toJson(), FinishedTrick.fromJson);
+      }
+      expect(rejected, greaterThan(100));
+    });
+  });
+
   group('AD-8 JSON form of a game state', () {
     test('the game states of random matches come back equal from their '
         'JSON text, in every phase', () {
@@ -478,6 +577,9 @@ void main() {
       var openExchanges = 0;
       var wishes = 0;
       var results = 0;
+      var withTricks = 0;
+      var dragonTricksGiven = 0;
+      var phoenixInFinishedTrick = 0;
       for (var seed = 0; seed < 12; seed++) {
         final match = playRandomMatch(seed);
         expect(match.states.last.phase, Phase.matchEnd);
@@ -508,6 +610,18 @@ void main() {
           }
           if (state.wish != null) wishes++;
           if (state.result != null) results++;
+          // E01-REQ-41: the finished tricks come back with the state.
+          expect(decoded.tricks, state.tricks);
+          if (state.tricks.isNotEmpty) withTricks++;
+          for (final trick in state.tricks) {
+            if (trick.takenBy != trick.wonBy) dragonTricksGiven++;
+            for (final play in trick.plays) {
+              final combination = play.combination;
+              if (combination.isPhoenixSingle && combination.rank2 > 3) {
+                phoenixInFinishedTrick++;
+              }
+            }
+          }
         }
         // The moves of the match come back equal too.
         for (final (_, move) in match.moves) {
@@ -523,6 +637,9 @@ void main() {
       expect(openExchanges, greaterThan(0));
       expect(wishes, greaterThan(0));
       expect(results, greaterThan(0));
+      expect(withTricks, greaterThan(1000));
+      expect(dragonTricksGiven, greaterThan(0));
+      expect(phoenixInFinishedTrick, greaterThan(0));
     });
 
     test('a decoded game state plays on like the first one', () {
@@ -581,6 +698,25 @@ void main() {
           ],
         ),
       ];
+      // The same positions with finished tricks in the round.
+      final finished = [
+        FinishedTrick(plays: [TrickPlay(3, combo('Dog'))], takenBy: 3),
+        FinishedTrick(
+          plays: [
+            TrickPlay(1, king),
+            TrickPlay(2, combo('Phx').playedOn(king)),
+            TrickPlay(3, combo('Dra')),
+          ],
+          takenBy: 0,
+        ),
+        FinishedTrick(
+          plays: [TrickPlay(0, combo('5j 6s 7p 8r Phx', phoenixAs: 4))],
+          takenBy: 0,
+        ),
+      ];
+      states.addAll([
+        for (final state in [...states]) state.copyWith(tricks: finished),
+      ]);
       for (final state in states) {
         final decoded = GameState.fromJson(throughText(state.toJson()));
         expect(decoded, state);
@@ -588,6 +724,17 @@ void main() {
         expect(
           [for (final play in decoded.trick) play.combination.phoenixAs],
           [for (final play in state.trick) play.combination.phoenixAs],
+        );
+        expect(decoded.tricks, state.tricks);
+        expect(
+          [
+            for (final trick in decoded.tricks)
+              for (final play in trick.plays) play.combination.rank2,
+          ],
+          [
+            for (final trick in state.tricks)
+              for (final play in trick.plays) play.combination.rank2,
+          ],
         );
       }
     });
@@ -608,12 +755,14 @@ void main() {
         'trick',
         'passes',
         'won',
+        'tricks',
         'wish',
         'finishOrder',
         'result',
         'readyForNextRound',
       ]);
-      expect(json['schemaVersion'], 1);
+      expect(json['schemaVersion'], 2);
+      expect(json['tricks'], isEmpty);
       // The setup inside a game state carries no version of its own.
       expect(json['setup'], {'seed': 9, 'targetPoints': 1000});
       expect(json['phase'], 'grandTichu');
@@ -624,7 +773,7 @@ void main() {
 
     test('an unknown schema version is a FormatException', () {
       final json = newGame(const MatchSetup(seed: 9)).toJson();
-      for (final version in [0, 2, 99, '1', null, 1.5, 1.0]) {
+      for (final version in [0, 1, 3, 99, '2', null, 2.5, 2.0]) {
         expect(
           () => GameState.fromJson(
             throughText({...json, 'schemaVersion': version}),
@@ -640,9 +789,46 @@ void main() {
       );
     });
 
+    test('the schema version before is a FormatException: a game state of '
+        'version 1 has no finished tricks, and no decoder migrates it', () {
+      final state = playRandomMatch(1).states.firstWhere(
+        (state) => state.tricks.length > 1 && state.trick.isNotEmpty,
+      );
+      final json = state.toJson();
+      expect(GameState.fromJson(throughText(json)), state);
+      // The form that the engine wrote before this version.
+      final before = {...json, 'schemaVersion': 1}..remove('tricks');
+      expect(() => GameState.fromJson(throughText(before)), throwsFormat);
+      // Also with the new field, and also the new version without it.
+      expect(
+        () => GameState.fromJson(throughText({...json, 'schemaVersion': 1})),
+        throwsFormat,
+      );
+      expect(
+        () => GameState.fromJson(throughText({...json}..remove('tricks'))),
+        throwsFormat,
+      );
+      // A move and a match setup of version 1 are unreadable too.
+      expect(
+        () => Move.fromJson(const {'schemaVersion': 1, 'type': 'pass'}),
+        throwsFormat,
+      );
+      expect(
+        () => MatchSetup.fromJson(const {
+          'schemaVersion': 1,
+          'seed': 7,
+          'targetPoints': 1000,
+        }),
+        throwsFormat,
+      );
+    });
+
     test('a missing field and a wrong type are a FormatException', () {
       final state = playRandomMatch(1).states.firstWhere(
-        (state) => state.trick.length > 1 && state.result != null,
+        (state) =>
+            state.trick.length > 1 &&
+            state.result != null &&
+            state.tricks.isNotEmpty,
       );
       final json = state.toJson();
       for (final key in json.keys) {
@@ -724,6 +910,9 @@ void main() {
           'doubleVictory': false,
         },
         'setup': {'seed': 0},
+        'tricks': [
+          {'plays': <Object?>[], 'takenBy': 0},
+        ],
       };
       expect(changes.keys.toSet().difference(json.keys.toSet()), isEmpty);
       changes.forEach((key, value) {
@@ -733,6 +922,50 @@ void main() {
           reason: '$key: $value',
         );
       });
+      Map<String, Object?> trick(int seat, List<int> cards, int takenBy) => {
+        'plays': [
+          {'seat': seat, 'cards': cards, 'phoenixRank': null},
+        ],
+        'takenBy': takenBy,
+      };
+      expect(
+        GameState.fromJson(
+          throughText({
+            ...json,
+            'tricks': [
+              trick(1, [44], 1),
+            ],
+          }),
+        ).tricks,
+        [
+          FinishedTrick(plays: [TrickPlay(1, combo('Kj'))], takenBy: 1),
+        ],
+      );
+      for (final tricks in <Object?>[
+        [
+          trick(1, [44], 4),
+        ],
+        [
+          trick(4, [44], 1),
+        ],
+        [
+          trick(1, [56], 1),
+        ],
+        [
+          trick(1, [44, 0], 1),
+        ],
+        [
+          trick(1, [44], 1),
+          7,
+        ],
+        {'plays': <Object?>[], 'takenBy': 0},
+      ]) {
+        expect(
+          () => GameState.fromJson(throughText({...json, 'tricks': tricks})),
+          throwsFormat,
+          reason: '$tricks',
+        );
+      }
       for (final hands in [
         [
           [0],
@@ -771,9 +1004,13 @@ void main() {
       final match = playRandomMatch(2);
       final picked = <Phase, GameState>{};
       for (final state in match.states) {
-        // The richest state of each phase: the longest open trick.
+        // The richest state of each phase: the longest open trick, and
+        // then the one with more finished tricks.
         final best = picked[state.phase];
-        if (best == null || state.trick.length > best.trick.length) {
+        if (best == null ||
+            state.trick.length > best.trick.length ||
+            (state.trick.length == best.trick.length &&
+                state.tricks.length > best.tricks.length)) {
           picked[state.phase] = state;
         }
       }
@@ -795,6 +1032,18 @@ void main() {
       expect(() => state.won[1].clear(), throwsUnsupportedError);
       expect(() => state.trick.clear(), throwsUnsupportedError);
       expect(() => state.passes.add(0), throwsUnsupportedError);
+      final withTricks = GameState.fromJson(
+        throughText(
+          playRandomMatch(1).states
+              .firstWhere((state) => state.tricks.length > 1)
+              .toJson(),
+        ),
+      );
+      expect(() => withTricks.tricks.removeLast(), throwsUnsupportedError);
+      expect(
+        () => withTricks.tricks.first.plays.clear(),
+        throwsUnsupportedError,
+      );
     });
   });
 }

@@ -5,10 +5,11 @@ import 'util.dart';
 
 /// What a human in one seat may see of a game state. Immutable.
 ///
-/// The view holds no hand card of another seat, and it does not hold the
-/// seed (the seed gives the deal away). It holds all that `legalMovesInView`
-/// reads, so a bot can list its legal moves from its view. Every list has one entry for each
-/// seat unless its comment says otherwise.
+/// The view holds no hand card of another seat, apart from the cards that
+/// were played, and it does not hold the seed (the seed gives the deal
+/// away). It holds all that `legalMovesInView` reads, so a bot can list its
+/// legal moves from its view. Every list has one entry for each seat unless
+/// its comment says otherwise.
 final class SeatView {
   const SeatView({
     required this.seat,
@@ -28,6 +29,7 @@ final class SeatView {
     required this.trick,
     required this.passes,
     required this.won,
+    required this.tricks,
     required this.wish,
     required this.finishOrder,
     required this.result,
@@ -83,6 +85,11 @@ final class SeatView {
   /// played face up.
   final List<List<Card>> won;
 
+  /// The finished tricks of the round, oldest first, each with its plays
+  /// and the seat that took it. Every seat gets the same list: every player
+  /// at a table saw these cards.
+  final List<FinishedTrick> tricks;
+
   /// The open wish (a rank from 2 to 14), or null.
   final int? wish;
 
@@ -120,6 +127,7 @@ final class SeatView {
       listEquals(other.seatsToAct, seatsToAct) &&
       listEquals(other.trick, trick) &&
       listEquals(other.passes, passes) &&
+      listEquals(other.tricks, tricks) &&
       listEquals(other.finishOrder, finishOrder) &&
       listEquals(other.readyForNextRound, readyForNextRound) &&
       nestedListEquals(other.won, won);
@@ -144,6 +152,7 @@ final class SeatView {
     listHash(seatsToAct),
     listHash(trick),
     listHash(passes),
+    listHash(tricks),
     listHash(finishOrder),
     listHash(readyForNextRound),
     nestedListHash(won),
@@ -187,6 +196,7 @@ SeatView viewFor(GameState state, int seat) {
     trick: state.trick,
     passes: state.passes,
     won: state.won,
+    tricks: state.tricks,
     wish: state.wish,
     finishOrder: state.finishOrder,
     result: state.result,

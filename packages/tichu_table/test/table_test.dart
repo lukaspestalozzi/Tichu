@@ -7,6 +7,18 @@ import 'package:tichu_table/tichu_table.dart';
 
 import 'helpers.dart';
 
+/// True when one legal move of one seat makes [next] from [previous]. A
+/// table snapshot names no move, so the test looks for it.
+bool oneMoveApart(GameState previous, GameState next) {
+  for (var seat = 0; seat < seatCount; seat++) {
+    for (final move in legalMoves(previous, seat)) {
+      final result = apply(previous, seat, move);
+      if (result is Accepted && result.state == next) return true;
+    }
+  }
+  return false;
+}
+
 /// The state after [move] of [seat]. Fails on a rejection.
 GameState applied(GameState state, int seat, Move move) {
   final result = apply(state, seat, move);
@@ -64,22 +76,30 @@ void main() {
       expect(table.longestBotMove, hasLength(4));
     });
 
-    test('each snapshot names the move that made its game state', () async {
+    test('each snapshot comes from the snapshot before it through one legal '
+        'move, and its game state keeps the finished tricks of the '
+        'round', () async {
       final snapshots = <TableSnapshot>[];
       await runMatch(
         setup: shortMatch(11),
         drivers: randomDrivers(11),
         onSnapshot: snapshots.add,
       );
-      expect(snapshots.first.lastMove, isNull);
+      expect(snapshots.first.state.tricks, isEmpty);
+      var withTricks = 0;
       for (var i = 1; i < snapshots.length; i++) {
-        final last = snapshots[i].lastMove!;
-        expect(
-          snapshots[i].state,
-          applied(snapshots[i - 1].state, last.seat, last.move!),
-          reason: 'snapshot $i',
-        );
+        final previous = snapshots[i - 1].state;
+        final state = snapshots[i].state;
+        expect(oneMoveApart(previous, state), isTrue, reason: 'snapshot $i');
+        // A trick that ended is in the next snapshot (E01-REQ-41): the
+        // snapshot needs no "last move" to show it.
+        if (previous.trick.isNotEmpty && state.trick.isEmpty) {
+          expect(state.tricks.length, previous.tricks.length + 1);
+          expect(state.tricks.last.plays, previous.trick);
+        }
+        if (state.tricks.isNotEmpty) withTricks++;
       }
+      expect(withTricks, greaterThan(50));
     });
 
     test('a match of bots repeats from its seeds (AD-3)', () async {
@@ -179,6 +199,9 @@ void main() {
             onRequest: (request) {
               expect(request.view.seat, seat);
               expect(request.view, viewFor(latest.state, seat));
+              // E01-REQ-41: a bot sees the finished tricks of the round as
+              // a human in its seat does. They were played face up.
+              expect(request.view.tricks, latest.state.tricks);
               expect(request.budget, budget);
               expect(request.mustAct, seatsToAct(latest.state).contains(seat));
             },
@@ -195,6 +218,10 @@ void main() {
       for (final bot in bots) {
         expect(bot.requests.length, greaterThan(20));
         expect(bot.requests.where((request) => !request.mustAct), isNotEmpty);
+        expect(
+          bot.requests.where((request) => request.view.tricks.isNotEmpty),
+          isNotEmpty,
+        );
       }
     });
 
@@ -616,20 +643,20 @@ void main() {
         expect(last.phase, Phase.matchEnd, reason: 'start $start');
         expect(table.faults, isEmpty);
         // The first snapshot is the saved one, with its state version and
-        // its last move. Each accepted move adds 1.
+        // the finished tricks of its round. Each accepted move adds 1.
         expect(snapshots.first, written[start]);
-        expect(snapshots.first.lastMove, written[start].lastMove);
+        expect(snapshots.first.state.tricks, written[start].state.tricks);
         for (var i = 0; i < snapshots.length; i++) {
           expect(snapshots[i].stateVersion, start + i, reason: 'start $start');
           expect(snapshots[i].holders, written[start].holders);
           expect(snapshots[i].state.setup, shortMatch(seed));
         }
-        // Each state comes from the state before it through `apply`.
+        // Each state comes from the state before it through one legal
+        // move.
         for (var i = 1; i < snapshots.length; i++) {
-          final move = snapshots[i].lastMove!;
           expect(
-            snapshots[i].state,
-            applied(snapshots[i - 1].state, move.seat, move.move!),
+            oneMoveApart(snapshots[i - 1].state, snapshots[i].state),
+            isTrue,
             reason: 'start $start, snapshot $i',
           );
         }

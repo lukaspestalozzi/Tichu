@@ -567,7 +567,8 @@ ApplyResult _startNextRound(GameState state, int seat) {
   );
 }
 
-/// Moves the cards of the open trick to the won tricks of [toSeat].
+/// Moves the cards of the open trick to the won tricks of [toSeat] and adds
+/// the trick to the finished tricks of the round.
 GameState _collectTrick(GameState state, int toSeat) => state.copyWith(
   won: _replace(
     state.won,
@@ -577,6 +578,10 @@ GameState _collectTrick(GameState state, int toSeat) => state.copyWith(
       for (final play in state.trick) ...play.combination.cards,
     ]),
   ),
+  tricks: List<FinishedTrick>.unmodifiable([
+    ...state.tricks,
+    FinishedTrick(plays: state.trick, takenBy: toSeat),
+  ]),
   trick: const [],
   passes: const [],
 );

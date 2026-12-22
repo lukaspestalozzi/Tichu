@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart' show GameSession;
@@ -6,14 +8,17 @@ import '../l10n/app_localizations.dart';
 import 'card_face.dart';
 import 'hand_row.dart';
 import 'match_controller.dart';
+import 'memory_helper.dart';
 import 'result_view.dart';
 import 'seat_panel.dart';
 import 'styles.dart';
+import 'table_plays.dart';
 import 'texts.dart';
 
 /// The table of one match, in landscape: the seat on the left, the partner
-/// at the top, the seat on the right, the open trick in the centre and the
-/// hand of the player in one row at the bottom.
+/// at the top, the seat on the right, the last play of each seat in front
+/// of that seat and the hand of the player in one row at the bottom. The
+/// score line opens the memory helper: the finished tricks of the round.
 ///
 /// The screen reads the view of [session] and sends each move of the player
 /// to it (AD-6). It never calls `apply` of the rules engine. The screen
@@ -239,6 +244,23 @@ class _ScoreLine extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          // The memory helper is always on: the switch for it comes with
+          // the settings screen (E04).
+          TextButton(
+            key: const Key('tricks-button'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              // With the font of the theme: a button takes its text style
+              // whole, not on top of the style around it.
+              textStyle: Theme.of(context).textTheme.labelLarge
+                  ?.merge(strongText),
+            ),
+            onPressed: () => showMemoryHelper(context, controller),
+            child: Text(l10n.tricksButton(view.tricks.length)),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
     );
@@ -246,7 +268,7 @@ class _ScoreLine extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// The other seats and the open trick
+// The other seats and their plays in the open trick
 
 class _TableArea extends StatelessWidget {
   const _TableArea({required this.controller});
@@ -277,7 +299,7 @@ class _TableArea extends StatelessWidget {
                       wide: true,
                     ),
                   ),
-                  Expanded(child: TrickView(controller: controller)),
+                  Expanded(child: TablePlays(controller: controller)),
                 ],
               ),
             ),
@@ -295,8 +317,9 @@ class _TableArea extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // The player: message, actions, hand
 
-/// One line of text above the actions: the reason of a rejected move, or
-/// what the screen asks of the player.
+/// One line of text above the actions: the reason of a rejected move, what
+/// the screen asks of the player, or what happened to the trick that has
+/// just ended.
 class _MessageLine extends StatelessWidget {
   const _MessageLine({required this.controller});
 
@@ -341,12 +364,7 @@ class _MessageLine extends StatelessWidget {
           controller.dragonTargets.isEmpty ? null : l10n.dragonPrompt,
         Phase.playing || Phase.roundEnd || Phase.matchEnd => null,
       };
-      final lastMove = lastMoveText(
-        l10n,
-        view,
-        controller.lastTableMove,
-        controller.positionOf,
-      );
+      final afterTrick = afterTrickText(l10n, view, controller.positionOf);
       if (prompt != null) {
         text = Text(
           prompt,
@@ -356,10 +374,10 @@ class _MessageLine extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
         );
-      } else if (lastMove != null) {
+      } else if (afterTrick != null) {
         text = Text(
-          lastMove,
-          key: const Key('last-move'),
+          afterTrick,
+          key: const Key('after-trick'),
           style: strongText,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -377,9 +395,10 @@ class _MessageLine extends StatelessWidget {
   }
 }
 
-/// The panel of the player and the buttons of the moves. A button shows
-/// when the legal moves hold its move. "Play" sends any selection, so the
-/// reason of the engine reaches the player.
+/// The panel of the player, the last play of the player in the open trick
+/// and the buttons of the moves. A button shows when the legal moves hold
+/// its move. "Play" sends any selection, so the reason of the engine
+/// reaches the player.
 class _ActionBar extends StatelessWidget {
   const _ActionBar({required this.controller, required this.onPlay});
 
@@ -487,32 +506,59 @@ class _ActionBar extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 50,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 170,
-            child: SeatPanel(controller: controller, position: 0, wide: true),
-          ),
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Row(
-                children: [
-                  for (final control in controls)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: control,
-                    ),
-                ],
+      height: _height,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            SizedBox(
+              width: _panelWidth,
+              child: SeatPanel(controller: controller, position: 0, wide: true),
+            ),
+            // The play of the player lies above the hand, beside the panel
+            // of the player (E01-REQ-42). The buttons keep their room.
+            if (!seatActionOf(view, controller.seat).isNone)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(
+                    60,
+                    constraints.maxWidth - _panelWidth - _buttonsWidth,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: SeatPlay(
+                    controller: controller,
+                    seat: controller.seat,
+                    maxCardWidth: 30,
+                  ),
+                ),
+              ),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  children: [
+                    for (final control in controls)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: control,
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+
+  static const double _height = 50;
+  static const double _panelWidth = 170;
+
+  /// The room that the buttons keep when the play of the player is long.
+  static const double _buttonsWidth = 190;
 }
 
 /// One of the 3 places for an exchange card, with the seat that gets the

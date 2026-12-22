@@ -28,11 +28,9 @@ class ResultView extends StatelessWidget {
     final score = result.score;
     final winner = view.winningTeam;
     final first = view.finishOrder.isEmpty ? null : view.finishOrder.first;
-    final lastPlay = controller.lastTableMove;
-    final lastCards = switch (lastPlay?.move) {
-      PlayCards(:final cards) => cards,
-      _ => null,
-    };
+    // The last play of the round is the last play of its last finished
+    // trick: the game state keeps it, also after a resume (E01-REQ-34).
+    final lastPlay = controller.lastTrick?.plays.last;
 
     // [id] names the row in the keys of its 2 numbers.
     TableRow row(String id, String label, int ownValue, int otherValue) =>
@@ -151,7 +149,7 @@ class ResultView extends StatelessWidget {
                     style: smallText,
                     textAlign: TextAlign.center,
                   ),
-              if (lastPlay != null && lastCards != null)
+              if (lastPlay != null)
                 // The play that ended the round never lay on the table.
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -167,7 +165,11 @@ class ResultView extends StatelessWidget {
                         style: smallText,
                       ),
                       const SizedBox(width: 8),
-                      CardFan(cards: lastCards, cardWidth: 26, maxWidth: 300),
+                      CardFan(
+                        cards: cardsInPlayOrder(lastPlay.combination),
+                        cardWidth: 26,
+                        maxWidth: 300,
+                      ),
                     ],
                   ),
                 ),

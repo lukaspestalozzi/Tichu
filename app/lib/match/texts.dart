@@ -1,6 +1,5 @@
 import 'package:tichu_bots/tichu_bots.dart' show InformationAccess;
 import 'package:tichu_engine/tichu_engine.dart';
-import 'package:tichu_table/tichu_table.dart' show SeatMove;
 
 import '../l10n/app_localizations.dart';
 
@@ -38,31 +37,37 @@ String informationText(AppLocalizations l10n, InformationAccess access) =>
       InformationAccess.seatView => l10n.informationSeatView,
     };
 
-/// The text for a table move that left no card on the table in [view]: a
-/// led Dog, the pass that ended a trick, a Dragon trick that a seat gave
-/// away. Null for any other move, which the table shows itself.
+/// The line after a trick (E01-REQ-42): what happened to the last
+/// finished trick of the round. Null while a trick is open, outside the
+/// phase `playing` and before the first finished trick: the table shows
+/// the plays itself then.
+///
+/// The text names the seat that led the Dog, the seat that won a Dragon
+/// trick and the seat that got it, or the seat that took the trick.
 /// [positionOf] gives the place of a seat on the screen.
-String? lastMoveText(
+String? afterTrickText(
   AppLocalizations l10n,
   SeatView view,
-  SeatMove? last,
   int Function(int seat) positionOf,
 ) {
-  if (last == null || view.phase != Phase.playing || view.trick.isNotEmpty) {
+  if (view.phase != Phase.playing ||
+      view.trick.isNotEmpty ||
+      view.tricks.isEmpty) {
     return null;
   }
-  final seat = seatText(l10n, positionOf(last.seat));
-  return switch (last.move) {
-    Pass() => l10n.lastMovePass(seat),
-    PlayCards(:final cards) when cards.contains(Card.dog) => l10n.lastMoveDog(
-      seat,
-    ),
-    GiveDragonTrick(:final toSeat) => l10n.lastMoveDragonTrick(
-      seat,
-      seatText(l10n, positionOf(toSeat)),
-    ),
-    _ => null,
-  };
+  final trick = view.tricks.last;
+  final winner = seatText(l10n, positionOf(trick.wonBy));
+  if (trick.plays.length == 1 &&
+      trick.plays.single.combination.type == CombinationType.dog) {
+    return l10n.afterTrickDog(winner);
+  }
+  if (trick.takenBy != trick.wonBy) {
+    return l10n.afterTrickDragon(
+      winner,
+      seatText(l10n, positionOf(trick.takenBy)),
+    );
+  }
+  return l10n.afterTrickTaken(winner);
 }
 
 /// The name of a seat by its place on the screen: 0 for the player, 1 for
