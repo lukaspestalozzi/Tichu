@@ -9,7 +9,10 @@ name: CI
 #   tichu-android-apk. Fails when the APK asks for the INTERNET permission
 #   (INV-3).
 # ios: proves that the app compiles for iOS. An iPhone accepts no unsigned
-#   build, so the job stores no artifact.
+#   build, so the job stores no artifact. It needs a macOS runner, and GitHub
+#   often has none free, so it runs only when the change touches the iOS
+#   project or a pubspec file (Q, 2026-12-22), and on each manual run. A new
+#   Flutter version in this file does not start it: run the workflow by hand.
 
 on:
   push:
@@ -72,11 +75,40 @@ jobs:
 
   app:
     runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.ios.outputs.changed }}
     defaults:
       run:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
+      # Decides if the ios job runs. On master the change is the push; on a
+      # branch it is every file that differs from master. The answer is
+      # "true" when git cannot tell and on a manual run.
+      - name: Does the change touch the iOS project or a pubspec file?
+        id: ios
+        working-directory: ${{ github.workspace }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed=true
+          if [ "$EVENT" = "push" ]; then
+            if [ "$GITHUB_REF_NAME" = "master" ]; then
+              base="$BEFORE"
+            else
+              base="master"
+            fi
+            if git fetch --quiet --depth=1 origin "$base" &&
+              files="$(git diff --name-only FETCH_HEAD HEAD)"; then
+              if ! printf '%s\n' "$files" |
+                grep -qE '^(app/ios/|(.*/)?pubspec\.(yaml|lock)$)'; then
+                changed=false
+              fi
+            fi
+          fi
+          echo "iOS job needed: $changed"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Install Flutter
         working-directory: ${{ runner.temp }}
         run: |
@@ -147,6 +179,7 @@ jobs:
 
   ios:
     needs: app
+    if: needs.app.outputs.ios == 'true'
     runs-on: macos-latest
     defaults:
       run:

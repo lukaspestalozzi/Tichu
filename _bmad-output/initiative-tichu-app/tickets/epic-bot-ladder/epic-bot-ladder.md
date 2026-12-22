@@ -60,5 +60,8 @@ A player chooses between bots of different strength, and the strongest bot pair 
 
 ## Notes
 
-- Open question: the number of difficulty levels (PRD OQ-3). Owner: Q, before E02 ends.
-- Open question: bot algorithms, time budget, and whether a trained model is used. Owner: the E02 design.
+- Decision: 2026-12-22, Q on the number of levels (PRD OQ-3): "heuristic, and 2 search with different timebudget". Reading: the ladder is the random bot of E01, one heuristic bot, and 2 levels of one search bot that differ in their time budget.
+- Decision: 2026-12-22, Q on the algorithms: hand-written heuristics first, then a search bot that plays out many possible card distributions with the heuristic bot. A trained model comes only if the search bot misses 4 of 10 matches against Q (OKR-3 Passable).
+- Decision: 2026-12-22, Q on OKR-3: in E02 Q plays with the strongest bot as partner against the strongest bot pair. The measure with a human partner waits for the Bluetooth table of E03.
+- Open question: how a bot with a time budget stays repeatable in simulation (spine AD-3). Owner: the E02 design.
+- From the E01 retrospective, for the slicing: a bot cannot call Tichu before the exchange at a table with a human; a saved match with an unknown bot id makes "Continue" throw; the app shows no bot faults and cannot measure the bot move time of OKR-4. The entries are in `deferred-work.md`.
