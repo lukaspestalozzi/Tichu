@@ -127,7 +127,9 @@ void main() {
       final view = viewFor(end, viewer);
       expect(view.result, end.result);
       expect(view.totals, end.totals);
-      expect(view.seatsToAct, isEmpty);
+      // Every seat must still send `StartNextRound`.
+      expect(view.seatsToAct, [0, 1, 2, 3]);
+      expect(view.readyForNextRound, [false, false, false, false]);
       expect(view.cardCounts[last], end.hands[last].length);
       expect(shownCards(view).intersection(end.hands[last].toSet()), isEmpty);
     });

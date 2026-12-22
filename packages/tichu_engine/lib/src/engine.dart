@@ -3,6 +3,7 @@ import 'combination.dart';
 import 'game_state.dart';
 import 'move.dart';
 import 'rng.dart';
+import 'seat_view.dart';
 
 /// Starts a match: deals the first 8 cards of round 0 to each seat.
 GameState newGame(MatchSetup setup) => GameState(
@@ -29,12 +30,14 @@ ApplyResult apply(GameState state, int seat, Move move) {
     PlayCards() => _play(state, seat, move),
     Pass() => _pass(state, seat),
     GiveDragonTrick() => _giveDragonTrick(state, seat, move),
+    StartNextRound() => _startNextRound(state, seat),
   };
 }
 
-/// The seats that must act before the round can go on: the seats with no
-/// Grand Tichu answer, the seats with no exchange, the seat at turn, or the
-/// seat that gives the Dragon trick away. Empty at the end of a round.
+/// The seats that must act before the match can go on: the seats with no
+/// Grand Tichu answer, the seats with no exchange, the seat at turn, the
+/// seat that gives the Dragon trick away, or the seats that are not ready
+/// for the next round. Empty at the end of the match.
 List<int> seatsToAct(GameState state) => switch (state.phase) {
   Phase.grandTichu => [
     for (var seat = 0; seat < seatCount; seat++)
@@ -45,7 +48,11 @@ List<int> seatsToAct(GameState state) => switch (state.phase) {
       if (state.exchanges[seat] == null) seat,
   ],
   Phase.playing || Phase.dragonGift => [state.turn!],
-  Phase.roundEnd => const [],
+  Phase.roundEnd => [
+    for (var seat = 0; seat < seatCount; seat++)
+      if (!state.readyForNextRound[seat]) seat,
+  ],
+  Phase.matchEnd => const [],
 };
 
 /// Lists every move that [apply] accepts from [seat] in [state].
@@ -53,20 +60,67 @@ List<int> seatsToAct(GameState state) => switch (state.phase) {
 /// The list also holds the optional moves of a seat that need not act: a
 /// Tichu call and a bomb out of turn. Plays go by card identity. A play that
 /// holds the Mah Jong appears once with no wish and once for each wish.
+/// At the end of a round the list holds `StartNextRound` for a seat that is
+/// not ready. At the end of the match the list is empty.
 List<Move> legalMoves(GameState state, int seat) {
   if (seat < 0 || seat >= seatCount) return const [];
+  return _legalMoves(
+    phase: state.phase,
+    seat: seat,
+    hand: state.hands[seat],
+    grandTichuDecided: state.grandTichuDecided[seat],
+    call: state.calls[seat],
+    exchanged: state.exchanges[seat] != null,
+    top: state.topPlay?.combination,
+    turn: state.turn,
+    wish: state.wish,
+    ready: state.readyForNextRound[seat],
+  );
+}
+
+/// Lists the legal moves of the seat of [view] from the view alone.
+///
+/// The list equals `legalMoves(state, view.seat)` for the game state that
+/// the view was built from, move for move. A bot gets a seat view and no
+/// game state, and lists its moves with this function.
+List<Move> legalMovesInView(SeatView view) => _legalMoves(
+  phase: view.phase,
+  seat: view.seat,
+  hand: view.hand,
+  grandTichuDecided: view.grandTichuDecided[view.seat],
+  call: view.calls[view.seat],
+  exchanged: view.exchanged[view.seat],
+  top: view.trick.isEmpty ? null : view.trick.last.combination,
+  turn: view.turn,
+  wish: view.wish,
+  ready: view.readyForNextRound[view.seat],
+);
+
+/// The legal moves of [seat], from the facts that the seat itself may see.
+List<Move> _legalMoves({
+  required Phase phase,
+  required int seat,
+  required List<Card> hand,
+  required bool grandTichuDecided,
+  required TichuCall call,
+  required bool exchanged,
+  required Combination? top,
+  required int? turn,
+  required int? wish,
+  required bool ready,
+}) {
+  final mayCallTichu = call == TichuCall.none && hand.length == 14;
   final moves = <Move>[];
-  switch (state.phase) {
+  switch (phase) {
     case Phase.grandTichu:
-      if (!state.grandTichuDecided[seat]) {
+      if (!grandTichuDecided) {
         moves
           ..add(const GrandTichuDecision(false))
           ..add(const GrandTichuDecision(true));
       }
     case Phase.exchange:
-      if (_mayCallTichu(state, seat)) moves.add(const CallTichu());
-      if (state.exchanges[seat] == null) {
-        final hand = state.hands[seat];
+      if (mayCallTichu) moves.add(const CallTichu());
+      if (!exchanged) {
         for (final next in hand) {
           for (final partner in hand) {
             if (partner == next) continue;
@@ -78,28 +132,30 @@ List<Move> legalMoves(GameState state, int seat) {
         }
       }
     case Phase.playing:
-      if (_mayCallTichu(state, seat)) moves.add(const CallTichu());
-      final options = _playOptions(state, seat);
+      if (mayCallTichu) moves.add(const CallTichu());
+      final options = _playOptionsFor(hand, top, seat == turn, wish);
       if (options.canPass) moves.add(const Pass());
       for (final combination in options.plays) {
         final phoenixAs = combination.phoenixAs;
         moves.add(PlayCards(combination.cards, phoenixAs: phoenixAs));
         if (combination.cards.contains(Card.mahJong)) {
-          for (var wish = 2; wish <= Card.aceRank; wish++) {
+          for (var wished = 2; wished <= Card.aceRank; wished++) {
             moves.add(
-              PlayCards(combination.cards, phoenixAs: phoenixAs, wish: wish),
+              PlayCards(combination.cards, phoenixAs: phoenixAs, wish: wished),
             );
           }
         }
       }
     case Phase.dragonGift:
-      if (_mayCallTichu(state, seat)) moves.add(const CallTichu());
-      if (seat == state.turn) {
+      if (mayCallTichu) moves.add(const CallTichu());
+      if (seat == turn) {
         moves
           ..add(GiveDragonTrick(nextSeat(seat)))
           ..add(GiveDragonTrick((seat + 3) % seatCount));
       }
     case Phase.roundEnd:
+      if (!ready) moves.add(const StartNextRound());
+    case Phase.matchEnd:
       break;
   }
   return moves;
@@ -112,6 +168,7 @@ List<Move> legalMoves(GameState state, int seat) {
 /// - At turn: a pass when a pass is legal, else the legal play with the
 ///   fewest cards and then the lowest rank, with no wish.
 /// - Dragon trick: to the next seat in play order.
+/// - End of a round: ready for the next round.
 ///
 /// [seat] must be one of [seatsToAct]. [apply] accepts the returned move.
 Move fallbackMove(GameState state, int seat) {
@@ -135,7 +192,9 @@ Move fallbackMove(GameState state, int seat) {
     case Phase.dragonGift:
       return GiveDragonTrick(nextSeat(seat));
     case Phase.roundEnd:
-      throw StateError('unreachable: no seat acts at the end of a round');
+      return const StartNextRound();
+    case Phase.matchEnd:
+      throw StateError('unreachable: no seat acts at the end of a match');
   }
 }
 
@@ -181,9 +240,6 @@ ApplyResult _grandTichu(GameState state, int seat, GrandTichuDecision move) {
     ),
   );
 }
-
-bool _mayCallTichu(GameState state, int seat) =>
-    state.calls[seat] == TichuCall.none && state.hands[seat].length == 14;
 
 ApplyResult _callTichu(GameState state, int seat) {
   if (state.phase != Phase.exchange &&
@@ -256,12 +312,23 @@ ApplyResult _exchange(GameState state, int seat, ExchangeCards move) {
 ({List<Combination> plays, bool canPass}) _playOptions(
   GameState state,
   int seat,
+) => _playOptionsFor(
+  state.hands[seat],
+  state.topPlay?.combination,
+  seat == state.turn,
+  state.wish,
+);
+
+/// What a seat with the cards [hand] may do in the phase `playing`. [top] is
+/// the top of the open trick and [wish] the open wish.
+({List<Combination> plays, bool canPass}) _playOptionsFor(
+  List<Card> hand,
+  Combination? top,
+  bool atTurn,
+  int? wish,
 ) {
   const nothing = (plays: <Combination>[], canPass: false);
-  final hand = state.hands[seat];
   if (hand.isEmpty) return nothing;
-  final top = state.topPlay?.combination;
-  final atTurn = seat == state.turn;
   if (!atTurn) {
     // Out of turn: a bomb on an open trick.
     if (top == null) return nothing;
@@ -279,7 +346,6 @@ ApplyResult _exchange(GameState state, int seat, ExchangeCards move) {
           for (final combination in combinationsIn(hand))
             if (beats(combination, top)) combination,
         ];
-  final wish = state.wish;
   if (wish != null) {
     final fulfilling = [
       for (final combination in plays)
@@ -463,6 +529,36 @@ ApplyResult _giveDragonTrick(GameState state, int seat, GiveDragonTrick move) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// The next round
+
+ApplyResult _startNextRound(GameState state, int seat) {
+  if (state.phase != Phase.roundEnd) return _wrongPhase;
+  if (state.readyForNextRound[seat]) {
+    return const Rejected(RejectReason.alreadyReady);
+  }
+  final ready = _replace(state.readyForNextRound, seat, true);
+  if (ready.contains(false)) {
+    return Accepted(state.copyWith(readyForNextRound: ready));
+  }
+  // Every seat is ready: the first 8 cards of the next round. The totals
+  // stay, and the result of the last round stays until the next score.
+  final roundIndex = state.roundIndex + 1;
+  return Accepted(
+    GameState(
+      setup: state.setup,
+      roundIndex: roundIndex,
+      totals: state.totals,
+      phase: Phase.grandTichu,
+      hands: _freeze2([
+        for (final hand in _deal(state.setup.seed, roundIndex))
+          hand.sublist(0, 8)..sort(),
+      ]),
+      result: state.result,
+    ),
+  );
+}
+
 /// Moves the cards of the open trick to the won tricks of [toSeat].
 GameState _collectTrick(GameState state, int toSeat) => state.copyWith(
   won: _replace(
@@ -489,8 +585,10 @@ int _leaderFrom(GameState state, int seat) {
 // ---------------------------------------------------------------------------
 // Scoring
 
-/// Scores the round of [state] and moves it to `roundEnd`. The open trick
-/// must be collected before.
+/// Scores the round of [state]. The open trick must be collected before.
+///
+/// The match is over when a total is at or above the target and the totals
+/// differ: the next phase is `matchEnd`. Else the next phase is `roundEnd`.
 GameState _scoreRound(GameState state) {
   final order = state.finishOrder;
   final first = order[0];
@@ -523,14 +621,18 @@ GameState _scoreRound(GameState state) {
     doubleVictory: doubleVictory,
   );
   final score = result.score;
+  final totals = List<int>.unmodifiable([
+    state.totals[0] + score[0],
+    state.totals[1] + score[1],
+  ]);
+  final target = state.setup.targetPoints;
+  final matchOver =
+      (totals[0] >= target || totals[1] >= target) && totals[0] != totals[1];
   return state.copyWith(
-    phase: Phase.roundEnd,
+    phase: matchOver ? Phase.matchEnd : Phase.roundEnd,
     turn: null,
     result: result,
-    totals: List<int>.unmodifiable([
-      state.totals[0] + score[0],
-      state.totals[1] + score[1],
-    ]),
+    totals: totals,
   );
 }
 

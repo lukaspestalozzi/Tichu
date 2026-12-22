@@ -768,14 +768,15 @@ void main() {
       // The open trick goes to the seat that played last in it.
       expect(state.won[2], cs('4j'));
       expect(state.trick, isEmpty);
-      expect(seatsToAct(state), isEmpty);
+      // Ticket 1.2: after the score each seat can only start the next round.
+      expect(seatsToAct(state), [0, 1, 2, 3]);
       for (var seat = 0; seat < 4; seat++) {
-        expect(legalMoves(state, seat), isEmpty);
+        expect(legalMoves(state, seat), [const StartNextRound()]);
       }
       expect(reject(state, 3, play('5j')), RejectReason.wrongPhase);
       expect(reject(state, 3, const Pass()), RejectReason.wrongPhase);
       expect(reject(state, 3, const CallTichu()), RejectReason.wrongPhase);
-      expect(() => fallbackMove(state, 3), throwsArgumentError);
+      expect(fallbackMove(state, 3), const StartNextRound());
     });
 
     test('the round ends when a team finishes first and second', () {

@@ -16,7 +16,8 @@ int nextSeat(int seat) => (seat + 1) % seatCount;
 
 /// The plain data that starts a match.
 ///
-/// Ticket 1.2 adds the bot specification of each bot seat.
+/// The bot specification of a bot seat is not here: the package `tichu_bots`
+/// owns that type, and the table snapshot carries it.
 final class MatchSetup {
   const MatchSetup({required this.seed, this.targetPoints = 1000});
 
@@ -53,8 +54,12 @@ enum Phase {
   /// A seat won a trick with the Dragon and names the seat that gets it.
   dragonGift,
 
-  /// The round is scored. Terminal until ticket 1.2 adds the next round.
+  /// The round is scored and the match goes on. Each seat reads the result
+  /// and sends `StartNextRound`.
   roundEnd,
+
+  /// The last round is scored and the match is over. No seat has a move.
+  matchEnd,
 }
 
 /// The call of a seat in a round.
@@ -160,6 +165,7 @@ final class GameState {
     this.wish,
     this.finishOrder = const [],
     this.result,
+    this.readyForNextRound = const [false, false, false, false],
   });
 
   final MatchSetup setup;
@@ -167,8 +173,8 @@ final class GameState {
   /// Number of the round in the match, from 0.
   final int roundIndex;
 
-  /// The match total of each team. At [Phase.roundEnd] the total includes
-  /// the score of the round.
+  /// The match total of each team. At [Phase.roundEnd] and [Phase.matchEnd]
+  /// the total includes the score of the round.
   final List<int> totals;
 
   final Phase phase;
@@ -205,8 +211,18 @@ final class GameState {
   /// The seats that have no cards left, in the order in which they finished.
   final List<int> finishOrder;
 
-  /// The score of the round, from [Phase.roundEnd] on.
+  /// The score of the round that was scored last. Null in round 0 before its
+  /// score. A new round keeps the result of the round before it until its
+  /// own score.
   final RoundResult? result;
+
+  /// True for each seat that has sent `StartNextRound` at [Phase.roundEnd].
+  /// All false in every other phase.
+  final List<bool> readyForNextRound;
+
+  /// The team that won the match (0 or 1) at [Phase.matchEnd], else null.
+  int? get winningTeam =>
+      phase == Phase.matchEnd ? (totals[0] > totals[1] ? 0 : 1) : null;
 
   /// The top play of the open trick, or null when a seat must lead.
   TrickPlay? get topPlay => trick.isEmpty ? null : trick.last;
@@ -229,6 +245,7 @@ final class GameState {
     Object? wish = _keep,
     List<int>? finishOrder,
     Object? result = _keep,
+    List<bool>? readyForNextRound,
   }) => GameState(
     setup: setup ?? this.setup,
     roundIndex: roundIndex ?? this.roundIndex,
@@ -245,6 +262,7 @@ final class GameState {
     wish: identical(wish, _keep) ? this.wish : wish as int?,
     finishOrder: finishOrder ?? this.finishOrder,
     result: identical(result, _keep) ? this.result : result as RoundResult?,
+    readyForNextRound: readyForNextRound ?? this.readyForNextRound,
   );
 
   @override
@@ -262,6 +280,7 @@ final class GameState {
       listEquals(other.trick, trick) &&
       listEquals(other.passes, passes) &&
       listEquals(other.finishOrder, finishOrder) &&
+      listEquals(other.readyForNextRound, readyForNextRound) &&
       nestedListEquals(other.hands, hands) &&
       nestedListEquals(other.exchanges, exchanges) &&
       nestedListEquals(other.won, won);
@@ -280,6 +299,7 @@ final class GameState {
     listHash(trick),
     listHash(passes),
     listHash(finishOrder),
+    listHash(readyForNextRound),
     nestedListHash(hands),
     nestedListHash(exchanges),
     nestedListHash(won),
@@ -291,7 +311,8 @@ final class GameState {
       'hands: $hands, trick: $trick, passes: $passes, won: $won, '
       'wish: $wish, calls: ${calls.map((c) => c.name).toList()}, '
       'grandTichuDecided: $grandTichuDecided, exchanges: $exchanges, '
-      'finishOrder: $finishOrder, totals: $totals, result: $result, $setup)';
+      'finishOrder: $finishOrder, totals: $totals, result: $result, '
+      'readyForNextRound: $readyForNextRound, $setup)';
 }
 
 const Object _keep = Object();

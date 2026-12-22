@@ -2,7 +2,7 @@ name: CI
 
 # Analyzes and tests the pure Dart packages in packages/ on Linux.
 # The packages run with no phone and no Flutter import (INV-5).
-# Ticket 1.2 adds the simulation step.
+# The last step plays 1,000 simulated matches of 4 random bots (OKR-1).
 
 on:
   push:
@@ -55,3 +55,8 @@ jobs:
             (cd "$dir" && dart test)
             echo "::endgroup::"
           done
+      # OKR-1, E01-REQ-27: the step fails when a match fails (exit code 1).
+      # The run takes about 1 minute on a development machine.
+      - name: Simulate 1,000 matches
+        working-directory: packages/tichu_table
+        run: dart run tichu_table:simulate --matches 1000 --seed 1

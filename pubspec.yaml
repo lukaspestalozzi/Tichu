@@ -7,6 +7,8 @@ environment:
 
 workspace:
   - packages/tichu_engine
+  - packages/tichu_bots
+  - packages/tichu_table
 
 dev_dependencies:
   lints: ^6.1.0

@@ -94,6 +94,7 @@ const List<Move> _simpleMoves = [
   GiveDragonTrick(1),
   GiveDragonTrick(2),
   GiveDragonTrick(3),
+  StartNextRound(),
 ];
 
 /// Plays one round with random listed moves and returns the last state.
@@ -239,7 +240,14 @@ GameState playRandomRound(
   checkCards(state, 'seed $seed, end');
   checkRoundEnd(state, seed);
   for (var seat = 0; seat < seatCount; seat++) {
-    expect(legalMoves(state, seat), isEmpty);
+    // After the score a seat can only start the next round, and only once.
+    expect(legalMoves(state, seat), [const StartNextRound()]);
+    final reason = reject(
+      accept(state, seat, const StartNextRound()),
+      seat,
+      const StartNextRound(),
+    );
+    coverage.reasons[reason] = (coverage.reasons[reason] ?? 0) + 1;
     final call = state.calls[seat];
     if (call != TichuCall.none) {
       state.finishOrder.first == seat
@@ -343,7 +351,8 @@ void checkRoundEnd(GameState state, int seed) {
   final order = state.finishOrder;
   expect(state.trick, isEmpty, reason: where);
   expect(state.turn, isNull, reason: where);
-  expect(seatsToAct(state), isEmpty, reason: where);
+  // No seat is ready for the next round yet.
+  expect(seatsToAct(state), [0, 1, 2, 3], reason: where);
 
   final first = order.first;
   if (result.doubleVictory) {

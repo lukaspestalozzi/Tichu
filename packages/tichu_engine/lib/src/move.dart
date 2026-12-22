@@ -126,6 +126,22 @@ final class GiveDragonTrick extends Move {
   String toString() => 'GiveDragonTrick($toSeat)';
 }
 
+/// The sign of a seat that it has read the score of a round and is ready for
+/// the next round. The engine deals the next round when all 4 seats have
+/// sent this move.
+final class StartNextRound extends Move {
+  const StartNextRound();
+
+  @override
+  bool operator ==(Object other) => other is StartNextRound;
+
+  @override
+  int get hashCode => (StartNextRound).hashCode;
+
+  @override
+  String toString() => 'StartNextRound()';
+}
+
 /// Why the engine rejected a move. The app turns the code into text.
 enum RejectReason {
   /// The seat number is not 0 to 3.
@@ -182,6 +198,9 @@ enum RejectReason {
 
   /// The Dragon trick must go to a seat of the other team.
   invalidGiftTarget,
+
+  /// The seat has already sent `StartNextRound` for this round.
+  alreadyReady,
 }
 
 /// What [apply] returns: the next game state or a rejection.
