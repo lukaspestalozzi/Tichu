@@ -68,6 +68,7 @@ Verify: Q installs the APK from the CI run on an Android phone, plays one match 
 - Decision: 2026-12-22. One check beyond the criteria: Q plays a full match on the phone and reports each move that the screen made hard to play.
 - Decision: 2026-12-22. The iPhone build needs Q's Mac and is not part of this story's check.
 - From the build of 1.1: the engine type Card clashes with the Card widget of material_ui; import one of them with hide or a prefix.
-- Tichu before the exchange: the engine rejects a Tichu call while some seats have given their exchange cards and some have not (publisher FAQ). The table asks a bot for its exchange in the same step as the human, so the bot gives its cards first and the human can no longer call before the exchange. In the exchange phase the table must ask the bot seats only when every human seat has given its cards.
+- Tichu before the exchange: the engine rejects a Tichu call while some seats have given their exchange cards and some have not (publisher FAQ). So in the exchange the table asks the bot seats only when every human seat has given its cards (built in 1.2). The screen offers the Tichu call before the player gives the 3 cards.
 - Phoenix with 2 readings: legalMoves lists the same cards twice, once with no phoenixAs (higher reading) and once with phoenixAs (lower reading). The screen asks the player only in that case and uses the higher reading as default.
 - Seat layout: at a real table play goes to the right. So the next seat in play order sits to the right of the player, the partner opposite, the previous seat to the left.
+- From the review of 1.2: pass a log callback to the table. An error of a bot whose request has already ended goes only to that callback.

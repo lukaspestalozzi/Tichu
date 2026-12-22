@@ -207,3 +207,53 @@ class WaitingHuman implements SeatDriver {
   @override
   void moveRejected(Move move, RejectReason reason) {}
 }
+
+/// A human driver that calls Tichu in the exchange of each round, before it
+/// gives its cards, until the table rejects a call. Otherwise it proposes
+/// the fallback move of the engine and makes no optional move.
+class CallingHuman implements SeatDriver {
+  final rejections = <(Move, RejectReason)>[];
+
+  @override
+  SeatHolder get holder => const HumanHolder('Q');
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) async {
+    if (!request.mustAct) return Completer<Move?>().future;
+    final state = request.state;
+    if (state.phase == Phase.exchange &&
+        state.calls[request.seat] == TichuCall.none &&
+        rejections.isEmpty) {
+      return const CallTichu();
+    }
+    return fallbackMove(state, request.seat);
+  }
+
+  @override
+  void cancelRequest() {}
+
+  @override
+  void moveRejected(Move move, RejectReason reason) =>
+      rejections.add((move, reason));
+}
+
+/// A bot that blocks its thread for [block] and then answers with a Grand
+/// Tichu call on its first request. After that it answers like the random
+/// bot.
+class BlockingBot implements Bot {
+  BlockingBot(this.spec, this.block) : _inner = RandomBot(spec);
+
+  @override
+  final BotSpec spec;
+  final Duration block;
+  final Bot _inner;
+  int requests = 0;
+
+  @override
+  Future<Move?> chooseMove(BotRequest request) {
+    if (++requests > 1) return _inner.chooseMove(request);
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < block) {}
+    return Future.value(const GrandTichuDecision(true));
+  }
+}

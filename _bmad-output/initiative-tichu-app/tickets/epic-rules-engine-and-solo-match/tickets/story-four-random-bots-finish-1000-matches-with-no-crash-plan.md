@@ -3,14 +3,14 @@ title: 'Four random bots finish 1,000 matches with no crash'
 type: feature
 ticket: '2'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: 'ec9492752a91fea7e375279758ab35cf159da052'
 route: full
 route_source: auto
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md
@@ -101,10 +101,27 @@ context:
 - Measured on the development machine: 1,000 matches with seed 1 take 60 to 66 s and give `finished 1000, failed 0`; a match has 5 to 63 rounds, median 18. Two runs give the same 1,001 lines. The spine assumed at most 5 minutes in CI.
 - `.github/workflows/ci.yml` has not run on GitHub with the new step.
 - Test counts: `tichu_engine` 214 (13 new in `match_test.dart`), `tichu_bots` 11, `tichu_table` 39.
+- After the build Q asked for a check of the rules against an official site. Commit `01db9da` is part of the reviewed diff. It follows the publisher's rules and FAQ in 2 points: the Phoenix with 2 readings (the higher reading is the default, `phoenixAs` names the lower one, also for a straight with no gap) and no Tichu call while the exchange is in part done (reason `tichuDuringExchange`). `rules-tichu.md` names the sources. The random bot test "gives no move when the only optional move is a call" now uses a seat that waits before the first lead, because a seat can no longer call after it gave its cards. Test counts after that commit: `tichu_engine` 219, `tichu_bots` 11, `tichu_table` 39; 1,000 matches with seed 1: `finished 1000, failed 0`.
+- After the review patches (see the triage log): `tichu_engine` 219, `tichu_bots` 11, `tichu_table` 41 tests pass; 1,000 matches with seed 1 give `finished 1000, failed 0`.
 
 ## Plan Change Log
 
+- 2026-12-22, after the build: Q wrote "Check the rules from an official site first, not only from memory". That message reopens the frozen line "No change to the 1.1 rule behaviour before a round is scored" and the story line "Must not change: the public functions of the rules engine from story 1". Commit `01db9da` changes 2 rules of ticket 1.1 to the publisher's rules and FAQ (Phoenix with 2 readings, Tichu call during the exchange), adds the reason `tichuDuringExchange` and rewords E01-REQ-04. No code was reverted: the changes do not touch the match end, the bots or the table loop. KEEP: everything else of this build.
+
 ## Review Triage Log
+
+Pass 1 (quick lens, 2026-12-22, diff from the baseline to commit `01db9da`): 0 high, 3 medium, 4 low, 1 false, 0 maybe-false.
+
+| Finding | Verdict | Route | Evidence and action |
+|---------|---------|-------|---------------------|
+| Commit `01db9da` changes rule behaviour of ticket 1.1 against the frozen block and rewords E01-REQ-04 | false | rejected | The changes are real and wanted: Q asked for them after the build. The Plan Change Log now records it. The fallback move takes the lower reading of a straight; that fits its rule "the lowest rank". |
+| A human at a table with a bot can never call Tichu before the exchange (`table.dart`, step 2) | medium | patch | True: the first bot gave its cards in the same step. In the exchange the table now asks the bots when every human seat has given its cards. New test "a human can call Tichu before the exchange at a table with bots". A bot cannot call before the exchange at such a table; see `deferred-work.md`. |
+| An answer of a bot that blocks its thread past the time limit is played with no fault (E01-REQ-21, INV-6) | medium | patch | True: the timer cannot fire while the thread is blocked, and `close` did not compare the time. An answer that arrives after the limit is now a timeout: fault and fallback move. New test with a bot that blocks for twice the limit. |
+| `MatchSetup` holds no bot specification (spine convention) | medium | defer | True and already in the Implementation Notes. The engine cannot hold a `BotSpec` while `tichu_bots` depends on the engine. Ticket 1.4 needs the specifications in the saved match; entry in `deferred-work.md` and a note on ticket 1.4. |
+| A move of a replaced driver, or a move after `stop()`, can still be applied in a window of one microtask (AD-4) | low | rejected | The window exists: `_step` does not read `_interrupted` again after `_nextEvent` returns. No caller can reach it today (tests and the runner replace and stop from snapshot callbacks and timers). The fix adds guards for a state that no test shows. Recorded in `deferred-work.md` for E03, where a bot takes over a seat during play. |
+| An error of a bot after the end of its request goes only to the optional log callback | low | rejected | By design (Implementation Notes). In the simulation such an error can only follow a timeout, and the fault of the timeout fails the match already. A note on ticket 1.3 tells the app to pass a log callback. |
+| E01-REQ-27 and OKR-1 are not shown by a CI run | low | patch | True until the push. The CI run of the pushed commit is the check. |
+| The random bot copies the 2,184 exchange moves on each request (story note) | low | patch | True. The bot now picks from the list of the engine. The output of 60 simulated matches is the same before and after. |
 
 ## Design Notes
 

@@ -114,6 +114,8 @@ final class BotFault {
 ///    the human seats that have optional moves. Only one bot is asked at a
 ///    time, the first bot seat that must act, so a table of 4 bots asks its
 ///    bots in a fixed order and a match repeats from its seeds.
+///    In the exchange the bots are asked when every human seat has given
+///    its cards, so a human can call Tichu before the exchange.
 /// 3. The engine checks the move. A rejected move of a human goes back to
 ///    its driver and the wait goes on. A rejected or late move of a bot
 ///    becomes the fallback move of the engine, and the table records a bot
@@ -282,10 +284,14 @@ final class Table {
     }
 
     // (2) The seats that must act, and the optional moves of the humans.
+    // In the exchange the bots give their cards after the humans: no seat
+    // can call Tichu from the first given cards to the end of the exchange.
+    final holdBots =
+        state.phase == Phase.exchange && actors.any((seat) => !_isBot(seat));
     var botAsked = false;
     for (var seat = 0; seat < seatCount; seat++) {
       if (_isBot(seat)) {
-        if (!botAsked && actors.contains(seat)) {
+        if (!botAsked && !holdBots && actors.contains(seat)) {
           _ask(seat, mustAct: true);
           botAsked = true;
         }
@@ -456,7 +462,13 @@ final class Table {
         ),
       ),
     ).then(
-      (move) => close(event(move: move)),
+      (move) {
+        // A bot that blocks its thread also blocks the timer of the limit,
+        // so an answer can be late on arrival.
+        final watch = request.watch;
+        final late = watch != null && watch.elapsed >= botTimeLimit;
+        close(late ? event(timedOut: true) : event(move: move));
+      },
       onError: (Object error, StackTrace stackTrace) {
         if (_open[seat]?.id != id) {
           // The table dropped this request before: after a timeout (the

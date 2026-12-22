@@ -234,6 +234,34 @@ void main() {
       expect(table.longestBotMove[0], greaterThanOrEqualTo(limit * 0.8));
     });
 
+    test('a bot that blocks its thread past the limit: its answer is late '
+        'on arrival', () async {
+      // The timer of the limit cannot fire while the bot blocks the thread.
+      final blocking = BlockingBot(randomSpec(6, 0), limit * 2);
+      final drivers = randomDrivers(6);
+      drivers[0] = BotDriver(blocking);
+      final snapshots = <TableSnapshot>[];
+      late final Table table;
+      table = Table(
+        setup: shortMatch(6),
+        drivers: drivers,
+        botTimeLimit: limit,
+        onSnapshot: (snapshot) {
+          snapshots.add(snapshot);
+          if (snapshot.state.phase == Phase.exchange) table.stop();
+        },
+      );
+      final state = await table.run();
+      expect(table.faults, hasLength(1));
+      expect(table.faults.single.kind, BotFaultKind.timeout);
+      expect(table.faults.single.seat, 0);
+      expect(table.faults.single.move, isNull);
+      // The fallback move, not the late Grand Tichu call.
+      expect(state.calls[0], TichuCall.none);
+      expectFallbackAfterFaults(table.faults, snapshots);
+      expect(table.longestBotMove[0], greaterThanOrEqualTo(limit));
+    });
+
     test('a bot that is late 3 times: the match reaches its end', () async {
       final silent = SilentBot(randomSpec(4, 3), silentRequests: 3);
       final drivers = randomDrivers(4);
@@ -461,6 +489,37 @@ void main() {
       }
       expect(snapshots.first.holders[1], const HumanHolder('Q'));
     });
+
+    // Rule reference, Tichu calls: no call while some seats have given
+    // their exchange cards and some have not. So the bots give their cards
+    // after the humans.
+    test(
+      'a human can call Tichu before the exchange at a table with bots',
+      () async {
+        final human = CallingHuman();
+        final drivers = randomDrivers(21);
+        drivers[2] = human;
+        final snapshots = <TableSnapshot>[];
+        late final Table table;
+        table = Table(
+          setup: shortMatch(21),
+          drivers: drivers,
+          onSnapshot: (snapshot) {
+            snapshots.add(snapshot);
+            if (snapshot.state.phase == Phase.playing) table.stop();
+          },
+        );
+        final state = await table.run();
+        expect(human.rejections, isEmpty);
+        expect(state.calls[2], TichuCall.tichu);
+        // The human gave its cards before every bot.
+        final first = snapshots.firstWhere(
+          (snapshot) => snapshot.state.exchanges.any((cards) => cards != null),
+        );
+        expect(first.state.exchanges[2], isNotNull);
+        expect(first.state.exchanges.where((cards) => cards != null).length, 1);
+      },
+    );
 
     test('a bot takes a seat over and gives it back', () async {
       final human = ScriptedHuman('Q');

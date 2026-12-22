@@ -31,21 +31,23 @@ final class RandomBot implements Bot {
   @override
   Future<Move?> chooseMove(BotRequest request) async {
     if (!request.mustAct && _rng.nextInt(4) != 0) return null;
-    final calls = <Move>[];
-    final others = <Move>[];
-    for (final move in legalMovesInView(request.view)) {
-      (_isCall(move) ? calls : others).add(move);
-    }
+    // The exchange lists 2,184 moves: the bot picks from the list of the
+    // engine and makes no copy of it.
+    final moves = legalMovesInView(request.view);
+    final calls = moves.where(_isCall).toList();
     if (calls.isNotEmpty && _rng.nextInt(20) == 0) {
       return calls[_rng.nextInt(calls.length)];
     }
-    if (others.isEmpty) {
+    final others = moves.length - calls.length;
+    if (others == 0) {
       if (request.mustAct) {
         throw StateError('seat ${request.view.seat} must act with no move');
       }
       return null;
     }
-    return others[_rng.nextInt(others.length)];
+    return moves
+        .where((move) => !_isCall(move))
+        .elementAt(_rng.nextInt(others));
   }
 
   static bool _isCall(Move move) =>

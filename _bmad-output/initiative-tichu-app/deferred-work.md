@@ -1,0 +1,11 @@
+# Deferred work
+
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/tickets/story-four-random-bots-finish-1000-matches-with-no-crash-plan.md`
+  summary: `MatchSetup` holds no bot specification, against the spine convention; the specifications travel as seat holders in the table snapshot.
+  evidence: `packages/tichu_engine/lib/src/game_state.dart` (`MatchSetup` has seed and target points only). Ticket 1.4 (save and resume) must store the holders; decide there.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/tickets/story-four-random-bots-finish-1000-matches-with-no-crash-plan.md`
+  summary: After `_nextEvent` returns, `Table._step` does not read `_interrupted` again, so a move can be applied one microtask after `replaceDriver` or `stop`.
+  evidence: `packages/tichu_table/lib/src/table.dart`, `_step` and `_nextEvent`. No test shows the window. Check it in E03, where a bot takes over the seat of a dropped player during play.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/tickets/story-four-random-bots-finish-1000-matches-with-no-crash-plan.md`
+  summary: At a table with a human, a bot cannot call Tichu before the exchange, because the table asks the bots only when every human seat has given its cards.
+  evidence: `packages/tichu_table/lib/src/table.dart`, step 2 (`holdBots`). The random bot does not care. E02 decides how a bot with a plan calls before the exchange.

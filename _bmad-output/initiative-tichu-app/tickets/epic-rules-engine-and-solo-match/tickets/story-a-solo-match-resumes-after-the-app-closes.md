@@ -49,3 +49,7 @@ Verify: Q force-closes the app in the middle of a trick, opens it again, chooses
 
 - parent — _bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/epic-rules-engine-and-solo-match.md, section Requirements
 - architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-5, AD-8), section Consistency conventions
+
+## Notes
+
+- From the review of 1.2: MatchSetup holds only seed and target points. The saved match also needs the holder of each seat (human name or bot specification), which is in the table snapshot today. Decide here where the specifications live; the spine convention puts them in the match setup.
