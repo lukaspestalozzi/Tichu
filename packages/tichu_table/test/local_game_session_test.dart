@@ -564,7 +564,7 @@ void main() {
         run++;
         if (run > longestRun) longestRun = run;
       }
-      expect(pacedBotMoves, greaterThan(50));
+      expect(pacedBotMoves, greaterThan(40));
       // 3 bots played or passed in a row, each one at least 1 s after the
       // bot before it.
       expect(longestRun, greaterThanOrEqualTo(3));

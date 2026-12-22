@@ -31,11 +31,11 @@ final class BotSpec {
     );
   }
 
-  /// Which bot, for example `'random'`. See `createBot`.
+  /// Which bot, for example `'random'` or `'heuristic'`. See `createBot`.
   final String botId;
 
   /// The place of the bot on the ladder of bot levels. The random bot has
-  /// level 0.
+  /// level 0 and the heuristic bot level 1, see `botLevels`.
   final int level;
 
   /// The source of all randomness of the bot.
@@ -81,8 +81,16 @@ final class BotRequest {
   /// What the seat of the bot may see.
   final SeatView view;
 
-  /// True when the match waits for a move of this seat. False when the seat
-  /// only has optional moves: a Tichu call or a bomb out of turn.
+  /// True when the match waits for a move of this seat. False when the
+  /// table asks for an optional move only: a Tichu call or a bomb out of
+  /// turn.
+  ///
+  /// The call request of the exchange also has the value false: in the
+  /// phase `exchange`, before any seat has given its cards, the table asks
+  /// each bot one time for a Tichu call. The answer is `CallTichu` or null.
+  /// Exchange cards are no answer to it, also when the engine lists them as
+  /// legal moves: the table asks for them with a second request, in which
+  /// this value is true.
   final bool mustAct;
 
   /// The time that the bot should use at most. The table stops waiting at
@@ -103,6 +111,7 @@ abstract interface class Bot {
   /// `legalMovesInView(request.view)`.
   ///
   /// Null means "no move now". Null is allowed only when
-  /// [BotRequest.mustAct] is false.
+  /// [BotRequest.mustAct] is false. In the phase `exchange` the only move
+  /// for such a request is a Tichu call, see [BotRequest.mustAct].
   Future<Move?> chooseMove(BotRequest request);
 }

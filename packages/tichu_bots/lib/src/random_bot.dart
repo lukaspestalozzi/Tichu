@@ -14,6 +14,8 @@ import 'bot.dart';
 /// - Else it picks one of the other legal moves, each with the same chance.
 /// - When the seat need not act, the bot answers with a move in 1 of 4
 ///   requests and with "no move" in the others.
+/// - The call request of the exchange (the phase `exchange`, and the seat
+///   need not act) gets a call or "no move", and never exchange cards.
 ///
 /// All randomness comes from the seed of the bot specification, so two bots
 /// with the same seed give the same answers to the same requests.
@@ -23,6 +25,9 @@ final class RandomBot implements Bot {
   /// The bot id of this bot in a [BotSpec].
   static const String id = 'random';
 
+  /// The place of this bot on the ladder of bot levels.
+  static const int level = 0;
+
   @override
   final BotSpec spec;
 
@@ -31,9 +36,19 @@ final class RandomBot implements Bot {
   @override
   Future<Move?> chooseMove(BotRequest request) async {
     if (!request.mustAct && _rng.nextInt(4) != 0) return null;
+    final view = request.view;
+    if (!request.mustAct && view.phase == Phase.exchange) {
+      // The call request: the engine also lists the exchange cards of the
+      // seat, and they are no answer to it.
+      final mayCall =
+          view.calls[view.seat] == TichuCall.none &&
+          view.hand.length == 14 &&
+          !view.exchanged.contains(true);
+      return mayCall && _rng.nextInt(20) == 0 ? const CallTichu() : null;
+    }
     // The exchange lists 2,184 moves: the bot picks from the list of the
     // engine and makes no copy of it.
-    final moves = legalMovesInView(request.view);
+    final moves = legalMovesInView(view);
     final calls = moves.where(_isCall).toList();
     if (calls.isNotEmpty && _rng.nextInt(20) == 0) {
       return calls[_rng.nextInt(calls.length)];
@@ -41,7 +56,7 @@ final class RandomBot implements Bot {
     final others = moves.length - calls.length;
     if (others == 0) {
       if (request.mustAct) {
-        throw StateError('seat ${request.view.seat} must act with no move');
+        throw StateError('seat ${view.seat} must act with no move');
       }
       return null;
     }

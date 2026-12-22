@@ -79,6 +79,16 @@ void main() {
       expect(RandomBot.id, 'random');
     });
 
+    test('builds a bot for each bot id of the ladder, with its level', () {
+      expect(botLevels.keys, ['random', 'heuristic']);
+      for (final MapEntry(key: botId, value: level) in botLevels.entries) {
+        final spec = BotSpec(botId: botId, level: level, seed: 7);
+        expect(createBot(spec).spec, spec);
+      }
+      expect(RandomBot.level, 0);
+      expect(HeuristicBot.level, 1);
+    });
+
     test('throws on an unknown bot id', () {
       expect(
         () => createBot(const BotSpec(botId: 'genius', seed: 7)),

@@ -2,7 +2,8 @@ name: CI
 
 # packages: analyzes and tests the pure Dart packages in packages/ on Linux.
 #   The packages run with no phone and no Flutter import (INV-5). The last
-#   step plays 1,000 simulated matches of 4 random bots (OKR-1).
+#   steps play 1,000 simulated matches of 4 random bots (OKR-1) and 1,000
+#   matches of the heuristic bot against the random bot (OKR-2).
 # app: analyzes and tests the Flutter app in app/. Fails when a text has no
 #   German translation (INV-7).
 # android: builds the release APK and stores it as the artifact
@@ -72,6 +73,15 @@ jobs:
       - name: Simulate 1,000 matches
         working-directory: packages/tichu_table
         run: dart run tichu_table:simulate --matches 1000 --seed 1
+      # OKR-2, E02-REQ-06: the gate of the heuristic bot. The step fails when
+      # the heuristic bot wins less than 55 % of the 1,000 matches against
+      # the random bot, or when a match fails (exit code 1). The run takes
+      # about 10 s on a development machine.
+      - name: The heuristic bot beats the random bot
+        working-directory: packages/tichu_table
+        run: >-
+          dart run tichu_table:simulate --matches 1000 --seed 1
+          --team-a heuristic --team-b random --min-win-rate 55
 
   app:
     runs-on: ubuntu-latest

@@ -260,8 +260,8 @@ void main() {
     await tapHandCard(tester, '3p');
     await tester.tap(byKey('give-cards'));
     await tester.pump();
-    // The bots of the seats 1 and 2 play, the bot of seat 3 passes: the
-    // player is at turn in the middle of the trick.
+    // The bots of the seats 1, 2 and 3 play: the player is at turn in the
+    // middle of the trick.
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
@@ -269,14 +269,14 @@ void main() {
     final before = sessions.last.view;
     expect(before.stateVersion, 11);
     expect(before.view.phase, Phase.playing);
-    expect(before.view.trick, hasLength(2));
-    expect(before.view.passes, [3]);
+    expect(before.view.trick, hasLength(3));
+    expect(before.view.passes, isEmpty);
     expect(before.mustAct, isTrue);
     final hand = handCards(tester);
     final trick = trickOnScreen(tester);
     expect(hand, hasLength(14));
     expect(trick, trickOf(before.view));
-    expect(trick.keys, [1, 2]);
+    expect(trick.keys, [1, 2, 3]);
     final totals = textOf(tester, 'score-totals');
     final saved = storage.saved!;
     expect(storage.snapshot.stateVersion, 11);
@@ -318,7 +318,7 @@ void main() {
     expect(textOf(tester, 'score-totals'), totals);
     expect(textOf(tester, 'score-target'), 'Target 1000');
     expect(textOf(tester, 'seat-0-turn'), 'at turn');
-    expect(textOf(tester, 'passed-seat-3'), 'passed');
+    expect(byKey('passed-seat-3'), findsNothing);
     expect(textOf(tester, 'seat-0-name'), 'You');
     for (final seat in [1, 2, 3]) {
       expect(textOf(tester, 'seat-$seat-name'), endsWith('· Bot'));
@@ -340,12 +340,28 @@ void main() {
     expect(session.view.stateVersion, 12);
     expect(handCards(tester), hasLength(13));
     expect(storage.snapshot.stateVersion, 12);
-    // The bots go on too, one in each second.
+    // The bots go on too, one in each second: the bot of seat 1 passes.
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(session.view.stateVersion, 13);
     expect(storage.snapshot.stateVersion, 13);
+    expect(textOf(tester, 'passed-seat-1'), 'passed');
     expect(session.failure, isNull);
+
+    // The phone closes the app again, now with a pass in the open trick:
+    // "Continue" shows the pass of the saved trick too.
+    final withPass = session.view;
+    expect(withPass.view.passes, [1]);
+    final trickWithPass = trickOnScreen(tester);
+    await tester.pumpWidget(const SizedBox());
+    sessions = await pumpApp(tester, storage, key: UniqueKey());
+    await tester.tap(byKey('continue-match'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(sessions.last.view.stateVersion, 13);
+    expect(sessions.last.view.view, withPass.view);
+    expect(trickOnScreen(tester), trickWithPass);
+    expect(textOf(tester, 'passed-seat-1'), 'passed');
   });
 
   testWidgets('E01-REQ-38: a match that stopped while a bot was at turn '
