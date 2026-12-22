@@ -1,0 +1,15 @@
+name: tichu_table
+description: Table loop, seat drivers and simulation runner of the card game Tichu. Pure Dart, no Flutter, no plugin.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  tichu_bots: ^0.1.0
+  tichu_engine: ^0.1.0
+
+dev_dependencies:
+  test: ^1.34.0

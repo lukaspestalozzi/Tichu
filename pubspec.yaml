@@ -1,0 +1,14 @@
+name: tichu_workspace
+description: Workspace root of the Tichu app. The code lives in app/ and packages/.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - packages/tichu_engine
+  - packages/tichu_bots
+  - packages/tichu_table
+
+dev_dependencies:
+  lints: ^6.1.0

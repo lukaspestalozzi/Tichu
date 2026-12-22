@@ -1,0 +1,145 @@
+import 'package:tichu_bots/tichu_bots.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+
+/// Who holds a seat: a human or a bot. The table snapshot carries one holder
+/// for each seat, so every phone can show who plays and what a bot may know
+/// (INV-2).
+sealed class SeatHolder {
+  const SeatHolder();
+}
+
+/// A human holds the seat.
+final class HumanHolder extends SeatHolder {
+  const HumanHolder(this.name);
+
+  /// The name that the player chose.
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is HumanHolder && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(HumanHolder, name);
+
+  @override
+  String toString() => 'HumanHolder($name)';
+}
+
+/// A bot holds the seat.
+final class BotHolder extends SeatHolder {
+  const BotHolder(this.spec);
+
+  /// The bot specification, with the declared information access.
+  final BotSpec spec;
+
+  @override
+  bool operator ==(Object other) => other is BotHolder && other.spec == spec;
+
+  @override
+  int get hashCode => Object.hash(BotHolder, spec);
+
+  @override
+  String toString() => 'BotHolder($spec)';
+}
+
+/// What the table asks the driver of a seat.
+final class MoveRequest {
+  const MoveRequest({
+    required this.stateVersion,
+    required this.state,
+    required this.seat,
+    required this.mustAct,
+    required this.budget,
+  });
+
+  /// The state version of the table snapshot that the request belongs to.
+  final int stateVersion;
+
+  /// The game state. A driver passes on only what its player may know: a
+  /// bot driver builds the input of its bot from the declared information
+  /// access.
+  final GameState state;
+
+  /// The seat that the driver plays.
+  final int seat;
+
+  /// True when the match waits for a move of this seat. False when the seat
+  /// only has optional moves: a Tichu call or a bomb out of turn.
+  final bool mustAct;
+
+  /// The time budget of a bot. A human has no time limit.
+  final Duration budget;
+}
+
+/// The player of one seat, as the table loop sees it: a local human, a
+/// remote human or a bot.
+///
+/// The table has at most one open request for a driver. A request is open
+/// from [requestMove] until its future completes or until the table calls
+/// [cancelRequest]. The table drops the answer to a request that is not
+/// open any more. It also drops an answer that comes in the same moment as
+/// the accepted move of another seat: every answer belongs to one game
+/// state. The driver then gets a new request when its seat still has a move.
+///
+/// The table reads [holder] to tell a bot from a human. For a bot it sets a
+/// time limit and plays the fallback move of the engine for a late or
+/// illegal answer. For a human it has no time limit, and an illegal proposal
+/// goes back to the driver with [moveRejected].
+abstract interface class SeatDriver {
+  /// Who holds the seat. Must not change during the life of the driver.
+  SeatHolder get holder;
+
+  /// Asks for a move.
+  ///
+  /// The future completes with the proposed move. It may complete with null
+  /// only when [MoveRequest.mustAct] is false: the seat makes none of its
+  /// optional moves in this game state.
+  Future<Move?> requestMove(MoveRequest request);
+
+  /// The table no longer waits for an answer to the open request: another
+  /// seat moved, the time limit passed, or the table has a new driver for
+  /// the seat.
+  void cancelRequest();
+
+  /// The engine rejected [move], the answer of this driver to its last
+  /// request. The table calls this for a human only and then opens a new
+  /// request.
+  void moveRejected(Move move, RejectReason reason);
+}
+
+/// The driver of a bot seat.
+///
+/// It builds the input of the bot from the information access that the bot
+/// specification declares (AD-7). A bot with "seat view" gets the seat view
+/// of its seat and the time budget, nothing else.
+final class BotDriver implements SeatDriver {
+  /// A driver for [bot].
+  BotDriver(this.bot);
+
+  /// A driver for the bot that [spec] names, see [createBot].
+  BotDriver.fromSpec(BotSpec spec) : bot = createBot(spec);
+
+  final Bot bot;
+
+  @override
+  SeatHolder get holder => BotHolder(bot.spec);
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) => bot.chooseMove(
+    BotRequest(
+      view: switch (bot.spec.information) {
+        InformationAccess.seatView => viewFor(request.state, request.seat),
+      },
+      mustAct: request.mustAct,
+      budget: request.budget,
+    ),
+  );
+
+  /// A bot has no way to stop. The table drops its late answer.
+  @override
+  void cancelRequest() {}
+
+  /// The table never calls this for a bot: it plays the fallback move.
+  @override
+  void moveRejected(Move move, RejectReason reason) {}
+}

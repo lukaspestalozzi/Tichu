@@ -1,0 +1,62 @@
+name: CI
+
+# Analyzes and tests the pure Dart packages in packages/ on Linux.
+# The packages run with no phone and no Flutter import (INV-5).
+# The last step plays 1,000 simulated matches of 4 random bots (OKR-1).
+
+on:
+  push:
+    paths-ignore:
+      - "**.md"
+      - "prototypes/**"
+      - ".github/workflows/ble-link-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.4"
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The Dart SDK comes with Flutter, so the packages and the app use one version.
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: dart --version
+      - run: dart pub get
+      - name: No package depends on Flutter
+        run: |
+          if grep -nE '^[[:space:]]*(flutter|sdk:[[:space:]]*flutter)' packages/*/pubspec.yaml; then
+            echo "A package in packages/ depends on Flutter." >&2
+            exit 1
+          fi
+      - name: Analyze each package
+        run: |
+          for dir in packages/*/; do
+            echo "::group::dart analyze $dir"
+            (cd "$dir" && dart analyze --fatal-infos)
+            echo "::endgroup::"
+          done
+      - name: Test each package
+        run: |
+          for dir in packages/*/; do
+            echo "::group::dart test $dir"
+            (cd "$dir" && dart test)
+            echo "::endgroup::"
+          done
+      # OKR-1, E01-REQ-27: the step fails when a match fails (exit code 1).
+      # The run takes about 1 minute on a development machine.
+      - name: Simulate 1,000 matches
+        working-directory: packages/tichu_table
+        run: dart run tichu_table:simulate --matches 1000 --seed 1

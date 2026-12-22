@@ -1,0 +1,65 @@
+# Stories of E01, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A round of Tichu plays out under the rules"
+description = "The rules engine runs one complete round: deal, Grand Tichu, card exchange, tricks with every combination and special card, and scoring. It rejects every illegal move and runs with no user interface."
+verify = "`dart test` in `packages/tichu_engine` passes, including the test that plays 1,000 random rounds to the end with 100 card points in each round."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-13", "E01-REQ-14", "E01-REQ-15", "E01-REQ-16", "E01-REQ-17"]
+okrs = []
+invariants = ["INV-1", "INV-5"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+after = []
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-1, AD-2, AD-3, AD-8)", "rules — _bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Four random bots finish 1,000 matches with no crash"
+description = "The table loop runs complete matches to the target points with a random bot in each seat, and the simulation runner counts them. CI runs 1,000 matches on each change to a package."
+verify = "`dart run tichu_table:simulate --matches 1000 --seed 1` prints 1,000 finished and 0 failed matches and exits with code 0; the CI run of the commit shows the same step as passed."
+covers = ["E01-REQ-18", "E01-REQ-19", "E01-REQ-20", "E01-REQ-21", "E01-REQ-22", "E01-REQ-23", "E01-REQ-24", "E01-REQ-25", "E01-REQ-26", "E01-REQ-27"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-3, AD-4, AD-7)", "rules — _bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md, section End of a match"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A player plays a solo match on a phone"
+description = "A player starts a match on an Android phone, plays every kind of move against 3 random bots and sees the result. Q installs the APK from CI and plays one match to the end."
+verify = "Q installs the APK from the CI run on an Android phone, plays one match to the end and sees the winning team and both totals."
+covers = ["E01-REQ-28", "E01-REQ-29", "E01-REQ-30", "E01-REQ-31", "E01-REQ-32", "E01-REQ-33", "E01-REQ-34", "E01-REQ-35", "E01-REQ-36"]
+okrs = []
+invariants = ["INV-1", "INV-2", "INV-3", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+after = [2]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-6, AD-7), section Consistency conventions", "rules — _bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A solo match resumes after the app closes"
+description = "The app saves a solo match after each accepted move and offers to continue the match at the next start. Q closes the app in the middle of a round and continues the same round."
+verify = "Q force-closes the app in the middle of a trick, opens it again, chooses to continue, and sees the same hand, trick and score."
+covers = ["E01-REQ-37", "E01-REQ-38", "E01-REQ-39", "E01-REQ-40"]
+okrs = []
+invariants = ["INV-3", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+after = [3]
+hitl = true
+risk = "low"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-5, AD-8), section Consistency conventions"]
+refine = true

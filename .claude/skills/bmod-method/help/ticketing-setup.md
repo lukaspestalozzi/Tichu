@@ -1,0 +1,27 @@
+---
+title: "Setting Up and Driving the Ticket Tree"
+when: "Ticket store setup, active_initiative, Jira/Linear sync"
+tags: [ticketing-setup, sofia, active-initiative, trackers, jira, linear, github-issues, notion, trello]
+related: [method/ticketing-and-epics, method/monorepo-and-polyrepo, method/working-in-an-organization]
+---
+
+# Setting Up and Driving the Ticket Tree
+
+- **Store location:** `core.active_initiative` under `core.output_folder` (`_bmad-output` by default) accepts any container root (`program-*`, `initiative-*`, `epic-*`, or nested `program-x/tickets/initiative-y`). When unset, `tickets.py` falls back to the sole top-level container under `{output_folder}` (with 0 or 2+ containers it errors). Standalone tickets go in `{output_folder}/backlog/`.
+- **Unadopted runs:** Place briefs, PRDs, UX (`DESIGN.md`, `EXPERIENCE.md`, mockups), and arch folders inside their container (`<epic>/ux-epic-<slug>/` for epics); Sofia reconciles them into `companions:`/`sources:` in one pass and flags conflicts.
+- **Trackers:** The git-versioned Markdown + `tickets.toml` repo store is the default and best tested. External trackers (GitHub Issues, Jira, Linear, Notion, Trello) configure via `"set up the ticket store"` into `_bmad/custom/ticketing-store-config.toml` and publish via `publication` (`at_inception` or `on_start`).
+
+## Common Sofia prompts
+
+| Prompt | Action |
+|---|---|
+| `"Split this initiative into epics"` | Adopts PRD Epic Map verbatim (or cohesive capabilities) into thin `epic-*.md` stubs (`refined: false`). |
+| `"Refine the <name> epic"` | Checks open discovery (fresh-chat John `prd-epic` if open, else fills SOT) and offers Sally (`ux-epic`) / Winston (`arch-epic`). |
+| `"Plan the first epic's stories"` | Slices chunky stories in `tickets.toml` + drafts Refined Stories (`story-*.md`) by default. |
+| `"Refine story 1.2"` / `"File a bug: ..."` | Authors/updates `story-*.md` ACs or creates a `backlog/` leaf. |
+| `"What's ready?"` / `"What's next?"` | Reports `ready_to_refine`, `ready_to_start`, `in_progress`, `blocked` (with recursive program rollup). |
+| `"Mark story 1.2 done"` | Updates plan status via `tickets.py mark` (`done` is always human/orchestrator-marked). |
+
+## Handoff to `bmad-build`
+
+Start a fresh chat per story (`"build story 1.2"`). `bmad-build` loads the Refined Story, epic, and linked UX/arch companions into plan `context:` and advances status to `built`.

@@ -1,0 +1,563 @@
+import 'package:test/test.dart';
+import 'package:tichu_bots/tichu_bots.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart';
+
+import 'helpers.dart';
+
+/// The state after [move] of [seat]. Fails on a rejection.
+GameState applied(GameState state, int seat, Move move) {
+  final result = apply(state, seat, move);
+  if (result is! Accepted) fail('seat $seat, $move: $result');
+  return result.state;
+}
+
+/// Checks that the table played the fallback move for each fault of a seat
+/// that must act. [snapshots] holds every snapshot of a match with no
+/// change of a driver, so the index is the state version.
+void expectFallbackAfterFaults(
+  List<BotFault> faults,
+  List<TableSnapshot> snapshots,
+) {
+  for (final fault in faults.where((fault) => fault.mustAct)) {
+    final before = snapshots[fault.stateVersion].state;
+    final after = snapshots[fault.stateVersion + 1].state;
+    expect(
+      after,
+      applied(before, fault.seat, fallbackMove(before, fault.seat)),
+      reason: '$fault',
+    );
+  }
+}
+
+void main() {
+  group('table loop', () {
+    test('a table of 4 random bots plays a match to its end', () async {
+      final snapshots = <TableSnapshot>[];
+      final table = Table(
+        setup: shortMatch(11),
+        drivers: randomDrivers(11),
+        onSnapshot: snapshots.add,
+      );
+      final last = await table.run();
+
+      expect(last.phase, Phase.matchEnd);
+      expect(last.winningTeam, isNotNull);
+      expect(table.faults, isEmpty);
+      // The first snapshot is the new game. Each accepted move raises the
+      // state version by 1.
+      expect(snapshots.first.stateVersion, 0);
+      expect(snapshots.first.state, newGame(shortMatch(11)));
+      for (var i = 0; i < snapshots.length; i++) {
+        expect(snapshots[i].stateVersion, i);
+        if (i > 0) expect(snapshots[i].state, isNot(snapshots[i - 1].state));
+        expect(snapshots[i].holders, [
+          for (var seat = 0; seat < seatCount; seat++)
+            BotHolder(randomSpec(11, seat)),
+        ]);
+      }
+      expect(snapshots.length, greaterThan(100));
+      expect(snapshots.last.state, same(last));
+      expect(table.snapshot, snapshots.last);
+      expect(table.longestBotMove, hasLength(4));
+    });
+
+    test('a match of bots repeats from its seeds (AD-3)', () async {
+      Future<List<GameState>> states() async {
+        final states = <GameState>[];
+        await runMatch(
+          setup: shortMatch(5),
+          drivers: randomDrivers(5),
+          onSnapshot: (snapshot) => states.add(snapshot.state),
+        );
+        return states;
+      }
+
+      final first = await states();
+      final second = await states();
+      expect(second.length, first.length);
+      for (var i = 0; i < first.length; i++) {
+        expect(second[i], first[i], reason: 'state $i');
+      }
+    });
+
+    test('a table needs 4 drivers and a budget within the time limit', () {
+      expect(
+        () => Table(setup: shortMatch(1), drivers: randomDrivers(1).sublist(1)),
+        throwsArgumentError,
+      );
+      expect(
+        () => Table(
+          setup: shortMatch(1),
+          drivers: randomDrivers(1),
+          botTimeLimit: const Duration(seconds: 1),
+          botBudget: const Duration(seconds: 2),
+        ),
+        throwsArgumentError,
+      );
+      final table = Table(setup: shortMatch(1), drivers: randomDrivers(1));
+      expect(table.botTimeLimit, const Duration(seconds: 10));
+      expect(table.botBudget, const Duration(seconds: 5));
+      expect(table.snapshot.stateVersion, 0);
+    });
+
+    test('run can be called once', () async {
+      final table = Table(setup: shortMatch(1), drivers: randomDrivers(1));
+      await table.run();
+      expect(table.run, throwsStateError);
+    });
+
+    test('stop ends the run where the match is', () async {
+      late final Table table;
+      table = Table(
+        setup: shortMatch(1),
+        drivers: randomDrivers(1),
+        onSnapshot: (snapshot) {
+          if (snapshot.stateVersion == 30) table.stop();
+        },
+      );
+      final state = await table.run();
+      expect(table.snapshot.stateVersion, 30);
+      expect(state.phase, isNot(Phase.matchEnd));
+    });
+
+    test('runMatch stops a match after maxRounds rounds', () async {
+      final report = await runMatch(
+        setup: const MatchSetup(seed: 1),
+        drivers: randomDrivers(1),
+        maxRounds: 2,
+      );
+      expect(report.finished, isFalse);
+      expect(report.rounds, 2);
+      expect(report.state.roundIndex, 2);
+      expect(report.faults, isEmpty);
+    });
+
+    test('an exception of a bot ends the run with the exception', () async {
+      final drivers = randomDrivers(1);
+      drivers[2] = BotDriver(
+        ThrowingBot(
+          randomSpec(1, 2),
+          when: (request) => request.view.phase == Phase.exchange,
+        ),
+      );
+      final table = Table(setup: shortMatch(1), drivers: drivers);
+      await expectLater(table.run(), throwsStateError);
+      expect(table.snapshot.state.phase, Phase.exchange);
+    });
+  });
+
+  group('E01-REQ-20, INV-2 declared view', () {
+    test('the input of a bot is the seat view of its seat and the time '
+        'budget', () async {
+      const budget = Duration(seconds: 2);
+      late TableSnapshot latest;
+      final bots = [
+        for (var seat = 0; seat < seatCount; seat++)
+          RecordingBot(
+            randomSpec(3, seat),
+            onRequest: (request) {
+              expect(request.view.seat, seat);
+              expect(request.view, viewFor(latest.state, seat));
+              expect(request.budget, budget);
+              expect(request.mustAct, seatsToAct(latest.state).contains(seat));
+            },
+          ),
+      ];
+      final report = await runMatch(
+        setup: shortMatch(3),
+        drivers: [for (final bot in bots) BotDriver(bot)],
+        botBudget: budget,
+        onSnapshot: (snapshot) => latest = snapshot,
+      );
+      expect(report.finished, isTrue);
+      expect(report.faults, isEmpty);
+      for (final bot in bots) {
+        expect(bot.requests.length, greaterThan(20));
+        expect(bot.requests.where((request) => !request.mustAct), isNotEmpty);
+      }
+    });
+
+    test('the snapshot carries the bot specification with the declared '
+        'information access', () {
+      final table = Table(setup: shortMatch(3), drivers: randomDrivers(3));
+      final holder = table.snapshot.holders[1] as BotHolder;
+      expect(holder.spec, randomSpec(3, 1));
+      expect(holder.spec.information, InformationAccess.seatView);
+    });
+  });
+
+  group('E01-REQ-21, INV-6 time limit', () {
+    const limit = Duration(milliseconds: 50);
+
+    test('a bot that never answers: the table plays the fallback move and '
+        'the match goes on', () async {
+      final silent = SilentBot(randomSpec(2, 0));
+      final drivers = randomDrivers(2);
+      drivers[0] = BotDriver(silent);
+      final snapshots = <TableSnapshot>[];
+      late final Table table;
+      table = Table(
+        setup: shortMatch(2),
+        drivers: drivers,
+        botTimeLimit: limit,
+        onSnapshot: (snapshot) {
+          snapshots.add(snapshot);
+          if (table.faults.length >= 5) table.stop();
+        },
+      );
+      expect(table.botBudget, limit);
+      final state = await table.run();
+
+      final faults = table.faults;
+      expect(faults.length, greaterThanOrEqualTo(5));
+      for (final fault in faults) {
+        expect(fault.kind, BotFaultKind.timeout);
+        expect(fault.seat, 0);
+        expect(fault.spec, randomSpec(2, 0));
+        expect(fault.move, isNull);
+      }
+      expect(silent.requests, faults.length);
+      // The fallback moves of seat 0: no Grand Tichu, the 3 weakest cards.
+      expect(faults[0].mustAct, isTrue);
+      expect(faults[0].stateVersion, 0);
+      expect(faults.where((fault) => fault.mustAct).length, greaterThan(1));
+      expectFallbackAfterFaults(faults, snapshots);
+      // A late bot is also asked about its optional moves; no move follows.
+      expect(faults.where((fault) => !fault.mustAct), isNotEmpty);
+      // The match went on: the other seats moved too.
+      expect(state.phase, isNot(Phase.grandTichu));
+      expect(state.calls[0], TichuCall.none);
+      expect(state.exchanges[0], isNotNull);
+      expect(snapshots.length, greaterThan(8));
+      // OKR-4 hook: the longest answer of seat 0 is the time limit.
+      expect(table.longestBotMove[0], greaterThanOrEqualTo(limit * 0.8));
+    });
+
+    test('a bot that blocks its thread past the limit: its answer is late '
+        'on arrival', () async {
+      // The timer of the limit cannot fire while the bot blocks the thread.
+      final blocking = BlockingBot(randomSpec(6, 0), limit * 2);
+      final drivers = randomDrivers(6);
+      drivers[0] = BotDriver(blocking);
+      final snapshots = <TableSnapshot>[];
+      late final Table table;
+      table = Table(
+        setup: shortMatch(6),
+        drivers: drivers,
+        botTimeLimit: limit,
+        onSnapshot: (snapshot) {
+          snapshots.add(snapshot);
+          if (snapshot.state.phase == Phase.exchange) table.stop();
+        },
+      );
+      final state = await table.run();
+      expect(table.faults, hasLength(1));
+      expect(table.faults.single.kind, BotFaultKind.timeout);
+      expect(table.faults.single.seat, 0);
+      expect(table.faults.single.move, isNull);
+      // The fallback move, not the late Grand Tichu call.
+      expect(state.calls[0], TichuCall.none);
+      expectFallbackAfterFaults(table.faults, snapshots);
+      expect(table.longestBotMove[0], greaterThanOrEqualTo(limit));
+    });
+
+    test('a bot that is late 3 times: the match reaches its end', () async {
+      final silent = SilentBot(randomSpec(4, 3), silentRequests: 3);
+      final drivers = randomDrivers(4);
+      drivers[3] = BotDriver(silent);
+      final snapshots = <TableSnapshot>[];
+      final lines = <String>[];
+      final report = await runMatch(
+        setup: shortMatch(4),
+        drivers: drivers,
+        botTimeLimit: limit,
+        onSnapshot: snapshots.add,
+        log: lines.add,
+      );
+      expect(report.finished, isTrue);
+      expect(report.faults, hasLength(3));
+      expect(
+        report.faults.map((fault) => fault.kind),
+        everyElement(BotFaultKind.timeout),
+      );
+      expectFallbackAfterFaults(report.faults, snapshots);
+      // The table does not print: it writes a log line for each fault.
+      expect(lines, hasLength(3));
+      expect(lines.first, startsWith('bot fault: timeout, seat 3'));
+    });
+
+    test('the answer of a late bot is dropped', () async {
+      // Seat 0 answers "Grand Tichu" after 3 time limits. Seat 2 is a human
+      // that does not answer, so the match waits while the late answer
+      // comes in.
+      final late = LateBot(randomSpec(6, 0), limit * 3);
+      final human = WaitingHuman();
+      final drivers = randomDrivers(6);
+      drivers[0] = BotDriver(late);
+      drivers[2] = human;
+      final table = Table(
+        setup: shortMatch(6),
+        drivers: drivers,
+        botTimeLimit: limit,
+      );
+      final done = table.run();
+      await Future<void>.delayed(limit * 5);
+
+      expect(late.answeredLate, isTrue);
+      expect(table.faults, hasLength(1));
+      expect(table.faults.single.kind, BotFaultKind.timeout);
+      expect(table.faults.single.seat, 0);
+      // The table played "no Grand Tichu" for seat 0, not the late call,
+      // and the late answer did not move the match.
+      final state = table.snapshot.state;
+      expect(state.phase, Phase.grandTichu);
+      expect(state.grandTichuDecided, [true, true, false, true]);
+      expect(state.calls[0], TichuCall.none);
+      expect(table.snapshot.stateVersion, 3);
+      expect(human.hasOpenRequest, isTrue);
+
+      table.replaceDriver(2, BotDriver.fromSpec(randomSpec(6, 2)));
+      expect((await done).phase, Phase.matchEnd);
+      expect(table.faults, hasLength(1));
+    });
+  });
+
+  group('E01-REQ-22, INV-1 illegal bot move', () {
+    test('the table plays the fallback move and records a fault', () async {
+      final illegal = IllegalBot(randomSpec(8, 1));
+      final drivers = randomDrivers(8);
+      drivers[1] = BotDriver(illegal);
+      final snapshots = <TableSnapshot>[];
+      final report = await runMatch(
+        setup: shortMatch(8),
+        drivers: drivers,
+        onSnapshot: snapshots.add,
+      );
+      expect(report.finished, isTrue);
+      final faults = report.faults;
+      // Every answer of the bot is a fault, and the match still ends.
+      expect(faults, hasLength(illegal.requests));
+      for (final fault in faults) {
+        expect(fault.kind, BotFaultKind.illegalMove);
+        expect(fault.seat, 1);
+        expect(fault.spec, randomSpec(8, 1));
+        expect(fault.move, IllegalBot.illegalMove);
+        expect(fault.reason, isNotNull);
+      }
+      expect(faults.first.reason, RejectReason.wrongPhase);
+      expect(
+        faults.where((fault) => fault.mustAct),
+        hasLength(illegal.mustActRequests),
+      );
+      expect(illegal.mustActRequests, greaterThan(10));
+      expectFallbackAfterFaults(faults, snapshots);
+      // An illegal optional move is a fault too, and no move is played.
+      expect(faults.where((fault) => !fault.mustAct), isNotEmpty);
+    });
+
+    test('"no move" from a bot that must act is an illegal move', () async {
+      final noMove = NoMoveBot(randomSpec(9, 2), 6);
+      final drivers = randomDrivers(9);
+      drivers[2] = BotDriver(noMove);
+      final snapshots = <TableSnapshot>[];
+      final report = await runMatch(
+        setup: shortMatch(9),
+        drivers: drivers,
+        onSnapshot: snapshots.add,
+      );
+      expect(report.finished, isTrue);
+      expect(noMove.mustActNulls, greaterThan(0));
+      // "No move" is allowed when the seat need not act.
+      expect(report.faults, hasLength(noMove.mustActNulls));
+      for (final fault in report.faults) {
+        expect(fault.kind, BotFaultKind.illegalMove);
+        expect(fault.mustAct, isTrue);
+        expect(fault.move, isNull);
+        expect(fault.reason, isNull);
+      }
+      expectFallbackAfterFaults(report.faults, snapshots);
+    });
+  });
+
+  group('AD-4 seat drivers', () {
+    test('a driver with an open request is replaced: the table asks the '
+        'new driver and the match ends', () async {
+      final human = WaitingHuman();
+      final drivers = randomDrivers(12);
+      drivers[2] = human;
+      final snapshots = <TableSnapshot>[];
+      final table = Table(
+        setup: shortMatch(12),
+        drivers: drivers,
+        onSnapshot: snapshots.add,
+      );
+      final done = table.run();
+
+      // The bots answer "Grand Tichu?"; then the table waits for seat 2.
+      await pumpEventQueue();
+      expect(table.snapshot.state.phase, Phase.grandTichu);
+      expect(table.snapshot.state.grandTichuDecided, [true, true, false, true]);
+      expect(table.snapshot.holders[2], const HumanHolder('Q'));
+      expect(human.hasOpenRequest, isTrue);
+      expect(human.requests.last.mustAct, isTrue);
+      expect(human.requests.last.seat, 2);
+      expect(human.requests.last.stateVersion, table.snapshot.stateVersion);
+      expect(human.requests.last.state, same(table.snapshot.state));
+      final version = table.snapshot.stateVersion;
+      final requests = human.requests.length;
+
+      final bot = RecordingBot(randomSpec(12, 2));
+      table.replaceDriver(2, BotDriver(bot));
+
+      // The open request is cancelled, and the new holder is published
+      // with the next state version and the same game state.
+      expect(human.hasOpenRequest, isFalse);
+      expect(table.snapshot.stateVersion, version + 1);
+      expect(table.snapshot.holders[2], BotHolder(randomSpec(12, 2)));
+      expect(snapshots.last, table.snapshot);
+      expect(snapshots.last.state, same(snapshots[snapshots.length - 2].state));
+
+      final last = await done;
+      expect(last.phase, Phase.matchEnd);
+      expect(table.faults, isEmpty);
+      // The new driver was asked about the same game state first.
+      expect(bot.requests.first.view, viewFor(snapshots[version].state, 2));
+      expect(bot.requests.first.mustAct, isTrue);
+      expect(human.requests, hasLength(requests));
+      for (var i = 0; i < snapshots.length; i++) {
+        expect(snapshots[i].stateVersion, i);
+      }
+    });
+
+    test('a bot with an open request is replaced before its time limit: '
+        'no fault', () async {
+      final silent = SilentBot(randomSpec(13, 0));
+      final drivers = randomDrivers(13);
+      drivers[0] = BotDriver(silent);
+      // The time limit is 10 s: the test ends long before.
+      final table = Table(setup: shortMatch(13), drivers: drivers);
+      final done = table.run();
+      await pumpEventQueue();
+      expect(silent.requests, 1);
+      expect(table.snapshot.stateVersion, 0);
+
+      table.replaceDriver(0, BotDriver.fromSpec(randomSpec(13, 0)));
+      final last = await done;
+      expect(last.phase, Phase.matchEnd);
+      expect(table.faults, isEmpty);
+      expect(silent.requests, 1);
+    }, timeout: const Timeout(Duration(seconds: 8)));
+
+    test('a rejected move of a human goes back to its driver and the wait '
+        'goes on', () async {
+      final human = ScriptedHuman('Q', illegalProposals: 2);
+      final drivers = randomDrivers(14);
+      drivers[1] = human;
+      final snapshots = <TableSnapshot>[];
+      final report = await runMatch(
+        setup: shortMatch(14),
+        drivers: drivers,
+        onSnapshot: snapshots.add,
+      );
+      expect(report.finished, isTrue);
+      // A human has no time limit and makes no bot fault.
+      expect(report.faults, isEmpty);
+      expect(report.longestBotMove[1], Duration.zero);
+      expect(human.rejections, [
+        (const Pass(), RejectReason.wrongPhase),
+        (const Pass(), RejectReason.wrongPhase),
+      ]);
+      // After each rejection the table asked the same seat again about the
+      // same game state.
+      for (final next in human.requestsAtRejection) {
+        expect(human.requests[next].mustAct, isTrue);
+        expect(
+          human.requests[next].stateVersion,
+          human.requests[next - 1].stateVersion,
+        );
+      }
+      expect(human.requestsAtRejection, hasLength(2));
+      // The human was also asked about optional moves, and the table
+      // cancelled the requests that another seat overtook.
+      expect(human.optionalRequests, greaterThan(0));
+      expect(human.cancels, greaterThan(0));
+      for (final request in human.requests) {
+        expect(request.seat, 1);
+        expect(request.state, same(snapshots[request.stateVersion].state));
+        expect(request.mustAct, seatsToAct(request.state).contains(1));
+      }
+      expect(snapshots.first.holders[1], const HumanHolder('Q'));
+    });
+
+    // Rule reference, Tichu calls: no call while some seats have given
+    // their exchange cards and some have not. So the bots give their cards
+    // after the humans.
+    test(
+      'a human can call Tichu before the exchange at a table with bots',
+      () async {
+        final human = CallingHuman();
+        final drivers = randomDrivers(21);
+        drivers[2] = human;
+        final snapshots = <TableSnapshot>[];
+        late final Table table;
+        table = Table(
+          setup: shortMatch(21),
+          drivers: drivers,
+          onSnapshot: (snapshot) {
+            snapshots.add(snapshot);
+            if (snapshot.state.phase == Phase.playing) table.stop();
+          },
+        );
+        final state = await table.run();
+        expect(human.rejections, isEmpty);
+        expect(state.calls[2], TichuCall.tichu);
+        // The human gave its cards before every bot.
+        final first = snapshots.firstWhere(
+          (snapshot) => snapshot.state.exchanges.any((cards) => cards != null),
+        );
+        expect(first.state.exchanges[2], isNotNull);
+        expect(first.state.exchanges.where((cards) => cards != null).length, 1);
+      },
+    );
+
+    test('a bot takes a seat over and gives it back', () async {
+      final human = ScriptedHuman('Q');
+      final drivers = randomDrivers(15);
+      drivers[3] = human;
+      late final Table table;
+      var replacements = 0;
+      table = Table(
+        setup: shortMatch(15),
+        drivers: drivers,
+        onSnapshot: (snapshot) {
+          // Called for the snapshot of each replacement too: the counter
+          // goes up before the call of replaceDriver.
+          if (snapshot.stateVersion == 20 && replacements == 0) {
+            replacements++;
+            table.replaceDriver(3, BotDriver.fromSpec(randomSpec(15, 3)));
+          } else if (snapshot.stateVersion == 60 && replacements == 1) {
+            replacements++;
+            table.replaceDriver(3, human);
+          }
+        },
+      );
+      final last = await table.run();
+      expect(last.phase, Phase.matchEnd);
+      expect(replacements, 2);
+      expect(table.faults, isEmpty);
+      expect(table.snapshot.holders[3], const HumanHolder('Q'));
+      // The human was asked before the take-over and after it gave the
+      // seat back, and not between.
+      for (final request in human.requests) {
+        expect(
+          request.stateVersion <= 20 || request.stateVersion >= 61,
+          isTrue,
+          reason: 'state version ${request.stateVersion}',
+        );
+      }
+      expect(human.requests.first.stateVersion, lessThan(20));
+      expect(human.requests.last.stateVersion, greaterThan(61));
+    });
+  });
+}
