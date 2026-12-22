@@ -88,8 +88,9 @@ class SeatPanel extends StatelessWidget {
             informationText(l10n, holder.spec.information),
             key: Key('seat-$seat-information'),
             style: smallText.copyWith(color: colors.onSurfaceVariant),
-            maxLines: wide ? 1 : 3,
-            overflow: TextOverflow.ellipsis,
+            // INV-2: this text is never cut. A side panel gives it every
+            // line that it needs; the wide panel shrinks it to one line.
+            maxLines: wide ? 1 : null,
           )
         : null;
     final lastAction = _LastAction(controller: controller, seat: seat);
@@ -115,10 +116,20 @@ class SeatPanel extends StatelessWidget {
                     physics: const NeverScrollableScrollPhysics(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(spacing: 10, children: facts),
-                        ?information,
-                      ],
+                      children: information == null
+                          ? [Wrap(spacing: 10, children: facts)]
+                          : [
+                              // One line each, so that the information
+                              // stays inside the panel.
+                              _OneLine(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 10,
+                                  children: facts,
+                                ),
+                              ),
+                              _OneLine(child: information),
+                            ],
                     ),
                   ),
                 ),
@@ -141,6 +152,20 @@ class SeatPanel extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Shows [child] on one line and shrinks it when the line is too short.
+class _OneLine extends StatelessWidget {
+  const _OneLine({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: child,
+  );
 }
 
 /// The last action of a seat in the open trick: its cards, or "passed".

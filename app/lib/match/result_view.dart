@@ -3,6 +3,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 
 import '../l10n/app_localizations.dart';
 import 'match_controller.dart';
+import 'seat_panel.dart';
 import 'styles.dart';
 import 'texts.dart';
 
@@ -27,6 +28,11 @@ class ResultView extends StatelessWidget {
     final score = result.score;
     final winner = view.winningTeam;
     final first = view.finishOrder.isEmpty ? null : view.finishOrder.first;
+    final lastPlay = controller.lastTableMove;
+    final lastCards = switch (lastPlay?.move) {
+      PlayCards(:final cards) => cards,
+      _ => null,
+    };
 
     // [id] names the row in the keys of its 2 numbers.
     TableRow row(String id, String label, int ownValue, int otherValue) =>
@@ -145,6 +151,26 @@ class ResultView extends StatelessWidget {
                     style: smallText,
                     textAlign: TextAlign.center,
                   ),
+              if (lastPlay != null && lastCards != null)
+                // The play that ended the round never lay on the table.
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    key: const Key('last-play'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        l10n.lastPlay(
+                          seatText(l10n, controller.positionOf(lastPlay.seat)),
+                        ),
+                        key: const Key('last-play-seat'),
+                        style: smallText,
+                      ),
+                      const SizedBox(width: 8),
+                      CardFan(cards: lastCards, cardWidth: 26, maxWidth: 300),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 6),
               Center(
                 child: winner != null

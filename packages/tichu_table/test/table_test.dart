@@ -62,6 +62,24 @@ void main() {
       expect(table.longestBotMove, hasLength(4));
     });
 
+    test('each snapshot names the move that made its game state', () async {
+      final snapshots = <TableSnapshot>[];
+      await runMatch(
+        setup: shortMatch(11),
+        drivers: randomDrivers(11),
+        onSnapshot: snapshots.add,
+      );
+      expect(snapshots.first.lastMove, isNull);
+      for (var i = 1; i < snapshots.length; i++) {
+        final last = snapshots[i].lastMove!;
+        expect(
+          snapshots[i].state,
+          applied(snapshots[i - 1].state, last.seat, last.move!),
+          reason: 'snapshot $i',
+        );
+      }
+    });
+
     test('a match of bots repeats from its seeds (AD-3)', () async {
       Future<List<GameState>> states() async {
         final states = <GameState>[];

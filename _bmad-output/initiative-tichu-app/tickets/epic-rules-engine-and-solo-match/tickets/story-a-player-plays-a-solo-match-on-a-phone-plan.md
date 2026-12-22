@@ -3,7 +3,7 @@ title: 'A player plays a solo match on a phone'
 type: feature
 ticket: '3'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '4ab35eafabc1ea208183aaf2b201449c6201310b'
 route: full
 route_source: auto
@@ -105,7 +105,23 @@ context:
 
 ## Plan Change Log
 
+- 2026-12-22, review pass 1: the fix for "some bot moves are never drawn" adds the last accepted move with its seat to `TableSnapshot` and `SessionView` (`SeatMove`), and `GameSession` gets `failure`. Both are additions to the public surface of `tichu_table`; the frozen block names no such field. The spine rule for the snapshot content (AD-5) has the new field. KEEP: everything else of the build.
+
 ## Review Triage Log
+
+Pass 1 (quick lens, 2026-12-22, diff from the baseline to commit `4be6bf6`): 0 high, 4 medium, 3 low, 1 false, 0 maybe-false; 1 docs finding.
+
+| Finding | Verdict | Route | Evidence and action |
+|---------|---------|-------|---------------------|
+| A move of the player waits while an optional move of a bot (a bomb out of turn, a Tichu call) stands at the pace gate | low | rejected | True, and harmless: the engine checks the move of the player against the new state when it arrives, and the screen shows the reason of a rejection. The class comment of `LocalGameSession` said the opposite and is corrected. |
+| Some bot moves are never drawn: a led Dog, the pass that ends a trick, the Dragon trick that a bot gives away, the play that ends a round (E01-REQ-29) | medium | patch | True: the game state keeps no trace of these moves, so the screen jumped. `TableSnapshot` and `SessionView` now carry the last move with its seat; the exchange cards of another seat are hidden. The match screen shows a line for the first 3 cases, the result view shows the last play of the round. New tests: 1 in `table_test.dart`, 1 in `local_game_session_test.dart`, group "moves that leave no card on the table" in `match_screen_test.dart`. |
+| The bot information text can be cut off on a small phone (INV-2, E01-REQ-33) | medium | patch | True at 568x320 in German. The text now wraps in the narrow panel and scales down in the wide one. New layout tests at 800x360, 640x360 and 568x320 in both languages with the font of an Android phone. |
+| German shows when German is only a later language of the phone (E01-REQ-35) | medium | patch | True: Flutter picks the first supported language of the list. The app now reads the first language only. New test "the first language of the phone decides". |
+| An exception of a bot leaves the screen frozen with no sign | medium | patch | True. `GameSession.failure` holds the error, the screen shows "The match stopped because of an error in the app" with the error text, and offers no move. New tests in `local_game_session_test.dart` and `match_screen_test.dart`. |
+| The OKR-4 hook includes the bot pace, and the app shows neither faults nor the log | low | defer | True and in the Implementation Notes. No bot thinks yet, so there is nothing to measure. Entry in `deferred-work.md` for E02 and E04. |
+| The selection of cards is dropped on every change of the phase, also when another seat wins a Dragon trick | low | patch | True. The selection now goes only at a new round or a real change of the phase; the gift of a Dragon trick counts as play. New test. |
+| `flutter_lints` is a new dev dependency against "no new dependency" | false | rejected | The stack table of the spine lists `flutter_lints` 6.0.0. |
+| The spine names `test` 1.34.0 and the app id `dev.tichu.app` | docs | patch | True. The spine now names `test` 1.32.0 with the reason, and both placeholder ids. |
 
 ## Design Notes
 

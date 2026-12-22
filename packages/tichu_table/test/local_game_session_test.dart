@@ -213,6 +213,42 @@ void main() {
       expect(log, isEmpty);
     });
 
+    test('a view names the last move and hides the exchange cards of '
+        'another seat', () async {
+      final session = LocalGameSession.solo(
+        seed: 5,
+        targetPoints: 200,
+        botPace: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      final player = ScriptedPlayer(session);
+      await session.done;
+
+      expect(player.views.first.lastMove, isNull);
+      var hidden = 0;
+      var own = 0;
+      var plays = 0;
+      for (final view in player.views.skip(1)) {
+        final last = view.lastMove!;
+        final move = last.move;
+        if (move == null) {
+          // The exchange cards of a bot.
+          expect(last.seat, isNot(0));
+          expect(view.view.exchanged[last.seat], isTrue);
+          hidden++;
+          continue;
+        }
+        if (move is ExchangeCards) {
+          expect(last.seat, 0);
+          own++;
+        }
+        if (move is PlayCards) plays++;
+      }
+      expect(own, greaterThan(0));
+      expect(hidden, own * 3);
+      expect(plays, greaterThan(20));
+    });
+
     test('the same seed and the same moves give the same match', () async {
       Future<List<SessionView>> play() async {
         final session = LocalGameSession.solo(
@@ -445,7 +481,14 @@ void main() {
             spec == randomSpec(2, 2) ? ThrowingBot(spec) : RandomBot(spec),
       );
       addTearDown(session.dispose);
+      expect(session.failure, isNull);
+      var failureSeen = false;
+      session.addListener(() => failureSeen = session.failure != null);
       await expectLater(session.done, throwsStateError);
+      // The screen learns of it: the session keeps the error and calls its
+      // listeners.
+      expect(session.failure, isStateError);
+      expect(failureSeen, isTrue);
     });
   });
 

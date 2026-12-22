@@ -25,8 +25,15 @@ class TichuApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       locale: locale,
-      // German for a phone set to German, English for every other phone:
-      // English is the first supported locale (E01-REQ-35).
+      // German for a phone set to German, English for every other phone
+      // (E01-REQ-35). Only the first language of the phone counts: Flutter
+      // itself would also take German from a later place in the list.
+      localeListResolutionCallback: (locales, supported) =>
+          locales != null &&
+              locales.isNotEmpty &&
+              locales.first.languageCode == 'de'
+          ? const Locale('de')
+          : const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData(

@@ -182,6 +182,190 @@ void main() {
     });
   });
 
+  group('E01-REQ-29 moves that leave no card on the table', () {
+    testWidgets('a led Dog', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: '2j 9j Kp', turn: 3),
+      );
+      expect(byKey('last-move'), findsNothing);
+      session.publish(
+        sessionView(
+          seatView(hand: '2j 9j Kp', turn: 1, cardCounts: [3, 14, 14, 13]),
+          by: 3,
+          move: PlayCards(parseCards('Dog')),
+        ),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'last-move'), 'Left: played the Dog');
+
+      // A Tichu call of another seat does not take the text away.
+      session.publish(
+        sessionView(
+          seatView(hand: '2j 9j Kp', turn: 1, cardCounts: [3, 14, 14, 13]),
+          by: 2,
+          move: const CallTichu(),
+        ),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'last-move'), 'Left: played the Dog');
+
+      // The next play lies on the table: no text.
+      session.publish(
+        sessionView(
+          seatView(hand: '2j 9j Kp', turn: 2, trick: [trickPlay(1, '5s')]),
+          by: 1,
+          move: PlayCards(parseCards('5s')),
+        ),
+      );
+      await tester.pump();
+      expect(byKey('last-move'), findsNothing);
+    });
+
+    testWidgets('the pass that ends a trick', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: '2j 9j Kp', turn: 2, trick: [trickPlay(3, 'As')]),
+      );
+      // A pass in an open trick shows at its seat, not here.
+      session.publish(
+        sessionView(
+          seatView(
+            hand: '2j 9j Kp',
+            turn: 2,
+            trick: [trickPlay(3, 'As')],
+            passes: [0, 1],
+          ),
+          by: 1,
+          move: const Pass(),
+        ),
+      );
+      await tester.pump();
+      expect(byKey('last-move'), findsNothing);
+      session.publish(
+        sessionView(
+          seatView(hand: '2j 9j Kp', turn: 3),
+          by: 2,
+          move: const Pass(),
+        ),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'last-move'), 'Partner: passed, the trick is over');
+    });
+
+    testWidgets('the Dragon trick of another seat (de)', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(
+          phase: Phase.dragonGift,
+          hand: '2j 9j Kp',
+          turn: 1,
+          trick: [trickPlay(1, 'Dra')],
+        ),
+        locale: const Locale('de'),
+      );
+      session.publish(
+        sessionView(
+          seatView(hand: '2j 9j Kp', turn: 1),
+          by: 1,
+          move: const GiveDragonTrick(0),
+        ),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'last-move'), 'Drachenstich: Rechts → Du');
+    });
+
+    testWidgets('a rejection shows in place of the last move', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: '2j 9j Kp', turn: 3),
+      );
+      session.publish(
+        sessionView(
+          seatView(hand: '2j 9j Kp', turn: 0),
+          by: 3,
+          move: PlayCards(parseCards('Dog')),
+        ),
+      );
+      await tester.pump();
+      session.answer = (_) => RejectReason.cannotPassOnLead;
+      await tapHandCard(tester, '2j');
+      await tapHandCard(tester, '9j');
+      await tapButton(tester, 'play');
+      expect(byKey('rejection'), findsOneWidget);
+      expect(byKey('last-move'), findsNothing);
+    });
+
+    testWidgets('the last play of a round shows with the result', (
+      tester,
+    ) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: '2j', turn: 2, trick: [trickPlay(1, '5s 5j')]),
+      );
+      final end = seatView(
+        phase: Phase.roundEnd,
+        hand: '2j',
+        cardCounts: [1, 0, 0, 0],
+        finishOrder: [1, 3, 2],
+        result: const RoundResult(
+          cardPoints: [40, 60],
+          callPoints: [0, 0],
+          doubleVictory: false,
+        ),
+        totals: [40, 60],
+      );
+      session.publish(
+        sessionView(end, by: 2, move: PlayCards(parseCards('Ks Kp'))),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'last-play-seat'), 'Last play: Partner');
+      expect(
+        find.descendant(
+          of: byKey('last-play'),
+          matching: find.byType(CardFace),
+        ),
+        findsNWidgets(2),
+      );
+
+      // The bots are ready for the next round: the play stays in sight.
+      session.publish(
+        sessionView(
+          seatView(
+            phase: Phase.roundEnd,
+            hand: '2j',
+            cardCounts: [1, 0, 0, 0],
+            finishOrder: [1, 3, 2],
+            result: end.result,
+            totals: [40, 60],
+            readyForNextRound: [false, true, false, false],
+          ),
+          by: 1,
+          move: const StartNextRound(),
+        ),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'last-play-seat'), 'Last play: Partner');
+
+      // A new round: nothing of the old one.
+      session.publish(
+        sessionView(
+          seatView(
+            phase: Phase.grandTichu,
+            hand: '2j 3j',
+            roundIndex: 1,
+            grandTichuDecided: const [false, true, true, true],
+          ),
+          by: 0,
+          move: const StartNextRound(),
+        ),
+      );
+      await tester.pump();
+      expect(byKey('last-play'), findsNothing);
+      expect(byKey('last-move'), findsNothing);
+    });
+  });
+
   group('E01-REQ-30 player moves', () {
     testWidgets('Grand Tichu: yes or no', (tester) async {
       final view = seatView(
@@ -394,6 +578,41 @@ void main() {
       );
       expect(byKey('seat-0-cards'), findsOneWidget);
       expect(isEnabled(tester, 'play'), isFalse);
+    });
+
+    testWidgets('the selection stays when another seat wins a Dragon trick, '
+        'and goes at a new round', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: '2j 9j 9s Kp', turn: 1, trick: [trickPlay(3, 'As')]),
+      );
+      await tapHandCard(tester, '9j');
+      await tapHandCard(tester, '9s');
+      // Seat 1 plays the Dragon, all pass, and seat 1 gives the trick away.
+      session.publish(
+        sessionView(
+          seatView(
+            phase: Phase.dragonGift,
+            hand: '2j 9j 9s Kp',
+            turn: 1,
+            trick: [trickPlay(3, 'As'), trickPlay(1, 'Dra')],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(isRaised(tester, '9j'), isTrue);
+      session.publish(sessionView(seatView(hand: '2j 9j 9s Kp', turn: 1)));
+      await tester.pump();
+      expect(isRaised(tester, '9j'), isTrue);
+      expect(isRaised(tester, '9s'), isTrue);
+
+      // The next round deals the same cards again: nothing is selected.
+      session.publish(
+        sessionView(seatView(hand: '2j 9j 9s Kp', turn: 1, roundIndex: 1)),
+      );
+      await tester.pump();
+      expect(isRaised(tester, '9j'), isFalse);
+      expect(isRaised(tester, '9s'), isFalse);
     });
 
     testWidgets('pass', (tester) async {
@@ -1004,6 +1223,28 @@ void main() {
       expect(find.text('Spielen'), findsNothing);
     });
 
+    testWidgets('the first language of the phone decides', (tester) async {
+      Future<void> pumpHome(List<Locale> locales) async {
+        tester.platformDispatcher.localesTestValue = locales;
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        await tester.pumpWidget(
+          TichuApp(
+            key: ValueKey(locales),
+            newSession: () => throw StateError('not tapped'),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // French first, German second: every other phone is English.
+      await pumpHome(const [Locale('fr'), Locale('de')]);
+      expect(find.text('New match'), findsOneWidget);
+      await pumpHome(const [Locale('de', 'CH'), Locale('en')]);
+      expect(find.text('Neue Partie'), findsOneWidget);
+      await pumpHome(const [Locale('en', 'GB'), Locale('de')]);
+      expect(find.text('New match'), findsOneWidget);
+    });
+
     testWidgets('the home screen follows the phone language', (tester) async {
       Future<void> pumpHome(Locale locale) async {
         await tester.pumpWidget(
@@ -1022,6 +1263,29 @@ void main() {
       expect(find.text('New match'), findsOneWidget);
       await pumpHome(const Locale('en'));
       expect(find.text('New match'), findsOneWidget);
+    });
+  });
+
+  group('a match that stops on an error', () {
+    testWidgets('the screen says so, and no move is offered', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(hand: '2j 9j 9s Kp', turn: 0, trick: [trickPlay(3, '5s')]),
+      );
+      expect(byKey('failure'), findsNothing);
+      expect(isEnabled(tester, 'pass'), isTrue);
+
+      session.fail(StateError('boom'));
+      await tester.pump();
+      expect(
+        textOf(tester, 'failure'),
+        'The match stopped because of an error in the app.',
+      );
+      expect(find.textContaining('boom'), findsOneWidget);
+      expect(byKey('pass'), findsNothing);
+      expect(byKey('play'), findsNothing);
+      // The way back to the home screen stays.
+      expect(byKey('leave'), findsOneWidget);
     });
   });
 

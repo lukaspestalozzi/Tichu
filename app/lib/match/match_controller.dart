@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show GameSession, SeatHolder, SessionView;
+    show GameSession, SeatHolder, SeatMove, SessionView;
 
 /// What the play of the selected cards still needs from the player.
 final class PlayChoice {
@@ -35,7 +35,8 @@ final class PlayChoice {
 /// controller takes no card out of the hand itself.
 class MatchController extends ChangeNotifier {
   MatchController(this.session) {
-    _phase = view.phase;
+    _stage = _stageOf(view);
+    _noteLastMove();
     session.addListener(_onView);
   }
 
@@ -52,7 +53,19 @@ class MatchController extends ChangeNotifier {
   RejectReason? _rejection;
   bool _sending = false;
   bool _disposed = false;
-  late Phase _phase;
+
+  /// The part of the match that the selection belongs to; see [_stageOf].
+  late (int, Phase) _stage;
+
+  SeatMove? _lastTableMove;
+  int _lastTableMoveRound = -1;
+
+  /// The last play, pass or gift of a Dragon trick in this round, with its
+  /// seat. The screen shows it where the view keeps no trace of the move: a
+  /// led Dog, the pass that ends a trick, a Dragon trick that a seat gave
+  /// away, the play that ends the round.
+  SeatMove? get lastTableMove =>
+      _lastTableMoveRound == view.roundIndex ? _lastTableMove : null;
 
   SessionView get sessionView => session.view;
 
@@ -89,6 +102,9 @@ class MatchController extends ChangeNotifier {
 
   /// True while a move is with the game session.
   bool get sending => _sending;
+
+  /// The error that stopped the match, or null.
+  Object? get failure => session.failure;
 
   /// Why the rules engine rejected the last move of the player. Null after
   /// the next action of the player.
@@ -233,9 +249,13 @@ class MatchController extends ChangeNotifier {
     _sending = true;
     _rejection = null;
     notifyListeners();
-    final reason = await session.send(move);
+    RejectReason? reason;
+    try {
+      reason = await session.send(move);
+    } finally {
+      _sending = false;
+    }
     if (_disposed) return;
-    _sending = false;
     _rejection = reason;
     notifyListeners();
   }
@@ -245,8 +265,10 @@ class MatchController extends ChangeNotifier {
   /// The game session has a new view.
   void _onView() {
     final view = this.view;
-    if (view.phase != _phase) {
-      _phase = view.phase;
+    _noteLastMove();
+    final stage = _stageOf(view);
+    if (stage != _stage) {
+      _stage = stage;
       _selected.clear();
       _rejection = null;
     }
@@ -261,6 +283,26 @@ class MatchController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// Keeps the last move of the session view when it is a table move. A
+  /// call or "Next round" of a seat does not replace it.
+  void _noteLastMove() {
+    final last = sessionView.lastMove;
+    switch (last?.move) {
+      case PlayCards() || Pass() || GiveDragonTrick():
+        _lastTableMove = last;
+        _lastTableMoveRound = view.roundIndex;
+      default:
+    }
+  }
+
+  /// The round and the phase of [view]. The gift of a Dragon trick counts
+  /// as play: the player keeps the selected cards while a seat gives a
+  /// trick away.
+  static (int, Phase) _stageOf(SeatView view) => (
+    view.roundIndex,
+    view.phase == Phase.dragonGift ? Phase.playing : view.phase,
+  );
 
   @override
   void dispose() {

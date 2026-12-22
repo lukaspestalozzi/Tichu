@@ -343,7 +343,16 @@ class _MessageLine extends StatelessWidget {
     final seat = controller.seat;
 
     Widget? text;
-    if (rejection != null) {
+    if (controller.failure != null) {
+      text = Text(
+        l10n.matchFailed,
+        key: const Key('failure'),
+        style: strongText.copyWith(color: colors.error),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+      );
+    } else if (rejection != null) {
       text = Text(
         rejectReasonText(l10n, rejection),
         key: const Key('rejection'),
@@ -364,10 +373,25 @@ class _MessageLine extends StatelessWidget {
           controller.dragonTargets.isEmpty ? null : l10n.dragonPrompt,
         Phase.playing || Phase.roundEnd || Phase.matchEnd => null,
       };
+      final lastMove = lastMoveText(
+        l10n,
+        view,
+        controller.lastTableMove,
+        controller.positionOf,
+      );
       if (prompt != null) {
         text = Text(
           prompt,
           key: const Key('prompt'),
+          style: strongText,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        );
+      } else if (lastMove != null) {
+        text = Text(
+          lastMove,
+          key: const Key('last-move'),
           style: strongText,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -401,15 +425,21 @@ class _ActionBar extends StatelessWidget {
     final idle = !controller.sending;
     VoidCallback? unlessSending(VoidCallback action) => idle ? action : null;
 
+    final failure = controller.failure;
     final controls = <Widget>[
-      if (controller.canCallTichu)
+      // The error itself, for a bug report. No move is offered.
+      if (failure != null)
+        Text('$failure', style: smallText)
+      else if (controller.canCallTichu)
         OutlinedButton(
           key: const Key('call-tichu'),
           onPressed: unlessSending(controller.callTichu),
           child: Text(l10n.callTichuButton),
         ),
     ];
-    switch (view.phase) {
+    switch (failure == null ? view.phase : null) {
+      case null:
+        break;
       case Phase.grandTichu:
         if (controller.canDecideGrandTichu) {
           controls

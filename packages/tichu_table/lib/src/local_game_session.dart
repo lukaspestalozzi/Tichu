@@ -28,8 +28,13 @@ typedef TimerFactory = Timer Function(
 /// view. So a player sees each bot move for that time before the next bot
 /// move (E01-REQ-32). The other bot moves (Grand Tichu answers, exchange
 /// cards, "ready for the next round") and a request about optional moves
-/// that a bot declines are not held back. A move of the human is never held
-/// back by the pace.
+/// that a bot declines are not held back.
+///
+/// The pace does not hold a move of the human back, with one exception: a
+/// bot that plays a bomb out of turn or calls Tichu. The table asks the
+/// bots about such moves before it asks the human seat, so the move of the
+/// human waits until the move of the bot is on the table. The engine then
+/// checks the move of the human against the new game state.
 ///
 /// The wait lies inside the request of the table to the bot, so the table
 /// gets a time limit of [botTimeLimit] plus [botPace]. A bot that needs
@@ -89,11 +94,28 @@ final class LocalGameSession implements GameSession {
     final first = _table.snapshot;
     _state = first.state;
     _view = SessionView.of(first, seat);
-    done = _table.run().whenComplete(() {
-      _ended = true;
-      _openGate();
-      _pump();
-    });
+    done = _table.run().then(
+      (state) {
+        _ended = true;
+        _openGate();
+        _pump();
+        return state;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _ended = true;
+        _openGate();
+        // The moves that wait get no answer: the screen shows the failure.
+        _sends.clear();
+        if (!_disposed) {
+          _failure = error;
+          log?.call('the match stopped on an error: $error\n$stackTrace');
+          for (final listener in [..._listeners]) {
+            listener();
+          }
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
   }
 
   /// A solo match: the player at seat 0 and a random bot at each other
@@ -133,8 +155,12 @@ final class LocalGameSession implements GameSession {
 
   /// Completes with the last game state when the match ends or the session
   /// is disposed. Completes with an error when a bot throws: an exception
-  /// is a bug, and the match does not go on.
+  /// is a bug, and the match does not go on. The same error is [failure].
   late final Future<GameState> done;
+
+  @override
+  Object? get failure => _failure;
+  Object? _failure;
 
   /// Starts each wait of the bot pace.
   final TimerFactory createTimer;

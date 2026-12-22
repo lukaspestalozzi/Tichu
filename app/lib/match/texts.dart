@@ -1,5 +1,6 @@
 import 'package:tichu_bots/tichu_bots.dart' show InformationAccess;
 import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart' show SeatMove;
 
 import '../l10n/app_localizations.dart';
 
@@ -36,6 +37,33 @@ String informationText(AppLocalizations l10n, InformationAccess access) =>
     switch (access) {
       InformationAccess.seatView => l10n.informationSeatView,
     };
+
+/// The text for a table move that left no card on the table in [view]: a
+/// led Dog, the pass that ended a trick, a Dragon trick that a seat gave
+/// away. Null for any other move, which the table shows itself.
+/// [positionOf] gives the place of a seat on the screen.
+String? lastMoveText(
+  AppLocalizations l10n,
+  SeatView view,
+  SeatMove? last,
+  int Function(int seat) positionOf,
+) {
+  if (last == null || view.phase != Phase.playing || view.trick.isNotEmpty) {
+    return null;
+  }
+  final seat = seatText(l10n, positionOf(last.seat));
+  return switch (last.move) {
+    Pass() => l10n.lastMovePass(seat),
+    PlayCards(:final cards) when cards.contains(Card.dog) => l10n.lastMoveDog(
+      seat,
+    ),
+    GiveDragonTrick(:final toSeat) => l10n.lastMoveDragonTrick(
+      seat,
+      seatText(l10n, positionOf(toSeat)),
+    ),
+    _ => null,
+  };
+}
 
 /// The name of a seat by its place on the screen: 0 for the player, 1 for
 /// the next seat in play order (on the right), 2 for the partner, 3 for the

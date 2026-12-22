@@ -12,17 +12,25 @@ final class SessionView {
     required this.view,
     required List<SeatHolder> holders,
     List<Move>? legalMoves,
+    this.lastMove,
   }) : holders = List<SeatHolder>.unmodifiable(holders),
        legalMoves = List<Move>.unmodifiable(
          legalMoves ?? legalMovesInView(view),
        );
 
-  /// The view of [seat] on [snapshot].
-  factory SessionView.of(TableSnapshot snapshot, int seat) => SessionView(
-    stateVersion: snapshot.stateVersion,
-    view: viewFor(snapshot.state, seat),
-    holders: snapshot.holders,
-  );
+  /// The view of [seat] on [snapshot]. It keeps the last move without the
+  /// exchange cards of another seat.
+  factory SessionView.of(TableSnapshot snapshot, int seat) {
+    final last = snapshot.lastMove;
+    return SessionView(
+      stateVersion: snapshot.stateVersion,
+      view: viewFor(snapshot.state, seat),
+      holders: snapshot.holders,
+      lastMove: last != null && last.seat != seat && last.move is ExchangeCards
+          ? SeatMove(last.seat, null)
+          : last,
+    );
+  }
 
   /// The state version of the table snapshot that this view was built from.
   /// A view with a higher number replaces this one (AD-5).
@@ -39,6 +47,11 @@ final class SessionView {
   /// list also holds the optional moves: a Tichu call and a bomb out of
   /// turn.
   final List<Move> legalMoves;
+
+  /// The accepted move that led to this view, with its seat. Null in the
+  /// first view. Its move is null when the seat of the session may not see
+  /// it: the exchange cards of another seat.
+  final SeatMove? lastMove;
 
   /// The seat of the session.
   int get seat => view.seat;
@@ -57,8 +70,8 @@ final class SessionView {
 /// never calls `apply` of the engine. A session has two kinds: a local one,
 /// which runs the table on this phone, and a remote one for a joiner (E03).
 ///
-/// The session calls its listeners after each change of [view]. A screen
-/// shows a move as done only then.
+/// The session calls its listeners after each change of [view] and when it
+/// sets [failure]. A screen shows a move as done only after a new view.
 abstract interface class GameSession {
   /// The seat that this session plays.
   int get seat;
@@ -78,9 +91,15 @@ abstract interface class GameSession {
   /// rules engine rejected the move; [view] then stays as it is.
   ///
   /// The moves of several calls reach the table one after the other. The
-  /// future does not complete when the session is disposed before the
-  /// answer. Throws a [StateError] after [dispose].
+  /// future does not complete when the session is disposed or the match
+  /// stops on an error before the answer. Throws a [StateError] after
+  /// [dispose].
   Future<RejectReason?> send(Move move);
+
+  /// The error that stopped the match, or null. An error means a bug: the
+  /// match does not go on. The session calls its listeners when it sets
+  /// the error.
+  Object? get failure;
 
   /// Ends the session: the match stops, and no listener is called again.
   void dispose();

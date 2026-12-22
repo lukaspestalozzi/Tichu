@@ -177,7 +177,7 @@ Each decision was checked against the Passable and Good bounds of OKR-1 to OKR-6
 - **Binds:** E01, E03
 - **Prevents:** Phones that each compute the game state and drift apart. A second mechanism for the rejoin.
 - **Rule:** Only the table on the host's phone calls `apply`. After each accepted move and each change of a seat holder, the host raises the state version by 1. The host then sends a full table snapshot to every joiner.
-- **Rule:** A table snapshot holds the state version, the game state and the holder of each seat. A joiner replaces its snapshot when a snapshot with a higher state version arrives. A joiner never changes its snapshot itself.
+- **Rule:** A table snapshot holds the state version, the game state, the holder of each seat and the last accepted move with its seat. A screen needs the last move where the game state keeps no trace of it: a led Dog, the pass that ends a trick, the play that ends a round. A game session hides the exchange cards of another seat in it. A joiner replaces its snapshot when a snapshot with a higher state version arrives. A joiner never changes its snapshot itself.
 - **Rule:** A joiner sends a move as a proposal. The host answers with a new snapshot or with a rejection.
 - **Why:** One mechanism serves normal play, the rejoin and a later host hand-over, because each phone holds the full state. The other option sends only moves and replays them on each phone. That option uses fewer bytes and breaks without notice when two phones run different engine versions.
 - **Check:** INV-4 holds because every phone shows the host's snapshot. The PRD allows the full state on each phone ("Never: protection against a tampered app"). The size and the delay of a snapshot over BLE are not measured (see Assumptions).
@@ -250,7 +250,7 @@ Versions were checked on 2026-12-22 against the Flutter release list and the pub
 | `flutter_localizations`, `intl` | The versions that Flutter 3.50.4 pins |
 | `shared_preferences` | 2.5.6 |
 | `universal_ble` | 3.5.1 (the prototype was built with 3.4.2); E03 pins the version at its start |
-| `test` | 1.34.0 |
+| `test` | 1.32.0, the version that `flutter_test` of Flutter 3.50.4 allows in the workspace |
 | `lints`, `flutter_lints` | 6.1.0, 6.0.0 |
 | Android floor | API 24, the Flutter 3.50 default |
 | iOS floor | iOS 15.0, the Flutter 3.50 default |
@@ -343,7 +343,7 @@ No contract file exists yet. The owning epic writes each contract in its own des
 
 ## Open questions
 
-- App id for the stores (now `dev.tichu.app` as a placeholder): Q decides before the first TestFlight or store upload.
+- App id for the stores (now `dev.tichu.tichu_app` on Android and `dev.tichu.tichuApp` on iOS as placeholders): Q decides before the first TestFlight or store upload.
 - Paid Apple Developer Program (PRD OQ-5): Q decides before friends with iPhones test E03.
 - Device tests H1 to H6 of the BLE prototype: Q runs them when two phones or a phone and the Mac are at hand. E03 needs the result.
 

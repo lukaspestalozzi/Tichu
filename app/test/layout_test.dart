@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/match/card_face.dart';
@@ -135,6 +136,54 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+    }
+  }
+
+  // INV-2, E01-REQ-33: a panel clips what does not fit, so a cut text
+  // throws nothing. The check needs the font of a phone: the test font is
+  // far wider.
+  for (final size in [phoneSize, smallPhoneSize, const Size(568, 320)]) {
+    for (final locale in ['en', 'de']) {
+      testWidgets('the bot information is in full view at '
+          '${size.width.toInt()} x ${size.height.toInt()} ($locale)', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPhoneFont);
+        for (final name in ['grand tichu', 'playing', 'passes']) {
+          await pumpMatch(
+            tester,
+            states[name]!,
+            locale: Locale(locale),
+            size: size,
+          );
+          for (var seat = 1; seat < seatCount; seat++) {
+            final text = find.byKey(Key('seat-$seat-information'));
+            final paragraph = tester.renderObject<RenderParagraph>(text);
+            expect(
+              paragraph.didExceedMaxLines,
+              isFalse,
+              reason: '$name, seat $seat',
+            );
+            final panel = tester.getRect(find.byKey(Key('seat-$seat')));
+            final rect = tester.getRect(text);
+            expect(
+              panel.contains(rect.topLeft) && panel.contains(rect.bottomRight),
+              isTrue,
+              reason: '$name, seat $seat: $rect is not in $panel',
+            );
+            // Not shrunk below a size that a player can read.
+            expect(
+              paragraph.getTransformTo(null).getMaxScaleOnAxis(),
+              greaterThanOrEqualTo(0.8),
+              reason: '$name, seat $seat',
+            );
+          }
+          await tester.tap(find.byKey(const Key('leave')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('leave-confirm')));
+          await tester.pumpAndSettle();
+        }
+      });
     }
   }
 

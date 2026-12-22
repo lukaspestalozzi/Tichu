@@ -1,10 +1,13 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show BotHolder, GameSession, HumanHolder, SeatHolder, SessionView;
+    show BotHolder, GameSession, HumanHolder, SeatHolder, SeatMove, SessionView;
 
 /// A game session with hand-made views. It records each move that the
 /// screen sends, answers it with [answer] and then publishes the view of
@@ -59,6 +62,17 @@ class FakeGameSession implements GameSession {
     final view = next?.call(move);
     if (view != null) publish(view);
     return null;
+  }
+
+  @override
+  Object? failure;
+
+  /// Stops the match with [error], as a session does on a bug.
+  void fail(Object error) {
+    failure = error;
+    for (final listener in [..._listeners]) {
+      listener();
+    }
   }
 
   @override
@@ -150,8 +164,13 @@ SeatView seatView({
 int _version = 0;
 
 /// The session view of [view] with the legal moves of the engine for it.
-SessionView sessionView(SeatView view) =>
-    SessionView(stateVersion: ++_version, view: view, holders: soloHolders);
+/// [by] and [move] name the last move.
+SessionView sessionView(SeatView view, {int? by, Move? move}) => SessionView(
+  stateVersion: ++_version,
+  view: view,
+  holders: soloHolders,
+  lastMove: by == null ? null : SeatMove(by, move),
+);
 
 /// The size of a phone in landscape, in logical pixels.
 const Size phoneSize = Size(800, 360);
@@ -210,4 +229,18 @@ Future<void> tapHandCard(WidgetTester tester, String card) async {
   final finder = find.byKey(Key('hand-$card'));
   await tester.tapAt(tester.getTopLeft(finder) + const Offset(6, 30));
   await tester.pump();
+}
+
+/// Loads Roboto, the font of an Android phone, from the Flutter SDK. With
+/// it a text is as wide as on a phone. Call it through `tester.runAsync`.
+Future<void> loadPhoneFont() async {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null) throw StateError('FLUTTER_ROOT is not set');
+  final loader = FontLoader('Roboto');
+  for (final file in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf']) {
+    final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
+        .readAsBytesSync();
+    loader.addFont(Future.value(ByteData.sublistView(bytes)));
+  }
+  await loader.load();
 }
