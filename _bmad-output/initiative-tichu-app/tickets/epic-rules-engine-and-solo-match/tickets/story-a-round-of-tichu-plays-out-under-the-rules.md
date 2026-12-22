@@ -80,6 +80,6 @@ Verify: `dart test` in `packages/tichu_engine` passes, including the test that p
 ## Notes
 
 - Assumption: the fallback move is a pass when a pass is legal, else the legal play with the fewest cards and the lowest rank. For a decision that is not a play, the fallback declines the call, gives the 3 lowest cards, makes no wish and gives the Dragon trick to the next seat of the other team.
-- Assumption: the 4 choices in the section "Not stated by the publisher" of the rule reference stand until Q changes one.
+- Decision: 2026-12-22. Q confirmed the 4 rules in the section "Not stated by the publisher" of the rule reference as the engine implements them.
 - Decision: 2026-12-22. One check beyond the criteria: Q reads the section "Edge cases" of the rule reference.
 - Decision: 2026-12-22. After the check against the publisher's rules and FAQ the engine changed in 2 points: the player may name the lower reading of a Phoenix with 2 readings, and no Tichu call is legal while the exchange is in part done.

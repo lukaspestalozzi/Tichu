@@ -11,7 +11,7 @@ Read on 2026-12-22:
 - German rules, PDF: https://fatamorgana.ch/media/pages/fatamorgana/tichu/350c249415-1652447731/ti_regel21blech.pdf
 - German FAQ of the publisher: https://fatamorgana.ch/fatamorgana/tichu/faq
 
-Where the rules and the FAQ say nothing, this file marks the rule as our choice.
+Where the rules and the FAQ say nothing, Q decided the rule on 2026-12-22. The section "Edge cases" lists those rules.
 
 ## Cards
 
@@ -108,7 +108,7 @@ Where the rules and the FAQ say nothing, this file marks the rule as our choice.
 - Grand Tichu: a seat may call it after its first 8 cards and before it sees more cards. It scores plus 200 or minus 200.
 - Tichu: a seat that holds all 14 cards may call it before it plays its first card of the round. It scores plus 100 or minus 100.
 - No seat may call Tichu while some seats have given their 3 exchange cards and other seats have not (FAQ). A call is legal before the first seat gives its cards and again when all 4 seats have given them.
-- A seat that called Grand Tichu cannot call Tichu (our choice, see the edge cases).
+- A seat that called Grand Tichu cannot call Tichu (Q's decision, see the edge cases).
 - A call succeeds when the seat finishes first in the round. Otherwise the call fails.
 - The team scores the call in addition to the card points, also after a double victory.
 
@@ -149,7 +149,7 @@ The engine follows each line.
 8. Tichu during the exchange: no call while some seats have given their cards and others have not. Before the check the engine accepted a call at any time in the exchange.
 9. Both teams reach the target in the same round: the team with more points wins. Rules: "whoever have most points win".
 
-### Not stated by the publisher: our choice until Q decides
+### Not stated by the publisher: decided by Q on 2026-12-22
 
 1. Equal totals at or above the target: the teams play another round. The rules only say that the team with more points wins.
 2. Grand Tichu and Tichu: a seat that called Grand Tichu cannot also call Tichu.

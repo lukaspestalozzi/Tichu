@@ -65,6 +65,7 @@ Q's decisions that this document builds on:
 
 - 2026-12-12: a table must work without Wi-Fi, so the link is Bluetooth Low Energy (BLE). Q has no language preference. The prototype is written in Flutter.
 - 2026-12-22: Q had no time for the device tests and said to assume that the prototype works. Flutter and the BLE star are the working choice. See the Assumptions section.
+- 2026-12-22: Q accepted this spine as written. A decision changes when it causes a problem.
 
 This document settles OQ-1 (app stack) and OQ-2 (Bluetooth approach) of the PRD as working choices.
 
@@ -352,5 +353,5 @@ Q has not confirmed these items. Each one stands until a test or Q changes it.
 
 - **BLE link (AD-9, OKR-5, OKR-6):** The BLE star works between iPhone and Android as the tests H1 to H6 demand. No device test has run. Only the CI builds of the prototype for Android, macOS and iOS are verified. Q said on 2026-12-22 to assume that the prototype works.
 - **Snapshot size (AD-5):** A table snapshot is at most 2 kB of JSON. The number is an estimate from the content of a Tichu game state, not a measurement. The prototype's echo test uses 4 kB. E03 measures the real size and delay and may pack the bytes (AD-8).
-- **Simulation speed (OKR-1 gates):** 1,000 simulated matches finish within 5 minutes in CI. No engine exists yet, so the number is a guess. E01 measures it and moves the gate to a nightly run if needed.
-- **Rule text:** "Standard rules" means the rules as printed with the card game. E01 names the exact source and lists the edge cases.
+- **Simulation speed (OKR-1 gates):** Measured on 2026-12-22: 1,000 simulated matches take 24 s in CI and about 50 s on the development machine. The gate stays in the CI run of each push.
+- **Rule text:** "Standard rules" means the rules and the FAQ of the publisher, Fata Morgana. The rule reference of E01 names the sources and the 4 rules that Q decided.

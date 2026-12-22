@@ -72,3 +72,5 @@ Verify: Q installs the APK from the CI run on an Android phone, plays one match 
 - Phoenix with 2 readings: legalMoves lists the same cards twice, once with no phoenixAs (higher reading) and once with phoenixAs (lower reading). The screen asks the player only in that case and uses the higher reading as default.
 - Seat layout: at a real table play goes to the right. So the next seat in play order sits to the right of the player, the partner opposite, the previous seat to the left.
 - From the review of 1.2: pass a log callback to the table. An error of a bot whose request has already ended goes only to that callback.
+- Decision: 2026-12-22. Q: the match screen is landscape only. All 14 cards of the player lie in one row.
+- Decision: 2026-12-22. Q accepted these assumptions by silence, each can change: seats follow play to the right (next seat on the right of the player, partner opposite), cards are drawn in code with rank and suit symbol, a bot move shows for at least 1 s.

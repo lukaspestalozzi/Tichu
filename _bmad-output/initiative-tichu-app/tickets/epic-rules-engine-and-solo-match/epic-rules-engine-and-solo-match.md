@@ -121,7 +121,7 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 - Decision: 2026-12-22. No epic PRD. The PRD, the architecture spine and the rule reference settle the epic at hobby stakes.
 - Decision: 2026-12-22. No UX design for this epic at hobby stakes. The screens are plain; E04 owns the look. The builder chooses the layout.
 - Decision: 2026-12-22. Four stories in one ordered lane: the round rules first because every other story depends on them, then the match in simulation, then the screen, then save and resume.
-- Decision: 2026-12-22. Q: check the rules from an official site. The rule reference follows the rules and the FAQ of the publisher (Fata Morgana). Q decides the 4 points that the publisher leaves open.
+- Decision: 2026-12-22. Q: check the rules from an official site. The rule reference follows the rules and the FAQ of the publisher (Fata Morgana). Q decided the 4 points that the publisher leaves open: the engine keeps its rules (another round on a tie at the target, no Tichu after Grand Tichu, a wished card in the play of the Mah Jong does not end the wish, Tichu only with 14 cards).
 - Assumption: a new solo match uses 1,000 target points until E04 adds the setting.
 - Assumption: the app shows each bot move for at least 1 s (E01-REQ-32). Q can change the time.
 - Assumption: Q approved the stories with the instruction "continue anyway" of 2026-12-22 and has not read them.
