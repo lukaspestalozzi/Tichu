@@ -235,6 +235,31 @@ void main() {
       ]);
     });
 
+    // Official FAQ: no Tichu call at a moment when some players have passed
+    // their cards and others have not.
+    test('no call while some seats have given their cards and some not', () {
+      var state = dealAll(newGame(const MatchSetup(seed: 1)));
+      expect(legalMoves(state, 3), contains(const CallTichu()));
+      state = accept(state, 0, fallbackMove(state, 0));
+      for (var seat = 0; seat < seatCount; seat++) {
+        expect(
+          reject(state, seat, const CallTichu()),
+          RejectReason.tichuDuringExchange,
+        );
+        expect(legalMoves(state, seat), isNot(contains(const CallTichu())));
+        expect(
+          legalMovesInView(viewFor(state, seat)),
+          isNot(contains(const CallTichu())),
+        );
+      }
+      for (var seat = 1; seat < seatCount; seat++) {
+        state = accept(state, seat, fallbackMove(state, seat));
+      }
+      expect(state.phase, Phase.playing);
+      expect(legalMoves(state, 3), contains(const CallTichu()));
+      expect(accept(state, 3, const CallTichu()).calls[3], TichuCall.tichu);
+    });
+
     test('a seat that called Grand Tichu cannot call Tichu', () {
       var state = newGame(const MatchSetup(seed: 1));
       state = accept(state, 0, const GrandTichuDecision(true));

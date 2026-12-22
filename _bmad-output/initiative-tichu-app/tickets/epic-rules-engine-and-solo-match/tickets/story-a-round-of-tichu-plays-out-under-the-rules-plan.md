@@ -88,7 +88,7 @@ Greenfield. No Dart code exists outside `prototypes/ble_link/` (not touched).
 
 ## Implementation Notes
 
-- `apply` accepts a move exactly when `legalMoves` lists it. So `phoenixAs` must be set for the full house of two pairs and the Phoenix and must be null for every other play. A wrong or missing value gives `invalidCombination`.
+- `apply` accepts a move exactly when `legalMoves` lists it. So each reading of a card set has one form: `phoenixAs` is null for the higher reading and for a card set with one reading, and it names the Phoenix rank of the lower reading. Any other value gives `invalidCombination`. (Changed on 2026-12-22 after the check against the publisher's FAQ; before, the full house of two pairs needed `phoenixAs` for both readings.)
 - `CombinationType` has the value `dog`. The Dog is not a `single`: it beats nothing and nothing beats it. The Dog card goes to the won tricks of the seat that led it (0 points).
 - A wish starts after the play that holds the Mah Jong. A card of the wished rank in that same play does not end the wish.
 - The state holds no undealt cards. When the fourth seat answers "Grand Tichu?", the engine deals again from (seed, round index) and takes all 14 cards.
@@ -127,12 +127,12 @@ Pass 1 (quick lens, 2026-12-22): 0 high, 2 medium, 3 low, 2 false, 0 maybe-false
 - Moves: `GrandTichuDecision(call)`, `CallTichu`, `ExchangeCards([next, partner, previous])`, `PlayCards(cards, phoenixAs?, wish?)`, `Pass`, `GiveDragonTrick(toSeat)`. The wish is a parameter of the play that holds the Mah Jong, so no extra phase exists.
 - Phases: `grandTichu`, `exchange`, `playing`, `dragonGift`, `roundEnd`. `roundEnd` is terminal in this ticket; 1.2 extends `apply` to deal the next round or end the match. The state already carries target points, round index and totals.
 - `legalMoves` lists plays by card identity (two 7s give two straights). The wish filter uses the same list: when a listed play holds the wished rank, only such plays are legal.
-- Phoenix in a straight with no gap counts as the top card, or as the bottom card when the top is an Ace. Only the full house of two pairs and the Phoenix has two readings; `phoenixAs` selects one.
+- Two card sets have two readings: the full house of two pairs and the Phoenix, and the straight with no gap, a top card below the Ace and a bottom card above the 2. The higher reading is the default; `phoenixAs` selects the lower one. (Changed on 2026-12-22: before, the straight had one reading.)
 - The deal uses a fresh generator from (seed, round index), so the state holds no generator.
 - Public functions, all top level and exported from `lib/tichu_engine.dart`: `newGame(MatchSetup)`, `apply(state, seat, move)`, `legalMoves(state, seat)`, `seatsToAct(state)` (seats that must act: undecided seats, seats with no exchange, the seat at turn, the seat that gives the Dragon trick), `fallbackMove(state, seat)`, `viewFor(state, seat)`. `GameState` has a public const constructor and `copyWith`, so tests build positions directly.
 - Optional moves (a Tichu call, a bomb out of turn) are in `legalMoves` of a seat that is not in `seatsToAct`.
 - Trick end: a trick ends when every seat that holds cards, except the seat of the top play, has passed since that play. A bomb out of turn becomes the top play and resets the count.
-- A Tichu call is legal for a seat with 14 cards and no call, in the phases `exchange`, `playing` and `dragonGift`.
+- A Tichu call is legal for a seat with 14 cards and no call, in the phases `exchange`, `playing` and `dragonGift`. In the phase `exchange` it is legal only while no seat has given its cards; after that the reason is `tichuDuringExchange`. (Changed on 2026-12-22.)
 - Fallback move: decline Grand Tichu; give the 3 lowest cards; pass when a pass is legal, else the listed play with the fewest cards and then the lowest rank, with no wish; give the Dragon trick to the next seat in play order.
 - When the last trick of a round is won with the Dragon, the phase is `dragonGift` first and the round is scored after the gift. A double victory is scored at once with no gift.
 - The seat view holds: own hand, own exchange cards given and received, card count of each seat, the open trick, the cards in each seat's won tricks, calls, the open wish, the seat at turn, phase, finish order, totals and the result of the round.

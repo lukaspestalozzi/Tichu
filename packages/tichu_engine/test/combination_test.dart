@@ -77,37 +77,101 @@ void main() {
       });
     }
 
+    // Official FAQ: the player names the value of a Phoenix in an ambiguous
+    // position. With no value named, the higher reading counts.
     test('a full house of two pairs and the Phoenix has two readings', () {
       const text = '4j 4s Kj Ks Phx';
-      expect(classify(cs(text)), isNull);
+      final high = classify(cs(text))!;
+      expect(high.type, CombinationType.fullHouse);
+      expect(high.rank2, 26);
+      expect(high.phoenixRank, 13);
+      expect(high.needsPhoenixAs, isFalse);
+      expect(high.phoenixAs, isNull);
       final low = classify(cs(text), phoenixAs: 4)!;
       expect(low.type, CombinationType.fullHouse);
       expect(low.rank2, 8);
+      expect(low.phoenixRank, 4);
       expect(low.needsPhoenixAs, isTrue);
-      final high = classify(cs(text), phoenixAs: 13)!;
-      expect(high.rank2, 26);
-      expect(high.phoenixAs, 13);
+      expect(low.phoenixAs, 4);
+      // The higher reading has one form only: no phoenixAs.
+      expect(classify(cs(text), phoenixAs: 13), isNull);
       expect(classify(cs(text), phoenixAs: 5), isNull);
 
       final state = playing(hands: ['$text Aj', '2r', '3r', '4r']);
-      expect(reject(state, 0, play(text)), RejectReason.invalidCombination);
+      expect(accept(state, 0, play(text)).trick.single.combination, high);
       expect(
         accept(state, 0, play(text, phoenixAs: 4)).trick.single.combination,
         low,
       );
       expect(
-        accept(state, 0, play(text, phoenixAs: 13)).trick.single.combination,
-        high,
+        reject(state, 0, play(text, phoenixAs: 13)),
+        RejectReason.invalidCombination,
       );
+    });
+
+    test('a straight with the Phoenix at an end has two readings', () {
+      const text = '5j 6s 7p 8j Phx';
+      final high = classify(cs(text))!;
+      expect(high.type, CombinationType.straight);
+      expect(high.rank2, 18);
+      expect(high.phoenixRank, 9);
+      expect(high.needsPhoenixAs, isFalse);
+      final low = classify(cs(text), phoenixAs: 4)!;
+      expect(low.type, CombinationType.straight);
+      expect(low.rank2, 16);
+      expect(low.phoenixRank, 4);
+      expect(low.needsPhoenixAs, isTrue);
+      expect(low.length, 5);
+      expect(classify(cs(text), phoenixAs: 9), isNull);
+      expect(classify(cs(text), phoenixAs: 3), isNull);
+
+      final state = playing(hands: ['$text Aj', '2r', '3r', '4r']);
+      expect(accept(state, 0, play(text)).trick.single.combination, high);
+      expect(
+        accept(state, 0, play(text, phoenixAs: 4)).trick.single.combination,
+        low,
+      );
+      expect(legalMoves(state, 0), contains(play(text, phoenixAs: 4)));
+    });
+
+    test('the lower reading of a straight beats a lower straight only', () {
+      final state = playing(
+        hands: ['4j 5s 6p 7j 8s Aj', '5j 6s 7p 8j Phx Ks', '3r', '4r'],
+      );
+      final onEight = accept(state, 0, play('4j 5s 6p 7j 8s'));
+      // 4 to 8 with the Phoenix as the 4 does not beat 4 to 8.
+      expect(
+        reject(onEight, 1, play('5j 6s 7p 8j Phx', phoenixAs: 4)),
+        RejectReason.tooLow,
+      );
+      accept(onEight, 1, play('5j 6s 7p 8j Phx'));
+    });
+
+    test('a straight with one place for the Phoenix has one reading', () {
+      // Under the 2 is no rank for the Phoenix; the Mah Jong is no rank
+      // for it either.
+      expect(classify(cs('2j 3s 4p 5j Phx'), phoenixAs: 1), isNull);
+      expect(classify(cs('Mah 2j 3s 4p Phx'), phoenixAs: 0), isNull);
+      // Over the Ace is no rank: the Phoenix is the bottom card, and that
+      // reading needs no phoenixAs.
+      expect(classify(cs('Js Qp Kj As Phx'))!.phoenixRank, 10);
+      expect(classify(cs('Js Qp Kj As Phx'), phoenixAs: 10), isNull);
+      // A gap is the one place.
+      expect(classify(cs('2j 3s Phx 5j 6s'), phoenixAs: 4), isNull);
     });
 
     test('phoenixAs is rejected where the cards have one reading', () {
       expect(classify(cs('9j Phx'), phoenixAs: 9), isNull);
       expect(classify(cs('2j 3s 4p 5j Phx'), phoenixAs: 6), isNull);
-      expect(classify(cs('2j 3s 4p 5j Phx'), phoenixAs: 1), isNull);
       expect(classify(cs('4j 4s 4p Kj Phx'), phoenixAs: 13), isNull);
+      expect(classify(cs('5j 5s 6j Phx'), phoenixAs: 6), isNull);
       expect(classify(cs('9j 9s'), phoenixAs: 9), isNull);
       expect(classify(cs('Phx'), phoenixAs: 9), isNull);
+    });
+
+    test('four of a kind and the Phoenix form no full house', () {
+      expect(classify(cs('3j 3s 3p 3r Phx')), isNull);
+      expect(classify(cs('3j 3s 3p 3r Phx'), phoenixAs: 3), isNull);
     });
 
     final invalid = <String>[
@@ -357,7 +421,7 @@ void main() {
           .toSet();
       expect(fullHouses, {
         combo('4j 4s Kj Ks Phx', phoenixAs: 4),
-        combo('4j 4s Kj Ks Phx', phoenixAs: 13),
+        combo('4j 4s Kj Ks Phx'),
       });
     });
 
@@ -396,7 +460,7 @@ void main() {
           ];
           final plain = classify(subset);
           if (plain != null) expected.add(plain);
-          if (subset.length == 5 && subset.contains(Card.phoenix)) {
+          if (subset.contains(Card.phoenix)) {
             for (var rank = 2; rank <= Card.aceRank; rank++) {
               final reading = classify(subset, phoenixAs: rank);
               if (reading != null) expected.add(reading);

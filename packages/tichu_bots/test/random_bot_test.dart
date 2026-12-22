@@ -156,7 +156,8 @@ void main() {
 
     test('gives no move when the only optional move is a call that it does '
         'not make', () async {
-      // Seat 0 has given its cards and may still call Tichu.
+      // Before the first lead a seat that is not at turn may call Tichu and
+      // has no other move.
       var state = newGame(const MatchSetup(seed: 3));
       for (var seat = 0; seat < seatCount; seat++) {
         state = (apply(
@@ -165,9 +166,13 @@ void main() {
           const GrandTichuDecision(false),
         ) as Accepted).state;
       }
-      state = (apply(state, 0, fallbackMove(state, 0)) as Accepted).state;
-      expect(legalMoves(state, 0), [const CallTichu()]);
-      final view = viewFor(state, 0);
+      for (var seat = 0; seat < seatCount; seat++) {
+        state =
+            (apply(state, seat, fallbackMove(state, seat)) as Accepted).state;
+      }
+      final waiting = nextSeat(state.turn!);
+      expect(legalMoves(state, waiting), [const CallTichu()]);
+      final view = viewFor(state, waiting);
       final bot = RandomBot(randomSpec(9));
       var calls = 0;
       for (var i = 0; i < 16000; i++) {

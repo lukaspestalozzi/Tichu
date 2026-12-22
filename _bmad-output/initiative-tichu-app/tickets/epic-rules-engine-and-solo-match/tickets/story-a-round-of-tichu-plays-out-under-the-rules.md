@@ -26,7 +26,7 @@ The rules engine runs one complete round: deal, Grand Tichu, card exchange, tric
 - **E01-REQ-01 — Deal:** WHEN a round starts, the rules engine shall deal 8 cards and then 6 more cards to each seat from the 56 cards.
 - **E01-REQ-02 — Grand Tichu:** WHEN a seat holds its first 8 cards, the rules engine shall accept one Grand Tichu call or one decline from that seat.
 - **E01-REQ-03 — Card exchange:** WHEN every seat holds 14 cards, the rules engine shall move one card from each seat to each other seat.
-- **E01-REQ-04 — Tichu call:** WHILE a seat has played no card in the round, the rules engine shall accept one Tichu call from that seat.
+- **E01-REQ-04 — Tichu call:** WHILE a seat has played no card in the round, the rules engine shall accept one Tichu call at the times in the rule reference.
 - **E01-REQ-05 — First lead:** WHEN the card exchange ends, the rules engine shall give the first lead to the seat that holds the Mah Jong.
 - **E01-REQ-06 — Combinations:** The rules engine shall accept as a lead each combination type of the rule reference.
 - **E01-REQ-07 — Higher combination:** WHILE a trick is open, the rules engine shall accept from the seat at turn a pass, a higher combination or a bomb.
@@ -80,5 +80,6 @@ Verify: `dart test` in `packages/tichu_engine` passes, including the test that p
 ## Notes
 
 - Assumption: the fallback move is a pass when a pass is legal, else the legal play with the fewest cards and the lowest rank. For a decision that is not a play, the fallback declines the call, gives the 3 lowest cards, makes no wish and gives the Dragon trick to the next seat of the other team.
-- Assumption: the ten edge cases in the rule reference stand as written until Q changes one.
-- Decision: 2026-12-22. One check beyond the criteria: Q reads the section "Edge cases to confirm" of the rule reference.
+- Assumption: the 4 choices in the section "Not stated by the publisher" of the rule reference stand until Q changes one.
+- Decision: 2026-12-22. One check beyond the criteria: Q reads the section "Edge cases" of the rule reference.
+- Decision: 2026-12-22. After the check against the publisher's rules and FAQ the engine changed in 2 points: the player may name the lower reading of a Phoenix with 2 readings, and no Tichu call is legal while the exchange is in part done.

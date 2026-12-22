@@ -71,6 +71,7 @@ List<Move> legalMoves(GameState state, int seat) {
     grandTichuDecided: state.grandTichuDecided[seat],
     call: state.calls[seat],
     exchanged: state.exchanges[seat] != null,
+    exchangeStarted: state.exchanges.any((cards) => cards != null),
     top: state.topPlay?.combination,
     turn: state.turn,
     wish: state.wish,
@@ -90,6 +91,7 @@ List<Move> legalMovesInView(SeatView view) => _legalMoves(
   grandTichuDecided: view.grandTichuDecided[view.seat],
   call: view.calls[view.seat],
   exchanged: view.exchanged[view.seat],
+  exchangeStarted: view.exchanged.contains(true),
   top: view.trick.isEmpty ? null : view.trick.last.combination,
   turn: view.turn,
   wish: view.wish,
@@ -104,6 +106,7 @@ List<Move> _legalMoves({
   required bool grandTichuDecided,
   required TichuCall call,
   required bool exchanged,
+  required bool exchangeStarted,
   required Combination? top,
   required int? turn,
   required int? wish,
@@ -119,7 +122,8 @@ List<Move> _legalMoves({
           ..add(const GrandTichuDecision(true));
       }
     case Phase.exchange:
-      if (mayCallTichu) moves.add(const CallTichu());
+      // No call while some seats have given their cards and some have not.
+      if (mayCallTichu && !exchangeStarted) moves.add(const CallTichu());
       if (!exchanged) {
         for (final next in hand) {
           for (final partner in hand) {
@@ -252,6 +256,10 @@ ApplyResult _callTichu(GameState state, int seat) {
   }
   if (state.hands[seat].length != 14) {
     return const Rejected(RejectReason.tichuTooLate);
+  }
+  if (state.phase == Phase.exchange &&
+      state.exchanges.any((cards) => cards != null)) {
+    return const Rejected(RejectReason.tichuDuringExchange);
   }
   return Accepted(
     state.copyWith(calls: _replace(state.calls, seat, TichuCall.tichu)),

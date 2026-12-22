@@ -46,7 +46,7 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 - **E01-REQ-01 — Deal:** WHEN a round starts, the rules engine shall deal 8 cards and then 6 more cards to each seat from the 56 cards.
 - **E01-REQ-02 — Grand Tichu:** WHEN a seat holds its first 8 cards, the rules engine shall accept one Grand Tichu call or one decline from that seat.
 - **E01-REQ-03 — Card exchange:** WHEN every seat holds 14 cards, the rules engine shall move one card from each seat to each other seat.
-- **E01-REQ-04 — Tichu call:** WHILE a seat has played no card in the round, the rules engine shall accept one Tichu call from that seat.
+- **E01-REQ-04 — Tichu call:** WHILE a seat has played no card in the round, the rules engine shall accept one Tichu call at the times in the rule reference.
 - **E01-REQ-05 — First lead:** WHEN the card exchange ends, the rules engine shall give the first lead to the seat that holds the Mah Jong.
 - **E01-REQ-06 — Combinations:** The rules engine shall accept as a lead each combination type of the rule reference.
 - **E01-REQ-07 — Higher combination:** WHILE a trick is open, the rules engine shall accept from the seat at turn a pass, a higher combination or a bomb.
@@ -121,7 +121,7 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 - Decision: 2026-12-22. No epic PRD. The PRD, the architecture spine and the rule reference settle the epic at hobby stakes.
 - Decision: 2026-12-22. No UX design for this epic at hobby stakes. The screens are plain; E04 owns the look. The builder chooses the layout.
 - Decision: 2026-12-22. Four stories in one ordered lane: the round rules first because every other story depends on them, then the match in simulation, then the screen, then save and resume.
-- Assumption: the rule reference was written from memory of the printed rules. Q confirms or changes the section "Edge cases to confirm".
+- Decision: 2026-12-22. Q: check the rules from an official site. The rule reference follows the rules and the FAQ of the publisher (Fata Morgana). Q decides the 4 points that the publisher leaves open.
 - Assumption: a new solo match uses 1,000 target points until E04 adds the setting.
 - Assumption: the app shows each bot move for at least 1 s (E01-REQ-32). Q can change the time.
 - Assumption: Q approved the stories with the instruction "continue anyway" of 2026-12-22 and has not read them.

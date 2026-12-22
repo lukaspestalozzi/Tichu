@@ -68,8 +68,10 @@ final class PlayCards extends Move {
   /// does not matter.
   final List<Card> cards;
 
-  /// The rank of the Phoenix. Needed for the full house of two pairs and the
-  /// Phoenix, and only there: the rank of the pair that becomes the triple.
+  /// The rank of the Phoenix for the lower reading of a card set with two
+  /// readings (a full house of two pairs and the Phoenix, a straight with
+  /// the Phoenix at an end). Null for the higher reading and for every card
+  /// set with one reading; see `classify`.
   final int? phoenixAs;
 
   /// The wished rank (2 to 14). Only a play that holds the Mah Jong may
@@ -171,9 +173,12 @@ enum RejectReason {
   /// The seat has already played a card in this round.
   tichuTooLate,
 
-  /// The cards form no combination. Also: a `phoenixAs` value that the
-  /// cards do not allow, or a missing one for the full house of two pairs
-  /// and the Phoenix.
+  /// Some seats have given their exchange cards and some have not. A call
+  /// is legal again when the exchange is complete.
+  tichuDuringExchange,
+
+  /// The cards form no combination. Also: a `phoenixAs` value that is not
+  /// the lower reading of the cards.
   invalidCombination,
 
   /// The wish is not a rank from 2 to 14, or the play holds no Mah Jong.

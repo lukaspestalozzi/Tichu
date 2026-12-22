@@ -45,8 +45,8 @@ final class Combination {
   /// straight or pair sequence. Null with no Phoenix and for a single.
   final int? phoenixRank;
 
-  /// True for the full house of two pairs and the Phoenix. Only this card set
-  /// has two readings, so a play of it must name the rank of the Phoenix.
+  /// True for the lower reading of a card set with two readings. A play of
+  /// this combination must name the rank of the Phoenix; see [classify].
   final bool needsPhoenixAs;
 
   /// Number of cards.
@@ -105,15 +105,20 @@ final class Combination {
 /// Names the combination that [cards] form, or returns null when the cards
 /// form none.
 ///
-/// [phoenixAs] is the rank that the Phoenix stands for. The full house of two
-/// pairs and the Phoenix needs it (the rank of the pair that becomes the
-/// triple). Every other card set has one reading and must come with no
-/// [phoenixAs]:
+/// Two card sets have two readings (official FAQ: the player names the value
+/// of a Phoenix in an ambiguous position, and the higher reading counts when
+/// the player names none):
 ///
-/// - In a straight with no gap the Phoenix is the top card, or the bottom
-///   card when the top card is an Ace.
-/// - A Phoenix single gets the rank 1.5 of a lead; see
-///   [Combination.playedOn].
+/// - The full house of two pairs and the Phoenix. The triple is the higher
+///   pair, or the lower pair with [phoenixAs] set to its rank.
+/// - The straight with no gap, a top card below the Ace and a bottom card
+///   above the 2. The Phoenix is the top card, or the bottom card with
+///   [phoenixAs] set to that rank.
+///
+/// So each reading has one form: no [phoenixAs] for the higher reading, and
+/// for every card set with one reading. Any other [phoenixAs] gives null.
+///
+/// A Phoenix single gets the rank 1.5 of a lead; see [Combination.playedOn].
 Combination? classify(Iterable<Card> cards, {int? phoenixAs}) {
   final sorted = cards.toList()..sort();
   for (var i = 1; i < sorted.length; i++) {
@@ -181,7 +186,7 @@ Combination? _classifySorted(List<Card> cards, int? phoenixAs) {
     if (fullHouse != null) return fullHouse;
   }
   if (n >= 5) {
-    final straight = _straight(cards, ranks, hasPhoenix);
+    final straight = _straight(cards, ranks, hasPhoenix, phoenixAs);
     if (straight != null) return straight;
   }
   if (n >= 4 && n.isEven && !hasMahJong) {
@@ -233,19 +238,24 @@ Combination? _fullHouse(
     );
   }
   if (lowCount == 2 && highCount == 2) {
-    if (phoenixAs != low && phoenixAs != high) return null;
+    final triple = phoenixAs == low ? low : high;
     return Combination._(
       CombinationType.fullHouse,
       cards,
-      phoenixAs! * 2,
-      phoenixRank: phoenixAs,
-      needsPhoenixAs: true,
+      triple * 2,
+      phoenixRank: triple,
+      needsPhoenixAs: triple == low,
     );
   }
   return null;
 }
 
-Combination? _straight(List<Card> cards, List<int> ranks, bool hasPhoenix) {
+Combination? _straight(
+  List<Card> cards,
+  List<int> ranks,
+  bool hasPhoenix,
+  int? phoenixAs,
+) {
   for (var i = 1; i < ranks.length; i++) {
     if (ranks[i] == ranks[i - 1]) return null;
   }
@@ -279,7 +289,11 @@ Combination? _straight(List<Card> cards, List<int> ranks, bool hasPhoenix) {
     );
   }
   if (span != n - 1) return null;
-  if (high < Card.aceRank) {
+  // No gap: the Phoenix is the top card or the bottom card. It cannot be
+  // above the Ace or below the 2.
+  final hasTop = high < Card.aceRank;
+  final hasBottom = low - 1 >= 2;
+  if (hasTop && !(hasBottom && phoenixAs == low - 1)) {
     return Combination._(
       CombinationType.straight,
       cards,
@@ -287,13 +301,13 @@ Combination? _straight(List<Card> cards, List<int> ranks, bool hasPhoenix) {
       phoenixRank: high + 1,
     );
   }
-  // The top card is an Ace: the Phoenix goes below. It cannot be a 1.
-  if (low - 1 < 2) return null;
+  if (!hasBottom) return null;
   return Combination._(
     CombinationType.straight,
     cards,
     high * 2,
     phoenixRank: low - 1,
+    needsPhoenixAs: hasTop,
   );
 }
 
@@ -457,7 +471,7 @@ List<Combination> combinationsIn(Iterable<Card> hand) {
               [...first, ...second, phoenix],
               a,
               phoenixRank: a,
-              needsPhoenixAs: true,
+              needsPhoenixAs: a < b,
             );
           }
         }
@@ -490,19 +504,19 @@ List<Combination> combinationsIn(Iterable<Card> hand) {
         });
       }
       if (!hasPhoenix) continue;
-      // The Phoenix stands for one rank of the window. As the bottom card it
-      // is listed only below an Ace: classify reads a straight with no gap
-      // as "Phoenix on top", and the window one rank higher lists that set.
+      // The Phoenix stands for one rank of the window. As the bottom card
+      // below a top card under the Ace it is the lower reading of its card
+      // set; the window one rank higher lists the higher reading.
       for (var rank = low; rank <= high; rank++) {
         if (rank < 2) continue;
         if (missing == 1 && rank != missingRank) continue;
-        if (rank == low && high != Card.aceRank) continue;
         _product(byRank, low, high, rank, (cards) {
           add(
             CombinationType.straight,
             cards..add(phoenix),
             high,
             phoenixRank: rank,
+            needsPhoenixAs: rank == low && high != Card.aceRank,
           );
         });
       }
