@@ -2,8 +2,10 @@ name: CI
 
 # packages: analyzes and tests the pure Dart packages in packages/ on Linux.
 #   The packages run with no phone and no Flutter import (INV-5). The last
-#   steps play 1,000 simulated matches of 4 random bots (OKR-1) and 1,000
-#   matches of the heuristic bot against the random bot (OKR-2).
+#   steps play 1,000 simulated matches of 4 random bots (OKR-1), 1,000
+#   matches of the heuristic bot against the random bot (OKR-2) and a few
+#   matches of the search bot against the heuristic bot (E02-REQ-18). The
+#   win rate of the search bot is the business of ladder.yml.
 # app: analyzes and tests the Flutter app in app/. Fails when a text has no
 #   German translation (INV-7).
 # android: builds the release APK and stores it as the artifact
@@ -82,6 +84,17 @@ jobs:
         run: >-
           dart run tichu_table:simulate --matches 1000 --seed 1
           --team-a heuristic --team-b random --min-win-rate 55
+      # E02-REQ-18: the crash gate of the search bot. The step fails when a
+      # match fails: on an exception, on a bot fault or on a match with no
+      # end (exit code 1). It sets no win rate: 20 matches with 8 deals for
+      # each request say nothing about the strength. The ladder run
+      # (ladder.yml) measures that. The run takes about 40 s on a
+      # development machine.
+      - name: The search bot finishes its matches
+        working-directory: packages/tichu_table
+        run: >-
+          dart run tichu_table:simulate --matches 20 --seed 1
+          --team-a search:8 --team-b heuristic
 
   app:
     runs-on: ubuntu-latest

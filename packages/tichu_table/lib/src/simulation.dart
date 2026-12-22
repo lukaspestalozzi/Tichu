@@ -42,7 +42,12 @@ seats.
                  a seed and in the seats 1 and 3 in the second one.
   --target <n>   Target points of a match, 1 or more. Default: 1000.
   --team-a <bot> The bot of team A: $_botIdList. Default: random.
-  --team-b <bot> The bot of team B. Default: random.
+                 The search bot also takes the form ${SearchBot.id}:<count> with its
+                 playout count, 1 or more: the number of card distributions
+                 that the bot deals for one request. It plays each of its
+                 candidate moves one time on each of them. With no count it
+                 uses ${SearchBot.defaultPlayouts}.
+  --team-b <bot> The bot of team B, in the same form. Default: random.
   --min-win-rate <percent>
                  The gate: the run fails when team A wins less than this
                  share of the finished matches, from 0 to 100. Needs a team
@@ -59,7 +64,8 @@ Exit code: 0 when no match failed and the gate holds, 1 when a match failed
 or the win rate is below the gate, 64 for bad arguments.''';
 
 /// The bot ids that a team option takes, for the usage text.
-const String _botIdList = '${RandomBot.id}, ${HeuristicBot.id}';
+const String _botIdList =
+    '${RandomBot.id}, ${HeuristicBot.id}, ${SearchBot.id}';
 
 /// The simulation runner: plays matches of 4 bots on a [Table] with no user
 /// interface (INV-5) and returns the exit code.
@@ -189,21 +195,44 @@ String _percent(double value) =>
 
 /// The bot of one team: the value of `--team-a` or `--team-b`.
 final class _TeamBot {
-  const _TeamBot._(this.text, this.botId, this.level);
+  const _TeamBot._(this.text, this.botId, this.level, [this.playouts]);
 
-  /// Reads the value [text] of the option `--[option]`: a bot id. This is
-  /// the one place that knows the form of the value.
+  /// Reads the value [text] of the option `--[option]`: a bot id, or
+  /// `search:<count>` for the search bot with a playout count. This is the
+  /// one place that knows the form of the value.
   ///
-  /// Throws a [FormatException] for a bot id that no bot has.
+  /// Throws a [FormatException] for a bot id that no bot has, for a count
+  /// that is no whole number of 1 or more, and for a count behind a bot
+  /// that takes none.
   factory _TeamBot.parse(String text, String option) {
-    final level = botLevels[text];
+    final colon = text.indexOf(':');
+    final botId = colon < 0 ? text : text.substring(0, colon);
+    final level = botLevels[botId];
     if (level == null) {
       throw FormatException(
         'Unknown bot "$text" (--$option). The bots are: $_botIdList.',
       );
     }
-    return _TeamBot._(text, text, level);
+    if (colon < 0) return _TeamBot._(text, botId, level);
+    if (botId != SearchBot.id) {
+      throw FormatException(
+        'The bot "$botId" takes no playout count: "$text" (--$option). '
+        'Only ${SearchBot.id}:<count> has one.',
+      );
+    }
+    final count = text.substring(colon + 1);
+    // Digits only: no sign, no space, no other number form.
+    final playouts = _digits.hasMatch(count) ? int.tryParse(count) : null;
+    if (playouts == null || playouts < 1) {
+      throw FormatException(
+        '"$count" is no playout count, a whole number of 1 or more: '
+        '"$text" (--$option).',
+      );
+    }
+    return _TeamBot._(text, botId, level, playouts);
   }
+
+  static final RegExp _digits = RegExp(r'^[0-9]{1,9}$');
 
   /// The bot of every seat with no team option, and of a team with no
   /// option of its own.
@@ -218,8 +247,12 @@ final class _TeamBot {
   final String botId;
   final int level;
 
+  /// The playout count of `search:<count>`, else null.
+  final int? playouts;
+
   /// The specification of this bot with [seed].
-  BotSpec spec(int seed) => BotSpec(botId: botId, level: level, seed: seed);
+  BotSpec spec(int seed) =>
+      BotSpec(botId: botId, level: level, seed: seed, playouts: playouts);
 }
 
 /// The options of the simulation runner.

@@ -59,6 +59,7 @@ List<String> winnersOf(Iterable<String> lines) => [
 
 void main() {
   teamTests();
+  searchTests();
 
   group('E01-REQ-23 simulation', () {
     test('simulate --matches 20 --seed 7 runs 20 matches', () async {
@@ -712,5 +713,159 @@ void teamTests() {
       expect(result.err.split('\n').first, contains('--min-win-rate'));
       expect(result.err.split('\n').first, contains('team'));
     });
+  });
+}
+
+/// The line of the wins when a team has the search bot with a count.
+final RegExp searchWinLine = RegExp(
+  r'^team A \(([\w:]+)\) won (\d+), team B \(([\w:]+)\) won (\d+), '
+  r'win rate of team A: (\d+\.\d) %$',
+);
+
+void searchTests() {
+  group('E02-REQ-13 the search bot in the runner', () {
+    test('simulate --matches 4 --team-a search:10 --team-b heuristic, '
+        'twice: the same text line for line', () async {
+      final arguments = [
+        '--matches',
+        '4',
+        '--team-a',
+        'search:10',
+        '--team-b',
+        'heuristic',
+      ];
+      final specs = <BotSpec>[];
+      final first = await run(
+        arguments,
+        botFactory: (spec) {
+          specs.add(spec);
+          return createBot(spec);
+        },
+      );
+      final second = await run(arguments);
+      expect(first.err, isEmpty);
+      expect(first.exitCode, 0);
+      expect(first.lines, hasLength(6));
+      for (final line in first.lines.take(4)) {
+        expect(teamMatchLine.hasMatch(line), isTrue, reason: line);
+      }
+      expect(first.lines[4], 'finished 4, failed 0');
+      // The win line names the bot as the option gave it.
+      final wins = searchWinLine.firstMatch(first.lines[5]);
+      expect(wins, isNotNull, reason: first.lines[5]);
+      expect(wins![1], 'search:10');
+      expect(wins[3], 'heuristic');
+      expect(second.out, first.out);
+      // Team A is the search bot with the count 10 in both of its seats.
+      expect(specs, hasLength(16));
+      for (var match = 0; match < 4; match++) {
+        for (var seat = 0; seat < 4; seat++) {
+          final teamA = seat.isEven == match.isEven;
+          final matchSeed = 1 + match ~/ 2;
+          expect(
+            specs[match * 4 + seat],
+            teamA
+                ? BotSpec(
+                    botId: 'search',
+                    level: 2,
+                    seed: matchSeed * 4 + seat,
+                    playouts: 10,
+                  )
+                : BotSpec(
+                    botId: 'heuristic',
+                    level: 1,
+                    seed: matchSeed * 4 + seat,
+                  ),
+            reason: 'match $match seat $seat',
+          );
+        }
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('"search" with no count: a specification with no count', () async {
+      final specs = <BotSpec>[];
+      final result = await run(
+        ['--matches', '2', '--team-a', 'search', '--team-b', 'heuristic'],
+        // The specification is what the test reads: the heuristic bot
+        // plays for every seat.
+        botFactory: (spec) {
+          specs.add(spec);
+          return HeuristicBot(spec);
+        },
+      );
+      expect(result.exitCode, 0);
+      expect(result.lines.last, startsWith('team A (search) won '));
+      expect(specs.where((spec) => spec.botId == 'search'), hasLength(4));
+      for (final spec in specs) {
+        expect(spec.playouts, isNull);
+        expect(spec.level, spec.botId == 'search' ? 2 : 1);
+      }
+    });
+
+    for (final value in [
+      'search:0',
+      'search:x',
+      'search:',
+      'search:-3',
+      'search:1.5',
+      'search:+5',
+      'search: 5',
+      'search:5:5',
+      'heuristic:5',
+      'random:1',
+      'genius:5',
+    ]) {
+      test('--team-a $value: a message, exit code 64', () async {
+        for (final option in ['--team-a', '--team-b']) {
+          final result = await run(['--matches', '2', option, value]);
+          expect(result.exitCode, 64);
+          expect(result.out, isEmpty);
+          final message = result.err.split('\n').first;
+          expect(message, contains('"$value"'));
+          expect(message, contains(option));
+          expect(result.err, contains('Usage: dart run tichu_table:simulate'));
+        }
+      });
+    }
+
+    test('the usage text says what the playout count is', () async {
+      final result = await run(['--help']);
+      expect(result.out, contains('search:<count>'));
+      expect(result.out, contains('playout count'));
+      expect(result.out, contains('uses ${SearchBot.defaultPlayouts}.'));
+    });
+  });
+
+  group('E02-REQ-12, INV-1 no fault with the search bot', () {
+    test('matches of the search bot against the heuristic bot: 0 failed '
+        'matches', () async {
+      final result = await run([
+        '--matches',
+        '6',
+        '--team-a',
+        'search:3',
+        '--team-b',
+        'heuristic',
+      ]);
+      expect(result.err, isEmpty);
+      expect(result.exitCode, 0);
+      expect(result.lines[6], 'finished 6, failed 0');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('matches of 4 search bots: 0 failed matches', () async {
+      final arguments = [
+        '--matches',
+        '4',
+        '--team-a',
+        'search:2',
+        '--team-b',
+        'search:2',
+      ];
+      final result = await run(arguments);
+      expect(result.err, isEmpty);
+      expect(result.exitCode, 0);
+      expect(result.lines[4], 'finished 4, failed 0');
+      expect(result.lines[5], startsWith('team A (search:2) won '));
+    }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }
