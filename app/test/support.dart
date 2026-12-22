@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
@@ -190,7 +191,13 @@ Future<FakeGameSession> pumpMatch(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final session = FakeGameSession(sessionView(view));
-  await tester.pumpWidget(TichuApp(newSession: () => session, locale: locale));
+  await tester.pumpWidget(
+    TichuApp(
+      newSession: (_) => session,
+      storage: MemoryStorage(),
+      locale: locale,
+    ),
+  );
   await tester.tap(find.byKey(const Key('new-match')));
   await tester.pumpAndSettle();
   return session;

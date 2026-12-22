@@ -1,5 +1,6 @@
 import 'card.dart';
 import 'combination.dart';
+import 'json.dart';
 import 'util.dart';
 
 /// Number of seats at a table.
@@ -21,11 +22,40 @@ int nextSeat(int seat) => (seat + 1) % seatCount;
 final class MatchSetup {
   const MatchSetup({required this.seed, this.targetPoints = 1000});
 
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for an unknown schema version and for
+  /// malformed input.
+  factory MatchSetup.fromJson(Object? json) {
+    final object = JsonObject(json, 'match setup')
+      ..checkSchemaVersion(engineSchemaVersion);
+    return MatchSetup._read(object);
+  }
+
+  /// Reads the fields of a match setup, with or without a schema version.
+  factory MatchSetup._read(JsonObject object) => MatchSetup(
+    seed: object.integer('seed'),
+    targetPoints: object.integer('targetPoints'),
+  );
+
   /// The source of all randomness of the match.
   final int seed;
 
   /// The match ends when a team reaches this total.
   final int targetPoints;
+
+  /// The JSON form of a match setup that stands alone, with the schema
+  /// version of the engine (AD-8).
+  Map<String, Object?> toJson() => {
+    schemaVersionKey: engineSchemaVersion,
+    ..._fields(),
+  };
+
+  /// The fields with no schema version: the form inside a game state.
+  Map<String, Object?> _fields() => {
+    'seed': seed,
+    'targetPoints': targetPoints,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -78,11 +108,51 @@ enum TichuCall {
 final class TrickPlay {
   const TrickPlay(this.seat, this.combination);
 
+  /// Reads the JSON form that [toJson] writes. [on] is the combination
+  /// that this play lies on in the trick, or null for the first play: a
+  /// Phoenix single gets its rank from it.
+  ///
+  /// Throws a [FormatException] for malformed input and for cards that
+  /// form no combination with the stored rank of the Phoenix.
+  factory TrickPlay.fromJson(Object? json, {Combination? on}) {
+    final object = JsonObject(json, 'trick play');
+    final seat = object.integer('seat', min: 0, max: seatCount - 1);
+    final cards = cardsFromJson(object.value('cards'), 'trick play.cards');
+    final phoenixRank = object.integerOrNull(
+      'phoenixRank',
+      min: 2,
+      max: Card.aceRank,
+    );
+    // The higher reading first, then the lower one (see `classify`).
+    var combination = classify(cards);
+    if (combination != null &&
+        phoenixRank != null &&
+        combination.phoenixRank != phoenixRank) {
+      combination = classify(cards, phoenixAs: phoenixRank);
+    }
+    if (combination == null || combination.phoenixRank != phoenixRank) {
+      throw FormatException(
+        'trick play: the cards ${cards.join(' ')} form no combination with '
+        'the Phoenix as $phoenixRank',
+      );
+    }
+    return TrickPlay(seat, combination.playedOn(on));
+  }
+
   final int seat;
 
   /// The combination as it lies on the table: a Phoenix single carries the
   /// rank that it got from the card under it.
   final Combination combination;
+
+  /// The JSON form: the seat, the cards and the rank that the Phoenix
+  /// stands for. The type and the rank of the combination are not stored:
+  /// [TrickPlay.fromJson] names the combination again with `classify`.
+  Map<String, Object?> toJson() => {
+    'seat': seat,
+    'cards': cardsToJson(combination.cards),
+    'phoenixRank': combination.phoenixRank,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -105,6 +175,18 @@ final class RoundResult {
     required this.doubleVictory,
   });
 
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for malformed input.
+  factory RoundResult.fromJson(Object? json) {
+    final object = JsonObject(json, 'round result');
+    return RoundResult(
+      cardPoints: _teamPoints(object, 'cardPoints'),
+      callPoints: _teamPoints(object, 'callPoints'),
+      doubleVictory: object.boolean('doubleVictory'),
+    );
+  }
+
   /// The card points of each team. After a double victory: 200 and 0.
   final List<int> cardPoints;
 
@@ -113,6 +195,13 @@ final class RoundResult {
 
   /// True when both seats of a team finished first and second.
   final bool doubleVictory;
+
+  /// The JSON form of the score.
+  Map<String, Object?> toJson() => {
+    'cardPoints': [...cardPoints],
+    'callPoints': [...callPoints],
+    'doubleVictory': doubleVictory,
+  };
 
   /// What the round adds to the total of each team.
   List<int> get score => [
@@ -168,6 +257,58 @@ final class GameState {
     this.readyForNextRound = const [false, false, false, false],
   });
 
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for an unknown schema version and for
+  /// malformed input: a missing field, a wrong type, a seat that is not 0
+  /// to 3, an unknown card id, a list with the wrong number of entries.
+  /// The decoder does not prove that the rules can reach the game state.
+  factory GameState.fromJson(Object? json) {
+    const what = 'game state';
+    final object = JsonObject(json, what)
+      ..checkSchemaVersion(engineSchemaVersion);
+    List<T> seats<T>(String key, T Function(Object? json, String what) read) =>
+        jsonListOf(object.value(key), '$what.$key', read, length: seatCount);
+    List<int> seatList(String key) =>
+        jsonListOf(object.value(key), '$what.$key', _seat);
+
+    final trick = <TrickPlay>[];
+    for (final play in object.list('trick')) {
+      trick.add(
+        TrickPlay.fromJson(
+          play,
+          on: trick.isEmpty ? null : trick.last.combination,
+        ),
+      );
+    }
+    final result = object.value('result');
+    return GameState(
+      setup: MatchSetup._read(JsonObject(object.value('setup'), '$what.setup')),
+      roundIndex: object.integer('roundIndex', min: 0),
+      totals: _teamPoints(object, 'totals'),
+      phase: object.enumValue('phase', Phase.values),
+      hands: seats('hands', cardsFromJson),
+      grandTichuDecided: seats('grandTichuDecided', jsonBoolean),
+      calls: seats(
+        'calls',
+        (json, what) => jsonEnum(json, TichuCall.values, what),
+      ),
+      exchanges: seats(
+        'exchanges',
+        (json, what) =>
+            json == null ? null : cardsFromJson(json, what, length: 3),
+      ),
+      turn: object.integerOrNull('turn', min: 0, max: seatCount - 1),
+      trick: List<TrickPlay>.unmodifiable(trick),
+      passes: seatList('passes'),
+      won: seats('won', cardsFromJson),
+      wish: object.integerOrNull('wish', min: 2, max: Card.aceRank),
+      finishOrder: seatList('finishOrder'),
+      result: result == null ? null : RoundResult.fromJson(result),
+      readyForNextRound: seats('readyForNextRound', jsonBoolean),
+    );
+  }
+
   final MatchSetup setup;
 
   /// Number of the round in the match, from 0.
@@ -219,6 +360,31 @@ final class GameState {
   /// True for each seat that has sent `StartNextRound` at [Phase.roundEnd].
   /// All false in every other phase.
   final List<bool> readyForNextRound;
+
+  /// The JSON form of the game state, with the schema version of the engine
+  /// (AD-8): plain maps, lists, numbers, strings, booleans and null. A card
+  /// is its id, and an enum value is its name.
+  Map<String, Object?> toJson() => {
+    schemaVersionKey: engineSchemaVersion,
+    'setup': setup._fields(),
+    'roundIndex': roundIndex,
+    'totals': [...totals],
+    'phase': phase.name,
+    'hands': [for (final hand in hands) cardsToJson(hand)],
+    'grandTichuDecided': [...grandTichuDecided],
+    'calls': [for (final call in calls) call.name],
+    'exchanges': [
+      for (final cards in exchanges) cards == null ? null : cardsToJson(cards),
+    ],
+    'turn': turn,
+    'trick': [for (final play in trick) play.toJson()],
+    'passes': [...passes],
+    'won': [for (final pile in won) cardsToJson(pile)],
+    'wish': wish,
+    'finishOrder': [...finishOrder],
+    'result': result?.toJson(),
+    'readyForNextRound': [...readyForNextRound],
+  };
 
   /// The team that won the match (0 or 1) at [Phase.matchEnd], else null.
   int? get winningTeam =>
@@ -316,3 +482,15 @@ final class GameState {
 }
 
 const Object _keep = Object();
+
+/// Reads [json] as a seat number.
+int _seat(Object? json, String what) =>
+    jsonInteger(json, what, min: 0, max: seatCount - 1);
+
+/// Reads the field [key] of [object] as one whole number for each team.
+List<int> _teamPoints(JsonObject object, String key) => jsonListOf(
+  object.value(key),
+  '${object.what}.$key',
+  jsonInteger,
+  length: 2,
+);

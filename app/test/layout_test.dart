@@ -180,8 +180,6 @@ void main() {
           }
           await tester.tap(find.byKey(const Key('leave')));
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('leave-confirm')));
-          await tester.pumpAndSettle();
         }
       });
     }
@@ -217,8 +215,6 @@ void main() {
       await tester.tap(find.byKey(const Key('leave')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const Key('leave-confirm')));
-      await tester.pumpAndSettle();
     }
   });
 
@@ -237,8 +233,6 @@ void main() {
         expect(tester.takeException(), isNull);
       }
       await tester.tap(find.byKey(const Key('leave')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('leave-confirm')));
       await tester.pumpAndSettle();
     }
     // The name of a card is its label for a screen reader.

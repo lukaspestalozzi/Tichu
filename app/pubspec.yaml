@@ -14,6 +14,7 @@ dependencies:
     sdk: flutter
   intl: any
   material_ui: ^1.14.0
+  shared_preferences: ^2.5.6
   tichu_bots: ^0.1.0
   tichu_engine: ^0.1.0
   tichu_table: ^0.1.0

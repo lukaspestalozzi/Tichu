@@ -3,6 +3,12 @@
   "appTitle": "Tichu",
   "homeSubtitle": "Solo match against 3 bots",
   "newMatch": "New match",
+  "continueMatch": "Continue",
+  "replaceQuestion": "Start a new match?",
+  "replaceWarning": "The saved match is deleted.",
+  "replaceConfirm": "Yes",
+  "replaceCancel": "No",
+  "saveUnreadable": "The saved match could not be read and was deleted.",
 
   "seatYou": "You",
   "seatRight": "Right",
@@ -75,10 +81,6 @@
   "backToHome": "Back to the home screen",
 
   "leaveMatch": "Leave the match",
-  "leaveQuestion": "Leave the match?",
-  "leaveWarning": "The match is not saved.",
-  "leaveConfirm": "Leave",
-  "leaveCancel": "Stay",
 
   "cardMahJong": "Mah Jong",
   "cardDog": "Dog",

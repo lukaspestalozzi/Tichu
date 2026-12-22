@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/app_log.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/solo.dart';
+import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
@@ -34,7 +36,9 @@ void main() {
     addTearDown(tester.view.reset);
     final logged = appLog.lines.length;
 
-    // The app as it starts on a phone: the session of `newSoloSession`.
+    // The app as it starts on a phone: the session of `newSoloSession` and
+    // the storage on `shared_preferences`, here with nothing stored.
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const TichuApp(locale: Locale('en')));
     expect(find.text('Tichu'), findsOneWidget);
     await tester.tap(byKey('new-match'));
@@ -82,8 +86,13 @@ void main() {
     await tester.pumpWidget(
       TichuApp(
         locale: const Locale('en'),
-        newSession: () {
-          session = LocalGameSession.solo(seed: seed, log: log.add);
+        storage: MemoryStorage(),
+        newSession: (onSnapshot) {
+          session = LocalGameSession.solo(
+            seed: seed,
+            log: log.add,
+            onSnapshot: onSnapshot,
+          );
           record();
           session.addListener(record);
           return session;

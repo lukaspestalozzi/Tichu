@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:test/test.dart';
 import 'package:tichu_bots/tichu_bots.dart';
@@ -639,6 +640,299 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       expect(log, hasLength(1));
+    });
+  });
+  group('snapshots of a local game session (E01-REQ-37)', () {
+    test('onSnapshot gets the first snapshot in the constructor and one '
+        'after each accepted move, in order', () async {
+      final snapshots = <TableSnapshot>[];
+      final session = LocalGameSession.solo(
+        seed: 6,
+        targetPoints: 200,
+        botPace: Duration.zero,
+        onSnapshot: snapshots.add,
+      );
+      addTearDown(session.dispose);
+      // The first snapshot is there before the constructor returns.
+      expect(snapshots, hasLength(1));
+      expect(snapshots.single.stateVersion, 0);
+      expect(
+        snapshots.single.state,
+        newGame(const MatchSetup(seed: 6, targetPoints: 200)),
+      );
+      expect(snapshots.single.lastMove, isNull);
+
+      // At each view the newest snapshot is the one of that view: the
+      // session hands the snapshot out before it calls its listeners.
+      final player = ScriptedPlayer(
+        session,
+        onView: (view) {
+          expect(snapshots.last.stateVersion, view.stateVersion);
+        },
+      );
+      final last = await session.done;
+
+      expect(last.phase, Phase.matchEnd);
+      expect(snapshots.length, player.views.length);
+      for (var i = 0; i < snapshots.length; i++) {
+        expect(snapshots[i].stateVersion, i);
+        expect(snapshots[i].holders, session.view.holders);
+        // The view of the session is the view of seat 0 on the snapshot.
+        expect(player.views[i].view, viewFor(snapshots[i].state, 0));
+      }
+      expect(snapshots.last.state, last);
+      // The snapshot holds the full last move, also the exchange cards of
+      // a bot, which the view hides.
+      final exchange = snapshots.firstWhere(
+        (snapshot) =>
+            snapshot.lastMove?.seat == 1 &&
+            snapshot.lastMove?.move is ExchangeCards,
+      );
+      expect(player.views[exchange.stateVersion].lastMove!.move, isNull);
+    });
+
+    test('a disposed session hands out no snapshot', () async {
+      // The player sends a move and leaves, with the dispose a few
+      // microtasks after the move.
+      for (var gap = 0; gap < 8; gap++) {
+        final snapshots = <TableSnapshot>[];
+        final session = LocalGameSession.solo(
+          seed: 3,
+          botPace: Duration.zero,
+          onSnapshot: snapshots.add,
+        );
+        await settle();
+        // The 3 bots have answered "Grand Tichu?".
+        expect(snapshots, hasLength(4));
+        unawaited(session.send(const GrandTichuDecision(false)));
+        for (var i = 0; i < gap; i++) {
+          await Future<void>.microtask(() {});
+        }
+        final seen = snapshots.length;
+        session.dispose();
+        await session.done;
+        await settle();
+        expect(snapshots, hasLength(seen), reason: 'gap $gap');
+        // The last snapshot is the one of the last view.
+        expect(snapshots.last.stateVersion, session.view.stateVersion);
+      }
+    });
+  });
+
+  group('a session that goes on from a snapshot (E01-REQ-38)', () {
+    /// Plays the solo match with [seed] to its end and returns the JSON
+    /// text of each snapshot and the view of each state version.
+    Future<({List<String> texts, List<SessionView> views})> written(
+      int seed, {
+      int seat = 0,
+      String playerName = '',
+    }) async {
+      final texts = <String>[];
+      final session = LocalGameSession(
+        setup: MatchSetup(seed: seed, targetPoints: 200),
+        bots: {
+          for (var s = 0; s < seatCount; s++)
+            if (s != seat) s: randomSpec(seed, s),
+        },
+        seat: seat,
+        playerName: playerName,
+        botPace: Duration.zero,
+        onSnapshot: (snapshot) => texts.add(jsonEncode(snapshot.toJson())),
+      );
+      final player = ScriptedPlayer(session);
+      await session.done;
+      expect(texts.length, player.views.length);
+      return (texts: texts, views: player.views);
+    }
+
+    void expectSameView(SessionView actual, SessionView expected) {
+      expect(actual.stateVersion, expected.stateVersion);
+      expect(actual.seat, expected.seat);
+      expect(actual.view, expected.view);
+      expect(actual.holders, expected.holders);
+      expect(actual.legalMoves, expected.legalMoves);
+      expect(actual.lastMove, expected.lastMove);
+      expect(actual.mustAct, expected.mustAct);
+    }
+
+    test('a session that resumes from the JSON text of a snapshot in the '
+        'middle of a trick shows the same view as the session that wrote '
+        'it', () async {
+      final match = await written(14);
+      // In the middle of a trick: 2 plays lie on the table, and the player
+      // is at turn.
+      final start = match.views.indexWhere(
+        (view) =>
+            view.view.phase == Phase.playing &&
+            view.view.trick.length >= 2 &&
+            view.mustAct,
+      );
+      expect(start, greaterThan(0));
+      final expected = match.views[start];
+      expect(expected.view.hand, isNotEmpty);
+
+      final snapshots = <TableSnapshot>[];
+      final session = LocalGameSession.resume(
+        TableSnapshot.fromJson(jsonDecode(match.texts[start])),
+        botPace: Duration.zero,
+        onSnapshot: snapshots.add,
+      );
+      addTearDown(session.dispose);
+
+      // The same hand, trick, totals, holders, legal moves and last move,
+      // with the state version of the saved snapshot.
+      expect(session.seat, 0);
+      expectSameView(session.view, expected);
+      expect(session.view.stateVersion, start);
+      expect(session.view.view.trick, expected.view.trick);
+      expect(session.view.view.totals, expected.view.totals);
+      // The first snapshot of the resumed session is the saved one.
+      expect(snapshots, hasLength(1));
+      expect(jsonEncode(snapshots.single.toJson()), match.texts[start]);
+
+      // Play goes on to the end of the match, and the state version counts
+      // on.
+      final player = ScriptedPlayer(session);
+      final last = await session.done;
+      expect(last.phase, Phase.matchEnd);
+      for (var i = 0; i < player.views.length; i++) {
+        expect(player.views[i].stateVersion, start + i);
+        expect(snapshots[i].stateVersion, start + i);
+      }
+      expect(player.views.length, greaterThan(10));
+      await settle();
+      for (final (move, reason) in player.answers) {
+        expect(reason, isNull, reason: '$move');
+      }
+      expect(session.failure, isNull);
+    });
+
+    test('a session resumes in every phase with the view that was '
+        'saved', () async {
+      final match = await written(15);
+      final starts = <int>{
+        for (final phase in Phase.values)
+          match.views.indexWhere((view) => view.view.phase == phase),
+        // The exchange cards of a bot: the view hides them, the saved
+        // snapshot holds them.
+        match.views.indexWhere(
+          (view) => view.lastMove != null && view.lastMove!.move == null,
+        ),
+        match.views.indexWhere(
+          (view) => view.view.phase == Phase.playing && !view.mustAct,
+        ),
+      };
+      expect(starts, isNot(contains(-1)));
+      for (final start in starts) {
+        final session = LocalGameSession.resume(
+          TableSnapshot.fromJson(jsonDecode(match.texts[start])),
+          botPace: Duration.zero,
+        );
+        expectSameView(session.view, match.views[start]);
+        final player = ScriptedPlayer(session);
+        final last = await session.done;
+        expect(last.phase, Phase.matchEnd, reason: 'start $start');
+        expect(player.views.last.stateVersion, start + player.views.length - 1);
+        session.dispose();
+      }
+    });
+
+    test('the session plays the human seat of the snapshot, with its '
+        'name', () async {
+      final match = await written(16, seat: 2, playerName: 'Q');
+      final session = LocalGameSession.resume(
+        TableSnapshot.fromJson(jsonDecode(match.texts[30])),
+        botPace: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      expect(session.seat, 2);
+      expect(session.view.holders, [
+        BotHolder(randomSpec(16, 0)),
+        BotHolder(randomSpec(16, 1)),
+        const HumanHolder('Q'),
+        BotHolder(randomSpec(16, 3)),
+      ]);
+      expectSameView(session.view, match.views[30]);
+      ScriptedPlayer(session);
+      expect((await session.done).phase, Phase.matchEnd);
+    });
+
+    test('resume needs one human seat and 3 bot seats', () async {
+      final match = await written(17);
+      final snapshot = TableSnapshot.fromJson(jsonDecode(match.texts[10]));
+      TableSnapshot withHolders(List<SeatHolder> holders) => TableSnapshot(
+        stateVersion: snapshot.stateVersion,
+        state: snapshot.state,
+        holders: holders,
+        lastMove: snapshot.lastMove,
+      );
+      final bot = BotHolder(randomSpec(17, 1));
+      expect(
+        () => LocalGameSession.resume(withHolders([bot, bot, bot, bot])),
+        throwsArgumentError,
+      );
+      expect(
+        () => LocalGameSession.resume(
+          withHolders([const HumanHolder(''), bot, const HumanHolder(''), bot]),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => LocalGameSession.resume(
+          withHolders([const HumanHolder(''), bot, bot]),
+        ),
+        throwsArgumentError,
+      );
+      // An unknown bot id is a bug of the app: `createBot` throws.
+      expect(
+        () => LocalGameSession.resume(
+          withHolders([
+            const HumanHolder(''),
+            bot,
+            bot,
+            const BotHolder(BotSpec(botId: 'genius', seed: 1)),
+          ]),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('in a trick the first bot move comes one bot pace after the '
+        'start, in another phase at once', () async {
+      final match = await written(18);
+      // A bot is at turn in a trick.
+      final inTrick = match.views.indexWhere(
+        (view) => view.view.phase == Phase.playing && view.view.turn != 0,
+      );
+      final clock = FakeClock();
+      final session = LocalGameSession.resume(
+        TableSnapshot.fromJson(jsonDecode(match.texts[inTrick])),
+        createTimer: clock.createTimer,
+      );
+      addTearDown(session.dispose);
+      var views = 0;
+      session.addListener(() => views++);
+      await settle();
+      // The bot has its answer, and the pace holds it back.
+      expect(views, 0);
+      expect(session.view.stateVersion, inTrick);
+      expect(clock.hasTimers, isTrue);
+      clock.fireNext();
+      await settle();
+      expect(clock.now, const Duration(seconds: 1));
+      expect(views, greaterThan(0));
+      expect(session.view.stateVersion, greaterThan(inTrick));
+
+      // The bots have not answered "Grand Tichu?" yet: no wait.
+      final idle = FakeClock();
+      final early = LocalGameSession.resume(
+        TableSnapshot.fromJson(jsonDecode(match.texts[0])),
+        createTimer: idle.createTimer,
+      );
+      addTearDown(early.dispose);
+      await settle();
+      expect(early.view.stateVersion, 3);
+      expect(idle.hasTimers, isFalse);
     });
   });
 }

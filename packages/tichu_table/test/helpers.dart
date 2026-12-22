@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -256,4 +257,94 @@ class BlockingBot implements Bot {
     while (watch.elapsed < block) {}
     return Future.value(const GrandTichuDecision(true));
   }
+}
+
+/// [json] as it comes back from JSON text: what a decoder gets from the
+/// storage or from the link.
+Object? throughText(Object? json) => jsonDecode(jsonEncode(json));
+
+/// Every place in the JSON value [json], as the list of keys and indexes
+/// that leads to it. The value itself has the empty path.
+Iterable<List<Object>> pathsOf(Object? json) sync* {
+  yield const [];
+  if (json is Map<String, Object?>) {
+    for (final entry in json.entries) {
+      for (final path in pathsOf(entry.value)) {
+        yield [entry.key, ...path];
+      }
+    }
+  } else if (json is List<Object?>) {
+    for (var i = 0; i < json.length; i++) {
+      for (final path in pathsOf(json[i])) {
+        yield [i, ...path];
+      }
+    }
+  }
+}
+
+/// A deep copy of [json] with [value] at [path]. With [remove] the place
+/// is taken out of its map or list instead.
+Object? replaced(
+  Object? json,
+  List<Object> path,
+  Object? value, {
+  bool remove = false,
+}) {
+  if (path.isEmpty) return value;
+  final rest = path.sublist(1);
+  final last = rest.isEmpty && remove;
+  if (json is Map<String, Object?>) {
+    return {
+      for (final entry in json.entries)
+        if (entry.key != path.first)
+          entry.key: entry.value
+        else if (!last)
+          entry.key: replaced(entry.value, rest, value, remove: remove),
+    };
+  }
+  final list = json! as List<Object?>;
+  return [
+    for (var i = 0; i < list.length; i++)
+      if (i != path.first)
+        list[i]
+      else if (!last)
+        replaced(list[i], rest, value, remove: remove),
+  ];
+}
+
+/// Values that are wrong at most places of a JSON form.
+const List<Object?> junk = [
+  null,
+  true,
+  'x',
+  -1,
+  99,
+  1.5,
+  <Object?>[],
+  <String, Object?>{},
+  [1, 2, 3],
+  {'seat': 0},
+];
+
+/// Decodes [json] after each single change: one place removed, or one
+/// place replaced by a junk value. A decoder may accept a changed value;
+/// when it does not, it must throw a [FormatException] and nothing else.
+/// Returns the number of rejected values.
+int sweep(Object? json, Object? Function(Object? json) decode) {
+  var rejected = 0;
+  void attempt(Object? changed) {
+    try {
+      decode(throughText(changed));
+    } on FormatException {
+      rejected++;
+    }
+  }
+
+  for (final path in pathsOf(json)) {
+    if (path.isNotEmpty) attempt(replaced(json, path, null, remove: true));
+    for (final value in junk) {
+      attempt(replaced(json, path, value));
+    }
+  }
+  return rejected;
 }

@@ -224,7 +224,7 @@ Each decision was checked against the Passable and Good bounds of OKR-1 to OKR-6
 |---------|------------|
 | Names | Dart style: `lower_snake_case` files, `UpperCamelCase` types. Type names use the shared nouns of the PRD. Code and comments are in English. |
 | Seats and teams | Seats have the numbers 0 to 3 in play order. Seats 0 and 2 form one team, seats 1 and 3 the other. |
-| Match setup | One plain-data object holds target points, seed and the bot specification of each bot seat. The settings screen writes the defaults; the table reads the object at the start of a match. |
+| Match setup | One plain-data object holds the seed and the target points. The bot specification of each bot seat is not in the match setup: it lives in the holders of the table snapshot (AD-7), because `tichu_bots` depends on the engine. The settings screen writes the defaults; the table reads the match setup at the start of a match. |
 | Rejections | The engine returns a rejection as a value with a reason code. The app turns the reason code into text. |
 | Errors | An exception means a bug. No code catches an exception to continue silently. The simulation runner records the seed and fails. |
 | User-visible text | Every text is in `app_en.arb` and `app_de.arb` (Flutter `gen-l10n`). The packages return codes, never text. German uses Swiss spelling (ss, not ß). CI fails when a key lacks a translation. |
@@ -248,7 +248,7 @@ Versions were checked on 2026-12-22 against the Flutter release list and the pub
 | Dart pub workspace | Part of the Dart SDK; checked with `dart pub get` on Dart 3.14.3 |
 | `material_ui` | 1.14.0 (Flutter 3.50 deprecates `package:flutter/material.dart`) |
 | `flutter_localizations`, `intl` | The versions that Flutter 3.50.4 pins |
-| `shared_preferences` | 2.5.6 |
+| `shared_preferences` | 2.5.6, the version that pub resolves for `^2.5.6` in the workspace |
 | `universal_ble` | 3.5.1 (the prototype was built with 3.4.2); E03 pins the version at its start |
 | `test` | 1.32.0, the version that `flutter_test` of Flutter 3.50.4 allows in the workspace |
 | `lints`, `flutter_lints` | 6.1.0, 6.0.0 |
@@ -310,10 +310,10 @@ No contract file exists yet. The owning epic writes each contract in its own des
 
 | Contract | Status | Owning epic | Canonical path |
 |----------|--------|-------------|----------------|
-| Engine API: game state, move, `apply`, legal moves, fallback move, seat view | Planned | E01 | `packages/tichu_engine/lib/tichu_engine.dart` |
-| JSON form of game state, move and match setup | Planned | E01 | `packages/tichu_engine/` |
-| Bot interface and bot specification | Planned | E01 (E02 extends) | `packages/tichu_bots/lib/tichu_bots.dart` |
-| Game session and table snapshot | Planned | E01 | `packages/tichu_table/lib/tichu_table.dart` |
+| Engine API: game state, move, `apply`, legal moves, fallback move, seat view | Built | E01 | `packages/tichu_engine/lib/tichu_engine.dart` |
+| JSON form of game state, move and match setup (schema version 1) | Built | E01 | `packages/tichu_engine/lib/src/json.dart` and the `toJson` / `fromJson` of each type |
+| Bot interface and bot specification | Built | E01 (E02 extends) | `packages/tichu_bots/lib/tichu_bots.dart` |
+| Game session and table snapshot, with the JSON form of the snapshot (schema version 1) | Built | E01 | `packages/tichu_table/lib/tichu_table.dart` |
 | Link interface and table protocol | Planned | E03 | `packages/tichu_table/` |
 
 ## Capability map

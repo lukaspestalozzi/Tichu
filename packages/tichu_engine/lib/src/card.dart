@@ -1,3 +1,5 @@
+import 'json.dart';
+
 /// The four suits of the suit cards.
 enum Suit { jade, sword, pagoda, star }
 
@@ -33,6 +35,12 @@ final class Card implements Comparable<Card> {
     }
     throw FormatException('Not a card', text);
   }
+
+  /// Reads the JSON form that [toJson] writes: the id of the card.
+  ///
+  /// Throws a [FormatException] when [json] is not a whole number from 0
+  /// to 55.
+  factory Card.fromJson(Object? json) => cardFromJson(json, 'card');
 
   /// Number of cards in the deck.
   static const int count = 56;
@@ -91,6 +99,9 @@ final class Card implements Comparable<Card> {
       _ => 16,
     };
   }
+
+  /// The JSON form of the card: its [id].
+  int toJson() => id;
 
   /// Orders cards by [id].
   @override

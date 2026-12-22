@@ -1,30 +1,89 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu_table/tichu_table.dart' show GameSession;
+import 'package:tichu_table/tichu_table.dart' show GameSession, TableSnapshot;
 
+import 'app_log.dart';
 import 'home_screen.dart';
 import 'l10n/app_localizations.dart';
+import 'saved_match.dart';
 import 'solo.dart';
+import 'storage.dart';
 
-/// Makes the game session of a new match.
-typedef SessionFactory = GameSession Function();
+/// Gets each table snapshot of a solo match: the place where the app saves
+/// the match.
+typedef SnapshotSink = void Function(TableSnapshot snapshot);
+
+/// Makes the game session of a new match. The session passes each table
+/// snapshot to [onSnapshot].
+typedef SessionFactory = GameSession Function(SnapshotSink onSnapshot);
+
+/// Makes the game session that goes on from [snapshot], the saved match.
+/// The session passes each table snapshot to [onSnapshot].
+typedef ResumeFactory = GameSession Function(
+  TableSnapshot snapshot,
+  SnapshotSink onSnapshot,
+);
 
 /// The Tichu app: the home screen, and the match screen on top of it.
-class TichuApp extends StatelessWidget {
-  /// The app. A test passes its own [newSession] and a fixed [locale].
-  const TichuApp({super.key, this.newSession = newSoloSession, this.locale});
+///
+/// The app owns the store of the saved match. It reads the saved match at
+/// its start, and the home screen offers "Continue" when the read is done.
+class TichuApp extends StatefulWidget {
+  /// The app. A test passes its own [newSession] and [resumeSession], a
+  /// [storage] in memory and a fixed [locale].
+  const TichuApp({
+    super.key,
+    this.newSession = newSoloSession,
+    this.resumeSession = resumeSoloSession,
+    this.storage = const SharedPreferencesStorage(),
+    this.locale,
+  });
 
-  /// Called at each tap on "New match".
+  /// Called at each start of a new match.
   final SessionFactory newSession;
+
+  /// Called at each tap on "Continue".
+  final ResumeFactory resumeSession;
+
+  /// Where the app keeps the saved match.
+  final AppStorage storage;
 
   /// Null for the language of the phone.
   final Locale? locale;
+
+  @override
+  State<TichuApp> createState() => _TichuAppState();
+}
+
+class _TichuAppState extends State<TichuApp> {
+  late SavedMatchStore _savedMatch;
+
+  @override
+  void initState() {
+    super.initState();
+    _savedMatch = SavedMatchStore(widget.storage, log: appLog.add);
+  }
+
+  @override
+  void didUpdateWidget(TichuApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.storage, oldWidget.storage)) {
+      _savedMatch.dispose();
+      _savedMatch = SavedMatchStore(widget.storage, log: appLog.add);
+    }
+  }
+
+  @override
+  void dispose() {
+    _savedMatch.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
-      locale: locale,
+      locale: widget.locale,
       // German for a phone set to German, English for every other phone
       // (E01-REQ-35). Only the first language of the phone counts: Flutter
       // itself would also take German from a later place in the list.
@@ -40,7 +99,11 @@ class TichuApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFF1B5E20),
         visualDensity: VisualDensity.compact,
       ),
-      home: HomeScreen(newSession: newSession),
+      home: HomeScreen(
+        newSession: widget.newSession,
+        resumeSession: widget.resumeSession,
+        savedMatch: _savedMatch,
+      ),
     );
   }
 }

@@ -47,18 +47,114 @@ final class LocalGameSession implements GameSession {
   /// [bots] names the bot of each other seat. [playerName] is the name in
   /// the holder of [seat]. The session calls [log] with each log line of
   /// the table and [createTimer] for each wait of the bot pace.
+  ///
+  /// The session calls [onSnapshot] with each table snapshot: the first one
+  /// in the constructor, and one after each accepted move. The app saves
+  /// the match there (AD-8). A screen reads [view] and never the snapshot:
+  /// the snapshot holds the cards of every seat.
   LocalGameSession({
     required MatchSetup setup,
     required Map<int, BotSpec> bots,
-    this.seat = 0,
+    int seat = 0,
     String playerName = '',
-    this.botPace = defaultBotPace,
-    this.botTimeLimit = Table.defaultBotTimeLimit,
+    Duration botPace = defaultBotPace,
+    Duration botTimeLimit = Table.defaultBotTimeLimit,
     Duration? botBudget,
     BotFactory botFactory = createBot,
-    this.createTimer = Timer.new,
+    TimerFactory createTimer = Timer.new,
     void Function(String line)? log,
+    void Function(TableSnapshot snapshot)? onSnapshot,
+  }) : this._(
+         setup: setup,
+         bots: bots,
+         seat: seat,
+         playerName: playerName,
+         botPace: botPace,
+         botTimeLimit: botTimeLimit,
+         botBudget: botBudget,
+         botFactory: botFactory,
+         createTimer: createTimer,
+         log: log,
+         onSnapshot: onSnapshot,
+       );
+
+  /// A session that goes on from [snapshot]: a saved match (E01-REQ-38).
+  ///
+  /// [snapshot] must hold one human seat and a bot at each other seat. The
+  /// session plays the human seat. Its first view shows [snapshot] with
+  /// the same state version, and the state version counts on from there.
+  /// Each bot is built again from its specification in [snapshot]. In the
+  /// phases `playing` and `dragonGift` the first bot move comes [botPace]
+  /// after the start, so the player sees the table as it was saved.
+  ///
+  /// The other parameters are those of [LocalGameSession.new].
+  factory LocalGameSession.resume(
+    TableSnapshot snapshot, {
+    Duration botPace = defaultBotPace,
+    Duration botTimeLimit = Table.defaultBotTimeLimit,
+    Duration? botBudget,
+    BotFactory botFactory = createBot,
+    TimerFactory createTimer = Timer.new,
+    void Function(String line)? log,
+    void Function(TableSnapshot snapshot)? onSnapshot,
   }) {
+    int? seat;
+    var playerName = '';
+    final bots = <int, BotSpec>{};
+    for (var s = 0; s < snapshot.holders.length; s++) {
+      switch (snapshot.holders[s]) {
+        case HumanHolder(:final name):
+          if (seat != null) {
+            throw ArgumentError.value(
+              snapshot,
+              'snapshot',
+              'must hold one human seat, and the seats $seat and $s are',
+            );
+          }
+          seat = s;
+          playerName = name;
+        case BotHolder(:final spec):
+          bots[s] = spec;
+      }
+    }
+    if (seat == null || bots.length != seatCount - 1) {
+      throw ArgumentError.value(
+        snapshot,
+        'snapshot',
+        'must hold one human seat and 3 bot seats',
+      );
+    }
+    return LocalGameSession._(
+      resumeFrom: snapshot,
+      bots: bots,
+      seat: seat,
+      playerName: playerName,
+      botPace: botPace,
+      botTimeLimit: botTimeLimit,
+      botBudget: botBudget,
+      botFactory: botFactory,
+      createTimer: createTimer,
+      log: log,
+      onSnapshot: onSnapshot,
+    );
+  }
+
+  /// Builds the drivers and the table and starts the match: a new one from
+  /// [setup], or the match of [resumeFrom].
+  LocalGameSession._({
+    required Map<int, BotSpec> bots,
+    required this.seat,
+    required String playerName,
+    required this.botPace,
+    required this.botTimeLimit,
+    required Duration? botBudget,
+    required BotFactory botFactory,
+    required this.createTimer,
+    required void Function(String line)? log,
+    required void Function(TableSnapshot snapshot)? onSnapshot,
+    MatchSetup? setup,
+    TableSnapshot? resumeFrom,
+  }) : _onTableSnapshot = onSnapshot {
     RangeError.checkValueInInterval(seat, 0, seatCount - 1, 'seat');
     if (botPace.isNegative) {
       throw ArgumentError.value(botPace, 'botPace', 'must not be negative');
@@ -78,22 +174,37 @@ final class LocalGameSession implements GameSession {
     if (bots.length != seatCount - 1) {
       throw ArgumentError.value(bots, 'bots', 'must name 3 bot seats');
     }
-    _table = Table(
-      setup: setup,
-      drivers: drivers,
-      // The pace wait is part of each bot request of the table.
-      botTimeLimit: botTimeLimit + botPace,
-      botBudget:
-          botBudget ??
-          (botTimeLimit < Table.defaultBotBudget
-              ? botTimeLimit
-              : Table.defaultBotBudget),
-      onSnapshot: _onSnapshot,
-      log: log,
-    );
+    // The pace wait is part of each bot request of the table.
+    final tableTimeLimit = botTimeLimit + botPace;
+    final tableBudget =
+        botBudget ??
+        (botTimeLimit < Table.defaultBotBudget
+            ? botTimeLimit
+            : Table.defaultBotBudget);
+    _table = resumeFrom == null
+        ? Table(
+            setup: setup!,
+            drivers: drivers,
+            botTimeLimit: tableTimeLimit,
+            botBudget: tableBudget,
+            onSnapshot: _onSnapshot,
+            log: log,
+          )
+        : Table.resume(
+            snapshot: resumeFrom,
+            drivers: drivers,
+            botTimeLimit: tableTimeLimit,
+            botBudget: tableBudget,
+            onSnapshot: _onSnapshot,
+            log: log,
+          );
     final first = _table.snapshot;
     _state = first.state;
     _view = SessionView.of(first, seat);
+    // A resumed match in the middle of a round: the player sees the saved
+    // table for the bot pace before the first bot move.
+    if (_isPaced(first.state.phase)) _closeGate();
+    _onTableSnapshot?.call(first);
     done = _table.run().then(
       (state) {
         _ended = true;
@@ -128,6 +239,7 @@ final class LocalGameSession implements GameSession {
     Duration botPace = defaultBotPace,
     TimerFactory createTimer = Timer.new,
     void Function(String line)? log,
+    void Function(TableSnapshot snapshot)? onSnapshot,
   }) => LocalGameSession(
     setup: MatchSetup(seed: seed, targetPoints: targetPoints),
     bots: {
@@ -138,6 +250,7 @@ final class LocalGameSession implements GameSession {
     botPace: botPace,
     createTimer: createTimer,
     log: log,
+    onSnapshot: onSnapshot,
   );
 
   /// How long a player sees a bot move before the next bot move.
@@ -164,6 +277,9 @@ final class LocalGameSession implements GameSession {
 
   /// Starts each wait of the bot pace.
   final TimerFactory createTimer;
+
+  /// Gets each table snapshot, see [LocalGameSession.new].
+  final void Function(TableSnapshot snapshot)? _onTableSnapshot;
 
   late final Table _table;
   late final _HumanDriver _human;
@@ -258,8 +374,12 @@ final class LocalGameSession implements GameSession {
   void _onSnapshot(TableSnapshot snapshot) {
     // `run` publishes the first snapshot again.
     if (snapshot.stateVersion == _view.stateVersion) return;
+    // A disposed session shows and saves nothing more. The table can still
+    // apply one move in the moment of its stop.
+    if (_disposed) return;
     _state = snapshot.state;
     _view = SessionView.of(snapshot, seat);
+    _onTableSnapshot?.call(snapshot);
 
     if (_sends.isNotEmpty) {
       final pending = _sends.first;
@@ -280,8 +400,7 @@ final class LocalGameSession implements GameSession {
       }
     }
 
-    final phase = snapshot.state.phase;
-    if (phase == Phase.playing || phase == Phase.dragonGift) {
+    if (_isPaced(snapshot.state.phase)) {
       _closeGate();
     } else {
       _openGate();
@@ -295,6 +414,10 @@ final class LocalGameSession implements GameSession {
 
   // -------------------------------------------------------------------------
   // Bot pace
+
+  /// True for the phases in which a bot move waits for the pace.
+  static bool _isPaced(Phase phase) =>
+      phase == Phase.playing || phase == Phase.dragonGift;
 
   /// Starts the wait of the bot pace, from now.
   ///

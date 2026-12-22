@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:test/test.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -576,6 +578,148 @@ void main() {
       }
       expect(human.requests.first.stateVersion, lessThan(20));
       expect(human.requests.last.stateVersion, greaterThan(61));
+    });
+  });
+  group('a table that goes on from a snapshot (AD-5, AD-8)', () {
+    test('a resumed table plays the match to its end and counts the state '
+        'version on', () async {
+      const seed = 31;
+      final written = <TableSnapshot>[];
+      await runMatch(
+        setup: shortMatch(seed),
+        drivers: randomDrivers(seed),
+        onSnapshot: written.add,
+      );
+      // One start in each phase, and one in the middle of a trick.
+      final starts = <int>{
+        for (final phase in Phase.values)
+          written.indexWhere((snapshot) => snapshot.state.phase == phase),
+        written.indexWhere((snapshot) => snapshot.state.trick.length >= 2),
+        written.length - 2,
+      };
+      expect(starts, isNot(contains(-1)));
+      expect(starts.length, greaterThanOrEqualTo(6));
+
+      for (final start in starts) {
+        // The saved match: the JSON text of the snapshot.
+        final text = jsonEncode(written[start].toJson());
+        final saved = TableSnapshot.fromJson(jsonDecode(text));
+        final snapshots = <TableSnapshot>[];
+        final table = Table.resume(
+          snapshot: saved,
+          drivers: randomDrivers(seed),
+          onSnapshot: snapshots.add,
+        );
+        expect(table.snapshot, written[start]);
+        final last = await table.run();
+
+        expect(last.phase, Phase.matchEnd, reason: 'start $start');
+        expect(table.faults, isEmpty);
+        // The first snapshot is the saved one, with its state version and
+        // its last move. Each accepted move adds 1.
+        expect(snapshots.first, written[start]);
+        expect(snapshots.first.lastMove, written[start].lastMove);
+        for (var i = 0; i < snapshots.length; i++) {
+          expect(snapshots[i].stateVersion, start + i, reason: 'start $start');
+          expect(snapshots[i].holders, written[start].holders);
+          expect(snapshots[i].state.setup, shortMatch(seed));
+        }
+        // Each state comes from the state before it through `apply`.
+        for (var i = 1; i < snapshots.length; i++) {
+          final move = snapshots[i].lastMove!;
+          expect(
+            snapshots[i].state,
+            applied(snapshots[i - 1].state, move.seat, move.move!),
+            reason: 'start $start, snapshot $i',
+          );
+        }
+        expect(snapshots.last.state, same(last));
+        if (written[start].state.phase == Phase.matchEnd) {
+          // Nothing to play: the saved snapshot is the only one.
+          expect(snapshots, hasLength(1));
+        } else {
+          expect(snapshots.length, greaterThan(1));
+        }
+      }
+    });
+
+    test('a table of 4 bots that resumes from the same snapshot twice plays '
+        'the same match twice', () async {
+      final written = <TableSnapshot>[];
+      await runMatch(
+        setup: shortMatch(32),
+        drivers: randomDrivers(32),
+        onSnapshot: written.add,
+      );
+      Future<List<TableSnapshot>> resume() async {
+        final snapshots = <TableSnapshot>[];
+        await Table.resume(
+          snapshot: TableSnapshot.fromJson(throughText(written[50].toJson())),
+          drivers: randomDrivers(32),
+          onSnapshot: snapshots.add,
+        ).run();
+        return snapshots;
+      }
+
+      final first = await resume();
+      expect(await resume(), first);
+      expect(first.last.state.phase, Phase.matchEnd);
+    });
+
+    test('the holders of the drivers must equal the holders of the '
+        'snapshot', () async {
+      final written = <TableSnapshot>[];
+      await runMatch(
+        setup: shortMatch(33),
+        drivers: [
+          ScriptedHuman('Q'),
+          for (var seat = 1; seat < seatCount; seat++)
+            BotDriver.fromSpec(randomSpec(33, seat)),
+        ],
+        maxRounds: 1,
+        onSnapshot: written.add,
+      );
+      final snapshot = written[20];
+      List<SeatDriver> drivers({String name = 'Q', int botSeed = 33}) => [
+        ScriptedHuman(name),
+        for (var seat = 1; seat < seatCount; seat++)
+          BotDriver.fromSpec(randomSpec(botSeed, seat)),
+      ];
+
+      // The same players: the match goes on.
+      final table = Table.resume(snapshot: snapshot, drivers: drivers());
+      expect(table.snapshot, snapshot);
+      expect((await table.run()).phase, Phase.matchEnd);
+
+      expect(
+        () => Table.resume(
+          snapshot: snapshot,
+          drivers: drivers(name: 'R'),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => Table.resume(snapshot: snapshot, drivers: drivers(botSeed: 34)),
+        throwsArgumentError,
+      );
+      expect(
+        () => Table.resume(snapshot: snapshot, drivers: randomDrivers(33)),
+        throwsArgumentError,
+      );
+      expect(
+        () =>
+            Table.resume(snapshot: snapshot, drivers: drivers().sublist(0, 3)),
+        throwsArgumentError,
+      );
+      expect(
+        () => Table.resume(
+          snapshot: snapshot,
+          drivers: drivers(),
+          botTimeLimit: const Duration(seconds: 1),
+          botBudget: const Duration(seconds: 2),
+        ),
+        throwsArgumentError,
+      );
     });
   });
 }

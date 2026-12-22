@@ -1,12 +1,55 @@
 import 'card.dart';
 import 'game_state.dart';
+import 'json.dart';
 import 'util.dart';
 
 /// Something that a seat proposes to the engine. Moves are plain values:
 /// two moves with the same content are equal.
+///
+/// The JSON form of a move (AD-8) is an object with the schema version of
+/// the engine, a `type` field and the fields of the move. A card is its id.
 sealed class Move {
   const Move();
+
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for an unknown schema version, an unknown
+  /// type and malformed input: a missing field, a wrong type, an unknown
+  /// card id, a seat that is not 0 to 3, a rank that is not 2 to 14. The
+  /// decoder does not check the rules: `apply` does.
+  factory Move.fromJson(Object? json) {
+    final object = JsonObject(json, 'move')
+      ..checkSchemaVersion(engineSchemaVersion);
+    final type = object.string('type');
+    return switch (type) {
+      GrandTichuDecision._type => GrandTichuDecision(object.boolean('call')),
+      CallTichu._type => const CallTichu(),
+      ExchangeCards._type => ExchangeCards(
+        cardsFromJson(object.value('cards'), 'move.cards'),
+      ),
+      PlayCards._type => PlayCards(
+        cardsFromJson(object.value('cards'), 'move.cards'),
+        phoenixAs: object.integerOrNull('phoenixAs', min: 2, max: Card.aceRank),
+        wish: object.integerOrNull('wish', min: 2, max: Card.aceRank),
+      ),
+      Pass._type => const Pass(),
+      GiveDragonTrick._type => GiveDragonTrick(
+        object.integer('toSeat', min: 0, max: seatCount - 1),
+      ),
+      StartNextRound._type => const StartNextRound(),
+      _ => throw FormatException('move: unknown type $type'),
+    };
+  }
+
+  /// The JSON form of the move, with the schema version of the engine.
+  Map<String, Object?> toJson();
 }
+
+/// The JSON form of a move with the type name [type] and its [fields].
+Map<String, Object?> _moveJson(
+  String type, [
+  Map<String, Object?> fields = const {},
+]) => {schemaVersionKey: engineSchemaVersion, 'type': type, ...fields};
 
 /// The answer of a seat to "Grand Tichu?" after its first 8 cards.
 final class GrandTichuDecision extends Move {
@@ -14,6 +57,11 @@ final class GrandTichuDecision extends Move {
 
   /// True to call Grand Tichu, false to decline.
   final bool call;
+
+  static const String _type = 'grandTichuDecision';
+
+  @override
+  Map<String, Object?> toJson() => _moveJson(_type, {'call': call});
 
   @override
   bool operator ==(Object other) =>
@@ -29,6 +77,11 @@ final class GrandTichuDecision extends Move {
 /// A Tichu call.
 final class CallTichu extends Move {
   const CallTichu();
+
+  static const String _type = 'callTichu';
+
+  @override
+  Map<String, Object?> toJson() => _moveJson(_type);
 
   @override
   bool operator ==(Object other) => other is CallTichu;
@@ -47,6 +100,12 @@ final class ExchangeCards extends Move {
   /// The card for the next seat in play order, the card for the partner and
   /// the card for the previous seat, in this order.
   final List<Card> cards;
+
+  static const String _type = 'exchangeCards';
+
+  @override
+  Map<String, Object?> toJson() =>
+      _moveJson(_type, {'cards': cardsToJson(cards)});
 
   @override
   bool operator ==(Object other) =>
@@ -78,6 +137,15 @@ final class PlayCards extends Move {
   /// carry a wish. Null for no wish.
   final int? wish;
 
+  static const String _type = 'playCards';
+
+  @override
+  Map<String, Object?> toJson() => _moveJson(_type, {
+    'cards': cardsToJson(cards),
+    'phoenixAs': phoenixAs,
+    'wish': wish,
+  });
+
   @override
   bool operator ==(Object other) =>
       other is PlayCards &&
@@ -100,6 +168,11 @@ final class PlayCards extends Move {
 final class Pass extends Move {
   const Pass();
 
+  static const String _type = 'pass';
+
+  @override
+  Map<String, Object?> toJson() => _moveJson(_type);
+
   @override
   bool operator ==(Object other) => other is Pass;
 
@@ -117,6 +190,11 @@ final class GiveDragonTrick extends Move {
 
   final int toSeat;
 
+  static const String _type = 'giveDragonTrick';
+
+  @override
+  Map<String, Object?> toJson() => _moveJson(_type, {'toSeat': toSeat});
+
   @override
   bool operator ==(Object other) =>
       other is GiveDragonTrick && other.toSeat == toSeat;
@@ -133,6 +211,11 @@ final class GiveDragonTrick extends Move {
 /// sent this move.
 final class StartNextRound extends Move {
   const StartNextRound();
+
+  static const String _type = 'startNextRound';
+
+  @override
+  Map<String, Object?> toJson() => _moveJson(_type);
 
   @override
   bool operator ==(Object other) => other is StartNextRound;
