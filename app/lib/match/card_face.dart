@@ -17,6 +17,8 @@ class CardFace extends StatelessWidget {
     required this.card,
     this.width = baseWidth,
     this.marked = false,
+    this.dimmed = false,
+    this.inView = 1,
   });
 
   static const double baseWidth = 52;
@@ -31,6 +33,19 @@ class CardFace extends StatelessWidget {
   /// Draws a coloured border, for a card that the player got in the
   /// exchange.
   final bool marked;
+
+  /// Draws the card grey and pale, for a hand card that fits no legal play
+  /// with the selected cards. The card stays opaque: a card under it does
+  /// not shine through.
+  final bool dimmed;
+
+  /// The part of the width, from the left edge, that stays in view when
+  /// another card lies on this one: 1 for a card with nothing on it. The
+  /// rank of a suit card shrinks to that part, so a 10 does not read as
+  /// a 1.
+  final double inView;
+
+  static const Color _dimColour = Color(0xA6B0B0B0);
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +62,7 @@ class CardFace extends StatelessWidget {
             width: baseWidth,
             height: baseHeight,
             child: DecoratedBox(
+              position: DecorationPosition.background,
               decoration: BoxDecoration(
                 color: _background(card),
                 borderRadius: BorderRadius.circular(6),
@@ -57,11 +73,26 @@ class CardFace extends StatelessWidget {
                   width: marked ? 3 : 1,
                 ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: card.isSuited
-                    ? _SuitedFace(card: card, rank: rankText(l10n, card.rank))
-                    : _SpecialFace(card: card, name: cardName(l10n, card)),
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  color: dimmed ? _dimColour : null,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: card.isSuited
+                      ? _SuitedFace(
+                          card: card,
+                          rank: rankText(l10n, card.rank),
+                          // Without the padding and the edge of the next
+                          // card.
+                          rankRoom: inView >= 1
+                              ? null
+                              : math.max(4, baseWidth * inView - 6),
+                        )
+                      : _SpecialFace(card: card, name: cardName(l10n, card)),
+                ),
               ),
             ),
           ),
@@ -88,15 +119,31 @@ Color suitColor(Suit suit) => switch (suit) {
 };
 
 class _SuitedFace extends StatelessWidget {
-  const _SuitedFace({required this.card, required this.rank});
+  const _SuitedFace({required this.card, required this.rank, this.rankRoom});
 
   final Card card;
   final String rank;
+
+  /// The width for the rank, or null when the whole card is in view.
+  final double? rankRoom;
 
   @override
   Widget build(BuildContext context) {
     final suit = card.suit!;
     final color = suitColor(suit);
+    final room = rankRoom;
+    final Widget rankLabel = Text(
+      rank,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.clip,
+      style: TextStyle(
+        fontSize: 22,
+        height: 1,
+        fontWeight: FontWeight.w700,
+        color: color,
+      ),
+    );
     return Stack(
       children: [
         Align(
@@ -105,18 +152,18 @@ class _SuitedFace extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                rank,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.clip,
-                style: TextStyle(
-                  fontSize: 22,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  color: color,
+              if (room == null)
+                rankLabel
+              else
+                SizedBox(
+                  width: room,
+                  height: 22,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: rankLabel,
+                  ),
                 ),
-              ),
               const SizedBox(height: 2),
               CustomPaint(
                 size: const Size.square(16),

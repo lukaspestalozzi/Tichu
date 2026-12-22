@@ -9,43 +9,10 @@ import 'seat_driver.dart';
 /// The schema version of the JSON form of a table snapshot (AD-8). The
 /// game state and the move inside a snapshot carry the schema version of
 /// the engine. A decoder accepts this value only.
-const int tableSchemaVersion = 1;
-
-/// A move and the seat that made it.
-final class SeatMove {
-  const SeatMove(this.seat, this.move);
-
-  /// Reads the JSON form that [toJson] writes.
-  ///
-  /// Throws a [FormatException] for malformed input.
-  factory SeatMove.fromJson(Object? json) {
-    final object = JsonObject(json, 'seat move');
-    final move = object.value('move');
-    return SeatMove(
-      object.integer('seat', min: 0, max: seatCount - 1),
-      move == null ? null : Move.fromJson(move),
-    );
-  }
-
-  final int seat;
-
-  /// The move. Null in a view for a seat that may not see it: the exchange
-  /// cards of another seat.
-  final Move? move;
-
-  /// The JSON form: the seat and the JSON form of the move, or null.
-  Map<String, Object?> toJson() => {'seat': seat, 'move': move?.toJson()};
-
-  @override
-  bool operator ==(Object other) =>
-      other is SeatMove && other.seat == seat && other.move == move;
-
-  @override
-  int get hashCode => Object.hash(seat, move);
-
-  @override
-  String toString() => 'SeatMove(seat $seat, $move)';
-}
+///
+/// Version 2: a snapshot holds no last move. The game state keeps the
+/// finished tricks of the round, which carry what a screen needs of it.
+const int tableSchemaVersion = 2;
 
 /// What every phone shows of a table: the game state, who holds each seat,
 /// and a version number that grows with every change (AD-5).
@@ -57,7 +24,6 @@ final class TableSnapshot {
     required this.stateVersion,
     required this.state,
     required this.holders,
-    this.lastMove,
   });
 
   /// Reads the JSON form that [toJson] writes.
@@ -71,7 +37,6 @@ final class TableSnapshot {
     const what = 'table snapshot';
     final object = JsonObject(json, what)
       ..checkSchemaVersion(tableSchemaVersion);
-    final lastMove = object.value('lastMove');
     return TableSnapshot(
       stateVersion: object.integer('stateVersion', min: 0),
       state: GameState.fromJson(object.value('state')),
@@ -81,7 +46,6 @@ final class TableSnapshot {
         (json, _) => SeatHolder.fromJson(json),
         length: seatCount,
       ),
-      lastMove: lastMove == null ? null : SeatMove.fromJson(lastMove),
     );
   }
 
@@ -94,12 +58,6 @@ final class TableSnapshot {
   /// The holder of each seat: a human name or a bot specification.
   final List<SeatHolder> holders;
 
-  /// The accepted move that made [state]. Null for the first snapshot and
-  /// for a snapshot after a change of a seat holder. A screen shows it
-  /// where the game state keeps no trace of the move: a led Dog, the pass
-  /// that ends a trick, the last play of a round.
-  final SeatMove? lastMove;
-
   /// The JSON form of the snapshot, with the schema version of the table
   /// form: plain maps, lists, numbers, strings, booleans and null, so
   /// `jsonEncode` needs no helper. The game state in it carries the schema
@@ -109,7 +67,6 @@ final class TableSnapshot {
     'stateVersion': stateVersion,
     'state': state.toJson(),
     'holders': [for (final holder in holders) holder.toJson()],
-    'lastMove': lastMove?.toJson(),
   };
 
   @override
@@ -117,7 +74,6 @@ final class TableSnapshot {
     if (other is! TableSnapshot ||
         other.stateVersion != stateVersion ||
         other.state != state ||
-        other.lastMove != lastMove ||
         other.holders.length != holders.length) {
       return false;
     }
@@ -128,8 +84,7 @@ final class TableSnapshot {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(stateVersion, state, lastMove, Object.hashAll(holders));
+  int get hashCode => Object.hash(stateVersion, state, Object.hashAll(holders));
 
   @override
   String toString() =>
@@ -240,8 +195,8 @@ final class Table {
   /// A table for a match that goes on from [snapshot]: a saved match
   /// (AD-8).
   ///
-  /// The table starts with the game state, the state version and the last
-  /// move of [snapshot]. [run] publishes that snapshot first and then goes
+  /// The table starts with the game state and the state version of
+  /// [snapshot]. [run] publishes that snapshot first and then goes
   /// on; the state version counts on from there. [drivers] holds the driver
   /// of each seat. Their holders must equal the holders of [snapshot]: the
   /// same players go on. The other parameters are those of [Table.new].
@@ -259,7 +214,6 @@ final class Table {
   }) : this._(
          state: snapshot.state,
          version: snapshot.stateVersion,
-         lastMove: snapshot.lastMove,
          holders: snapshot.holders,
          drivers: drivers,
          botTimeLimit: botTimeLimit,
@@ -276,7 +230,6 @@ final class Table {
     required this.onSnapshot,
     required this.log,
     this._version = 0,
-    this._lastMove,
     List<SeatHolder>? holders,
   }) : botBudget =
            botBudget ??
@@ -333,7 +286,6 @@ final class Table {
 
   GameState _state;
   int _version;
-  SeatMove? _lastMove;
   bool _started = false;
   bool _stopped = false;
 
@@ -363,7 +315,6 @@ final class Table {
     holders: List<SeatHolder>.unmodifiable([
       for (final driver in _drivers) driver.holder,
     ]),
-    lastMove: _lastMove,
   );
 
   /// The bot faults of the match so far, oldest first.
@@ -414,7 +365,6 @@ final class Table {
     RangeError.checkValidIndex(seat, _drivers, 'seat');
     _cancel(seat);
     _drivers[seat] = driver;
-    _lastMove = null;
     _version++;
     _publish();
     _interrupt();
@@ -482,7 +432,7 @@ final class Table {
       final result = apply(state, seat, move);
       switch (result) {
         case Accepted():
-          _advance(result.state, SeatMove(seat, move));
+          _advance(result.state);
           return;
         case Rejected():
           // Back to the driver, and the wait goes on.
@@ -508,7 +458,7 @@ final class Table {
       final result = apply(_state, seat, move);
       switch (result) {
         case Accepted():
-          _advance(result.state, SeatMove(seat, move));
+          _advance(result.state);
           return true;
         case Rejected():
           _recordFault(
@@ -528,16 +478,15 @@ final class Table {
         '$result',
       );
     }
-    _advance(result.state, SeatMove(seat, fallback));
+    _advance(result.state);
     return true;
   }
 
   /// (4) The next game state: no request is open any more, and every phone
   /// gets a new snapshot.
-  void _advance(GameState next, SeatMove move) {
+  void _advance(GameState next) {
     _cancelAll();
     _state = next;
-    _lastMove = move;
     _version++;
     _publish();
   }

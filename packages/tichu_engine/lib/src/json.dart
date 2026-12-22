@@ -4,7 +4,9 @@ import 'card.dart';
 /// move and the match setup (AD-8). Each form carries it under
 /// [schemaVersionKey] when it stands alone. A decoder accepts this value
 /// only.
-const int engineSchemaVersion = 1;
+///
+/// Version 2: the game state holds the finished tricks of the round.
+const int engineSchemaVersion = 2;
 
 /// The key of the schema version in a JSON form.
 const String schemaVersionKey = 'schemaVersion';

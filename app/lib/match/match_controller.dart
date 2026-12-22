@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show GameSession, SeatHolder, SeatMove, SessionView;
+    show GameSession, SeatHolder, SessionView;
 
 /// What the play of the selected cards still needs from the player.
 final class PlayChoice {
@@ -36,7 +36,6 @@ final class PlayChoice {
 class MatchController extends ChangeNotifier {
   MatchController(this.session) {
     _stage = _stageOf(view);
-    _noteLastMove();
     session.addListener(_onView);
   }
 
@@ -57,15 +56,10 @@ class MatchController extends ChangeNotifier {
   /// The part of the match that the selection belongs to; see [_stageOf].
   late (int, Phase) _stage;
 
-  SeatMove? _lastTableMove;
-  int _lastTableMoveRound = -1;
-
-  /// The last play, pass or gift of a Dragon trick in this round, with its
-  /// seat. The screen shows it where the view keeps no trace of the move: a
-  /// led Dog, the pass that ends a trick, a Dragon trick that a seat gave
-  /// away, the play that ends the round.
-  SeatMove? get lastTableMove =>
-      _lastTableMoveRound == view.roundIndex ? _lastTableMove : null;
+  /// The hand cards that the screen dims, for the view and the selection
+  /// of now. Null when a change of the view or of the selection made the
+  /// set stale.
+  Set<Card>? _dimmed;
 
   SessionView get sessionView => session.view;
 
@@ -121,6 +115,10 @@ class MatchController extends ChangeNotifier {
 
   bool get canPass => _isLegal(const Pass());
 
+  /// The player may pass and no play of cards is legal (E01-REQ-46).
+  bool get canOnlyPass =>
+      canPass && !sessionView.legalMoves.any((move) => move is PlayCards);
+
   bool get canStartNextRound => _isLegal(const StartNextRound());
 
   /// The seats that can get the Dragon trick from the player.
@@ -143,16 +141,74 @@ class MatchController extends ChangeNotifier {
 
   bool get exchangeReady => !_slots.contains(null);
 
-  /// The cards that the player got in the exchange, while the player still
-  /// holds all 14 cards. Empty later.
+  /// The cards that the player got in the exchange, until any seat plays
+  /// the first card of the round (E01-REQ-45). Empty later: the first card
+  /// is played when a trick is open or a trick is finished. A led Dog is a
+  /// finished trick at once.
   Set<Card> get receivedCards {
     final received = view.received;
     if (received == null ||
         view.phase != Phase.playing ||
-        view.cardCounts[seat] != 14) {
+        view.trick.isNotEmpty ||
+        view.tricks.isNotEmpty) {
       return const {};
     }
     return received.toSet();
+  }
+
+  /// The last finished trick of the round, or null. Its last play is the
+  /// last play of the round when the round is over.
+  FinishedTrick? get lastTrick => view.tricks.isEmpty ? null : view.tricks.last;
+
+  /// Every card that a seat has played in this round: the cards of the
+  /// finished tricks and of the open trick. All of them lay face up.
+  Set<Card> get playedCards => {
+    for (final trick in view.tricks) ...trick.cards,
+    for (final play in view.trick) ...play.combination.cards,
+  };
+
+  /// The hand cards that fit no legal play together with the selected
+  /// cards (E01-REQ-44). The screen dims them.
+  ///
+  /// The legal moves of the session decide, and the screen adds no rule
+  /// (INV-1): a card is bright when a play in the legal moves holds every
+  /// selected card and this card. A selected card is never in the set.
+  /// When the legal moves hold no play of cards, the set is empty, but
+  /// when the player can only pass, every card that is not selected is in
+  /// it. A dim card can still be selected, and "Play" still sends any
+  /// selection.
+  ///
+  /// The set is computed once for each view and selection.
+  Set<Card> get dimmedCards => _dimmed ??= _dimmedCards();
+
+  Set<Card> _dimmedCards() {
+    final selected = List<bool>.filled(Card.count, false);
+    for (final card in _selected) {
+      selected[card.id] = true;
+    }
+    final bright = List<bool>.filled(Card.count, false);
+    var anyPlay = false;
+    for (final move in sessionView.legalMoves) {
+      if (move is! PlayCards) continue;
+      anyPlay = true;
+      // A play with a wish has the cards of the same play with no wish.
+      if (move.wish != null) continue;
+      final cards = move.cards;
+      var hits = 0;
+      for (var i = 0; i < cards.length; i++) {
+        if (selected[cards[i].id]) hits++;
+      }
+      // The cards of a play differ, so this play holds the whole selection.
+      if (hits != _selected.length) continue;
+      for (var i = 0; i < cards.length; i++) {
+        bright[cards[i].id] = true;
+      }
+    }
+    if (!anyPlay && !canPass) return const {};
+    return {
+      for (final card in view.hand)
+        if (!bright[card.id] && !selected[card.id]) card,
+    };
   }
 
   /// What the play of the selected cards needs: the reading of the Phoenix
@@ -190,6 +246,7 @@ class MatchController extends ChangeNotifier {
   void tapCard(Card card) {
     if (!view.hand.contains(card)) return;
     _rejection = null;
+    _dimmed = null;
     if (isExchanging) {
       final slot = _slots.indexOf(card);
       if (slot >= 0) {
@@ -265,7 +322,7 @@ class MatchController extends ChangeNotifier {
   /// The game session has a new view.
   void _onView() {
     final view = this.view;
-    _noteLastMove();
+    _dimmed = null;
     final stage = _stageOf(view);
     if (stage != _stage) {
       _stage = stage;
@@ -282,18 +339,6 @@ class MatchController extends ChangeNotifier {
       _activeSlot = slotsOnScreen.first;
     }
     notifyListeners();
-  }
-
-  /// Keeps the last move of the session view when it is a table move. A
-  /// call or "Next round" of a seat does not replace it.
-  void _noteLastMove() {
-    final last = sessionView.lastMove;
-    switch (last?.move) {
-      case PlayCards() || Pass() || GiveDragonTrick():
-        _lastTableMove = last;
-        _lastTableMoveRound = view.roundIndex;
-      default:
-    }
   }
 
   /// The round and the phase of [view]. The gift of a Dragon trick counts

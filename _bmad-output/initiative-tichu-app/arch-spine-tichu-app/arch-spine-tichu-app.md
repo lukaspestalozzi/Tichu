@@ -177,7 +177,7 @@ Each decision was checked against the Passable and Good bounds of OKR-1 to OKR-6
 - **Binds:** E01, E03
 - **Prevents:** Phones that each compute the game state and drift apart. A second mechanism for the rejoin.
 - **Rule:** Only the table on the host's phone calls `apply`. After each accepted move and each change of a seat holder, the host raises the state version by 1. The host then sends a full table snapshot to every joiner.
-- **Rule:** A table snapshot holds the state version, the game state, the holder of each seat and the last accepted move with its seat. A screen needs the last move where the game state keeps no trace of it: a led Dog, the pass that ends a trick, the play that ends a round. A game session hides the exchange cards of another seat in it. A joiner replaces its snapshot when a snapshot with a higher state version arrives. A joiner never changes its snapshot itself.
+- **Rule:** A table snapshot holds the state version, the game state and the holder of each seat. The game state keeps the finished tricks of the current round, each with its plays and the seat that took it. A screen reads from them what the open trick no longer shows: a led Dog, the seat that took a trick, a Dragon trick that was given away, the play that ends a round. A joiner replaces its snapshot when a snapshot with a higher state version arrives. A joiner never changes its snapshot itself.
 - **Rule:** A joiner sends a move as a proposal. The host answers with a new snapshot or with a rejection.
 - **Why:** One mechanism serves normal play, the rejoin and a later host hand-over, because each phone holds the full state. The other option sends only moves and replays them on each phone. That option uses fewer bytes and breaks without notice when two phones run different engine versions.
 - **Check:** INV-4 holds because every phone shows the host's snapshot. The PRD allows the full state on each phone ("Never: protection against a tampered app"). The size and the delay of a snapshot over BLE are not measured (see Assumptions).
@@ -311,9 +311,9 @@ No contract file exists yet. The owning epic writes each contract in its own des
 | Contract | Status | Owning epic | Canonical path |
 |----------|--------|-------------|----------------|
 | Engine API: game state, move, `apply`, legal moves, fallback move, seat view | Built | E01 | `packages/tichu_engine/lib/tichu_engine.dart` |
-| JSON form of game state, move and match setup (schema version 1) | Built | E01 | `packages/tichu_engine/lib/src/json.dart` and the `toJson` / `fromJson` of each type |
+| JSON form of game state, move and match setup (schema version 2) | Built | E01 | `packages/tichu_engine/lib/src/json.dart` and the `toJson` / `fromJson` of each type |
 | Bot interface and bot specification | Built | E01 (E02 extends) | `packages/tichu_bots/lib/tichu_bots.dart` |
-| Game session and table snapshot, with the JSON form of the snapshot (schema version 1) | Built | E01 | `packages/tichu_table/lib/tichu_table.dart` |
+| Game session and table snapshot, with the JSON form of the snapshot (schema version 2) | Built | E01 | `packages/tichu_table/lib/tichu_table.dart` |
 | Link interface and table protocol | Planned | E03 | `packages/tichu_table/` |
 
 ## Capability map
@@ -352,6 +352,6 @@ No contract file exists yet. The owning epic writes each contract in its own des
 Q has not confirmed these items. Each one stands until a test or Q changes it.
 
 - **BLE link (AD-9, OKR-5, OKR-6):** The BLE star works between iPhone and Android as the tests H1 to H6 demand. No device test has run. Only the CI builds of the prototype for Android, macOS and iOS are verified. Q said on 2026-12-22 to assume that the prototype works.
-- **Snapshot size (AD-5):** A table snapshot is at most 2 kB of JSON. The number is an estimate from the content of a Tichu game state, not a measurement. The prototype's echo test uses 4 kB. E03 measures the real size and delay and may pack the bytes (AD-8).
+- **Snapshot size (AD-5):** A table snapshot is a few kB of JSON; no upper bound is proven. Measured on 2026-12-22 in the snapshot test of `tichu_table` over 11 simulated matches: the longest snapshot has 3,779 characters, about 1,400 of them without the finished tricks of the round. An estimate for a round in which every play is one card is about 5 kB, which is more than the measured matches show. The prototype's echo test uses 4 kB. The delay over BLE is not measured. E03 measures the real size and delay and may pack the bytes (AD-8).
 - **Simulation speed (OKR-1 gates):** Measured on 2026-12-22: 1,000 simulated matches take 24 s in CI and about 50 s on the development machine. The gate stays in the CI run of each push.
 - **Rule text:** "Standard rules" means the rules and the FAQ of the publisher, Fata Morgana. The rule reference of E01 names the sources and the 4 rules that Q decided.

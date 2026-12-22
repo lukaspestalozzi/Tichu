@@ -28,6 +28,10 @@ class Coverage {
   int callsWon = 0;
   int callsLost = 0;
   int phoenixChoices = 0;
+  int finishedTricks = 0;
+  int dogTricks = 0;
+  int dragonTricksGiven = 0;
+  int tricksWithTwoPlaysOfASeat = 0;
 }
 
 void main() {
@@ -56,6 +60,45 @@ void main() {
     expect(coverage.callsLost, greaterThan(10));
     expect(coverage.phoenixChoices, greaterThan(0));
   }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test(
+    'E01-REQ-41: 1,000 random rounds: at every state the cards of the finished '
+    'tricks that a seat took are the won cards of that seat, each trick '
+    'has its plays in order, and a new round starts with none',
+    () {
+      // `playRandomRound` checks the finished tricks of every state with
+      // `checkTricks` and every accepted move with `checkTrickStep`.
+      final coverage = Coverage();
+      for (var seed = 0; seed < 1000; seed++) {
+        final end = playRandomRound(seed, coverage, exhaustive: false);
+        expect(end.phase, Phase.roundEnd);
+        expect(end.tricks, isNotEmpty, reason: 'seed $seed');
+
+        // The result view reads the last play of the round from here.
+        expect(end.tricks.last.plays, isNotEmpty);
+        expect(end.finishOrder, contains(end.tricks.last.wonBy));
+
+        // A new round starts with no finished trick.
+        var next = end;
+        for (var seat = 0; seat < seatCount; seat++) {
+          expect(next.tricks, end.tricks, reason: 'seed $seed');
+          next = accept(next, seat, const StartNextRound());
+        }
+        expect(next.phase, Phase.grandTichu);
+        expect(next.roundIndex, 1);
+        expect(next.tricks, isEmpty, reason: 'seed $seed');
+        for (var seat = 0; seat < seatCount; seat++) {
+          expect(viewFor(next, seat).tricks, isEmpty);
+        }
+      }
+      // The test met the special tricks.
+      expect(coverage.finishedTricks, greaterThan(5000));
+      expect(coverage.dogTricks, greaterThan(10));
+      expect(coverage.dragonTricksGiven, greaterThan(10));
+      expect(coverage.tricksWithTwoPlaysOfASeat, greaterThan(10));
+    },
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 
   test('a random round repeats from its seed', () {
     for (final seed in [0, 1, 2, 999, 123456789]) {
@@ -113,6 +156,7 @@ GameState playRandomRound(
     final where = 'seed $seed, move $moves';
     expect(++moves, lessThan(maxMoves), reason: where);
     checkCards(state, where);
+    checkTricks(state, where);
     final snapshot = state.toString();
     final legal = [
       for (var seat = 0; seat < seatCount; seat++) legalMoves(state, seat),
@@ -233,11 +277,13 @@ GameState playRandomRound(
     }
     final next = accept(state, seat, move);
     expect(state.toString(), snapshot, reason: '$where: state changed');
+    checkTrickStep(state, seat, move, next, where);
     note(coverage, state, seat, move, next);
     state = next;
     coverage.moves++;
   }
   checkCards(state, 'seed $seed, end');
+  checkTricks(state, 'seed $seed, end');
   checkRoundEnd(state, seed);
   for (var seat = 0; seat < seatCount; seat++) {
     // After the score a seat can only start the next round, and only once.
@@ -323,6 +369,20 @@ void note(
   if (after.phase == Phase.dragonGift && before.phase == Phase.playing) {
     coverage.dragonGifts++;
   }
+  if (after.tricks.length > before.tricks.length) {
+    final trick = after.tricks.last;
+    coverage.finishedTricks++;
+    if (trick.takenBy != trick.wonBy) coverage.dragonTricksGiven++;
+    if (trick.plays.first.combination.type == CombinationType.dog) {
+      // A led Dog is a trick of one play.
+      expect(trick.plays, hasLength(1));
+      coverage.dogTricks++;
+    }
+    final seats = [for (final play in trick.plays) play.seat];
+    if (seats.toSet().length < seats.length) {
+      coverage.tricksWithTwoPlaysOfASeat++;
+    }
+  }
   if (move is! PlayCards) return;
   if (seat != before.turn) coverage.bombsOutOfTurn++;
   if (move.cards.contains(Card.dog)) coverage.dogLeads++;
@@ -341,6 +401,88 @@ void checkCards(GameState state, String where) {
   if (expected == 56) expect(pointsOf(cards), 100, reason: where);
   if (state.phase == Phase.playing) {
     expect(state.hands[state.turn!], isNotEmpty, reason: where);
+  }
+}
+
+/// E01-REQ-41: the finished tricks of a state fit its won cards. The cards
+/// of the tricks that a seat took are the won cards of that seat, in the
+/// same order, and every seat view holds the same list.
+void checkTricks(GameState state, String where) {
+  final taken = [for (var seat = 0; seat < seatCount; seat++) <Card>[]];
+  for (final trick in state.tricks) {
+    expect(trick.plays, isNotEmpty, reason: where);
+    taken[trick.takenBy].addAll(trick.cards);
+    // A trick goes to its winner, or to a seat of the other team when the
+    // winner gives a Dragon trick away.
+    if (trick.takenBy != trick.wonBy) {
+      expect(trick.plays.last.combination.isDragon, isTrue, reason: where);
+      expect(teamOf(trick.takenBy), isNot(teamOf(trick.wonBy)), reason: where);
+    }
+    // Each play of a trick beats the play before it.
+    for (var i = 1; i < trick.plays.length; i++) {
+      expect(
+        beats(trick.plays[i].combination, trick.plays[i - 1].combination),
+        isTrue,
+        reason: '$where: $trick',
+      );
+    }
+  }
+  expect(taken, state.won, reason: where);
+  if (state.phase == Phase.grandTichu || state.phase == Phase.exchange) {
+    expect(state.tricks, isEmpty, reason: where);
+  }
+  for (var seat = 0; seat < seatCount; seat++) {
+    final view = viewFor(state, seat);
+    expect(view.tricks, state.tricks, reason: where);
+    expect(view.won, state.won, reason: where);
+  }
+}
+
+/// E01-REQ-41: what the accepted [move] of [seat] did to the finished
+/// tricks. A trick that ended is one more finished trick, after the others,
+/// with the plays of the open trick in order and the seat whose won cards
+/// grew. Any other move leaves the list as it is.
+void checkTrickStep(
+  GameState before,
+  int seat,
+  Move move,
+  GameState after,
+  String where,
+) {
+  // The open trick with the play of this move, if it is one.
+  final open = [...before.trick];
+  if (move is PlayCards) {
+    final added = after.trick.isNotEmpty
+        ? after.trick.last
+        : after.tricks.last.plays.last;
+    expect(added.seat, seat, reason: where);
+    expect(added.combination.cards.toSet(), move.cards.toSet(), reason: where);
+    open.add(added);
+  }
+  final ended = open.isNotEmpty && after.trick.isEmpty;
+  if (!ended) {
+    expect(after.tricks, before.tricks, reason: where);
+    if (move is PlayCards) expect(after.trick, open, reason: where);
+    return;
+  }
+  expect(after.tricks, hasLength(before.tricks.length + 1), reason: where);
+  expect(
+    after.tricks.sublist(0, before.tricks.length),
+    before.tricks,
+    reason: where,
+  );
+  final trick = after.tricks.last;
+  expect(trick.plays, open, reason: where);
+  final grown = [
+    for (var s = 0; s < seatCount; s++)
+      if (after.won[s].length > before.won[s].length) s,
+  ];
+  expect(grown, [trick.takenBy], reason: where);
+  if (move case GiveDragonTrick(:final toSeat)) {
+    expect(trick.takenBy, toSeat, reason: where);
+    expect(trick.wonBy, seat, reason: where);
+  } else {
+    expect(trick.takenBy, trick.wonBy, reason: where);
   }
 }
 

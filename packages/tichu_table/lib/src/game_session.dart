@@ -12,32 +12,27 @@ final class SessionView {
     required this.view,
     required List<SeatHolder> holders,
     List<Move>? legalMoves,
-    this.lastMove,
   }) : holders = List<SeatHolder>.unmodifiable(holders),
        legalMoves = List<Move>.unmodifiable(
          legalMoves ?? legalMovesInView(view),
        );
 
-  /// The view of [seat] on [snapshot]. It keeps the last move without the
-  /// exchange cards of another seat.
-  factory SessionView.of(TableSnapshot snapshot, int seat) {
-    final last = snapshot.lastMove;
-    return SessionView(
-      stateVersion: snapshot.stateVersion,
-      view: viewFor(snapshot.state, seat),
-      holders: snapshot.holders,
-      lastMove: last != null && last.seat != seat && last.move is ExchangeCards
-          ? SeatMove(last.seat, null)
-          : last,
-    );
-  }
+  /// The view of [seat] on [snapshot]. It holds nothing of the snapshot
+  /// that the seat may not see: the seat view of the engine and the
+  /// holders.
+  factory SessionView.of(TableSnapshot snapshot, int seat) => SessionView(
+    stateVersion: snapshot.stateVersion,
+    view: viewFor(snapshot.state, seat),
+    holders: snapshot.holders,
+  );
 
   /// The state version of the table snapshot that this view was built from.
   /// A view with a higher number replaces this one (AD-5).
   final int stateVersion;
 
   /// What the seat of the session may see of the game state. It holds no
-  /// hand card of another seat.
+  /// hand card of another seat, apart from the cards that were played: the
+  /// open trick and the finished tricks of the round.
   final SeatView view;
 
   /// The holder of each seat: a human or a bot with its bot specification.
@@ -47,11 +42,6 @@ final class SessionView {
   /// list also holds the optional moves: a Tichu call and a bomb out of
   /// turn.
   final List<Move> legalMoves;
-
-  /// The accepted move that led to this view, with its seat. Null in the
-  /// first view. Its move is null when the seat of the session may not see
-  /// it: the exchange cards of another seat.
-  final SeatMove? lastMove;
 
   /// The seat of the session.
   int get seat => view.seat;

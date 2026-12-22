@@ -7,7 +7,8 @@ import 'card_face.dart';
 import 'match_controller.dart';
 
 /// The hand of the player: all cards face up in one row. The cards overlap
-/// when the row is too narrow.
+/// when the row is too narrow. A card that fits no legal play with the
+/// selected cards is dim (E01-REQ-44); a tap selects it all the same.
 class HandRow extends StatelessWidget {
   const HandRow({super.key, required this.controller});
 
@@ -22,6 +23,7 @@ class HandRow extends StatelessWidget {
     final selected = controller.selected;
     final inSlot = controller.exchangeSlots.whereType<Card>().toSet();
     final received = controller.receivedCards;
+    final dimmed = controller.dimmedCards;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: SizedBox(
@@ -53,6 +55,7 @@ class HandRow extends StatelessWidget {
                         child: CardFace(
                           card: hand[i],
                           marked: received.contains(hand[i]),
+                          dimmed: dimmed.contains(hand[i]),
                         ),
                       ),
                     ),

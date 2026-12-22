@@ -50,3 +50,4 @@ A player sets target points, bot choice and language in one place, and the app l
 ## Notes
 
 - Open question: the look of the app and the card faces. Owner: Q with the UX designer, at the start of this epic.
+- Decision: 2026-12-22. Q: the settings screen of this epic gets the switch for the memory helper of the match screen (finished tricks and played cards, E01-REQ-43). Until the settings screen exists, the memory helper is always on.

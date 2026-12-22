@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/app_log.dart';
+import 'package:tichu_app/match/card_face.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/solo.dart';
@@ -14,6 +15,12 @@ import 'package:tichu_table/tichu_table.dart'
 import 'support.dart';
 
 Finder byKey(String key) => find.byKey(Key(key));
+
+/// The seats that show a play in front of them.
+List<int> seatsWithPlay(WidgetTester tester) => [
+  for (var seat = 0; seat < seatCount; seat++)
+    if (playAtSeat(tester, seat) != null) seat,
+];
 
 /// The seat whose move made [next] from [previous], for two views in a
 /// row of the phases `playing` and `dragonGift`.
@@ -176,41 +183,62 @@ void main() {
       'Dra',
     ]);
     expect(textOf(tester, 'seat-1-turn'), 'at turn');
-    expect(byKey('trick'), findsNothing);
+    expect(seatsWithPlay(tester), isEmpty);
+    // The cards from the exchange are marked until the first play of any
+    // seat (E01-REQ-45).
+    bool isMarked(String card) => tester
+        .widget<CardFace>(
+          find.descendant(
+            of: byKey('hand-$card'),
+            matching: find.byType(CardFace),
+          ),
+        )
+        .marked;
+    expect([
+      for (final card in handCards(tester))
+        if (isMarked(card)) card,
+    ], unorderedEquals(['9p', '2j', '5p']));
+    expect(tricksButtonText(tester), 'Tricks: 0');
 
     // E01-REQ-32: 3 bots in a row. Each bot move shows 1 s after the view
     // before it, not earlier.
     final firstTrick = views.length;
     await tester.pump(const Duration(milliseconds: 999));
     expect(views, hasLength(firstTrick));
-    expect(byKey('trick'), findsNothing);
+    expect(seatsWithPlay(tester), isEmpty);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
     expect(views, hasLength(firstTrick + 1));
-    expect(byKey('seat-1-cards'), findsOneWidget);
-    expect(
-      find.descendant(of: byKey('trick-0'), matching: find.text('Right')),
-      findsOneWidget,
-    );
+    // E01-REQ-42: the play lies in front of its seat, as the top play.
+    expect(seatsWithPlay(tester), [1]);
+    expect(playAtSeat(tester, 1), [
+      for (final card in views.last.view.trick.single.combination.cards)
+        '$card',
+    ]);
+    expect(isTopPlay(tester, 1), isTrue);
     expect(textOf(tester, 'seat-1-count'), '13 cards');
+    // E01-REQ-45: the first card of the round is played, and the player
+    // still holds all 14 cards: no card is marked.
+    expect(handCards(tester), hasLength(14));
+    expect(handCards(tester).where(isMarked), isEmpty);
 
     await tester.pump(const Duration(milliseconds: 999));
     expect(views, hasLength(firstTrick + 1));
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
     expect(views, hasLength(firstTrick + 2));
-    expect(
-      find.descendant(of: byKey('trick-1'), matching: find.text('Partner')),
-      findsOneWidget,
-    );
+    expect(seatsWithPlay(tester), [1, 2]);
+    expect(isTopPlay(tester, 2), isTrue);
+    expect(isTopPlay(tester, 1), isFalse);
+    expect(isFadedPlay(tester, 1), isTrue);
 
     await tester.pump(const Duration(milliseconds: 999));
     expect(views, hasLength(firstTrick + 2));
-    expect(byKey('seat-3-passed'), findsNothing);
+    expect(byKey('passed-seat-3'), findsNothing);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
     expect(views, hasLength(firstTrick + 3));
-    expect(textOf(tester, 'seat-3-passed'), 'passed');
+    expect(textOf(tester, 'passed-seat-3'), 'passed');
     expect(textOf(tester, 'seat-0-turn'), 'at turn');
 
     // The match waits for the player: no bot moves on.
@@ -227,10 +255,9 @@ void main() {
     expect(views, hasLength(firstTrick + 4));
     expect(handCards(tester), isNot(contains('Dra')));
     expect(handCards(tester), hasLength(13));
-    expect(
-      find.descendant(of: byKey('trick-2'), matching: find.text('You')),
-      findsOneWidget,
-    );
+    expect(playAtSeat(tester, 0), ['Dra']);
+    expect(isTopPlay(tester, 0), isTrue);
+    expect(isFadedPlay(tester, 2), isTrue);
     expect(byKey('rejection'), findsNothing);
     // No Tichu call after the first played card.
     expect(byKey('call-tichu'), findsNothing);
@@ -247,7 +274,14 @@ void main() {
     await tester.pump();
     expect(session.view.view.phase, Phase.playing);
     expect(session.view.view.won[3], parseCards('6s As Dra'));
-    expect(byKey('trick'), findsNothing);
+    // The trick is finished: no play lies on the table, the line says who
+    // got the trick, and the memory helper counts it (E01-REQ-41 to 43).
+    expect(seatsWithPlay(tester), isEmpty);
+    expect(session.view.view.tricks, hasLength(1));
+    expect(session.view.view.tricks.single.takenBy, 3);
+    expect(session.view.view.tricks.single.wonBy, 0);
+    expect(textOf(tester, 'after-trick'), 'Dragon trick: You → Left');
+    expect(tricksButtonText(tester), 'Tricks: 1');
     // The player leads the next trick.
     expect(textOf(tester, 'seat-0-turn'), 'at turn');
 

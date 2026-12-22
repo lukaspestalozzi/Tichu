@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/match/card_face.dart';
+import 'package:tichu_app/match/memory_helper.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show BotHolder, GameSession, HumanHolder, SeatHolder, SeatMove, SessionView;
+    show BotHolder, GameSession, HumanHolder, SeatHolder, SessionView;
 
 /// A game session with hand-made views. It records each move that the
 /// screen sends, answers it with [answer] and then publishes the view of
@@ -92,7 +94,13 @@ const List<SeatHolder> soloHolders = [
 TrickPlay trickPlay(int seat, String cards, {int? phoenixAs}) =>
     TrickPlay(seat, classify(parseCards(cards), phoenixAs: phoenixAs)!);
 
-/// A hand-made seat view of seat 0. [hand] is read by `parseCards`.
+/// A finished trick with [plays]. The seat of the last play takes it,
+/// unless [takenBy] names the seat that got a Dragon trick.
+FinishedTrick finishedTrick(List<TrickPlay> plays, {int? takenBy}) =>
+    FinishedTrick(plays: plays, takenBy: takenBy ?? plays.last.seat);
+
+/// A hand-made seat view of seat 0. [hand] is read by `parseCards`. The
+/// won cards of each seat are the cards of the [tricks] that it took.
 SeatView seatView({
   Phase phase = Phase.playing,
   String hand = '',
@@ -109,6 +117,7 @@ SeatView seatView({
   int? turn,
   List<TrickPlay> trick = const [],
   List<int> passes = const [],
+  List<FinishedTrick> tricks = const [],
   int? wish,
   List<int> finishOrder = const [],
   RoundResult? result,
@@ -154,7 +163,14 @@ SeatView seatView({
     seatsToAct: toAct,
     trick: trick,
     passes: passes,
-    won: const [[], [], [], []],
+    won: [
+      for (var seat = 0; seat < seatCount; seat++)
+        [
+          for (final trick in tricks)
+            if (trick.takenBy == seat) ...trick.cards,
+        ],
+    ],
+    tricks: tricks,
     wish: wish,
     finishOrder: finishOrder,
     result: result,
@@ -165,13 +181,8 @@ SeatView seatView({
 int _version = 0;
 
 /// The session view of [view] with the legal moves of the engine for it.
-/// [by] and [move] name the last move.
-SessionView sessionView(SeatView view, {int? by, Move? move}) => SessionView(
-  stateVersion: ++_version,
-  view: view,
-  holders: soloHolders,
-  lastMove: by == null ? null : SeatMove(by, move),
-);
+SessionView sessionView(SeatView view) =>
+    SessionView(stateVersion: ++_version, view: view, holders: soloHolders);
 
 /// The size of a phone in landscape, in logical pixels.
 const Size phoneSize = Size(800, 360);
@@ -225,6 +236,66 @@ bool isRaised(WidgetTester tester, String card) {
   return top - row < 5;
 }
 
+/// True when the card [card] of the hand is dim: it fits no legal play with
+/// the selected cards (E01-REQ-44).
+bool isDim(WidgetTester tester, String card) => tester
+    .widget<CardFace>(
+      find.descendant(
+        of: find.byKey(Key('hand-$card')),
+        matching: find.byType(CardFace),
+      ),
+    )
+    .dimmed;
+
+/// The hand cards that are dim, from left to right.
+List<String> dimCards(WidgetTester tester) => [
+  for (final card in handCards(tester))
+    if (isDim(tester, card)) card,
+];
+
+/// The cards of the play that lies in front of [seat], in the text form of
+/// the engine. Null when the seat shows no play.
+List<String>? playAtSeat(WidgetTester tester, int seat) {
+  final play = find.byKey(Key('play-seat-$seat'));
+  if (play.evaluate().isEmpty) return null;
+  return [
+    for (final face in tester.widgetList<CardFace>(
+      find.descendant(of: play, matching: find.byType(CardFace)),
+    ))
+      '${face.card}',
+  ];
+}
+
+/// True when the play in front of [seat] has the mark of the top play.
+bool isTopPlay(WidgetTester tester, int seat) => find
+    .descendant(
+      of: find.byKey(Key('play-seat-$seat')),
+      matching: find.byKey(const Key('top-play')),
+    )
+    .evaluate()
+    .isNotEmpty;
+
+/// True when the play in front of [seat] is faded: a play under the top
+/// play.
+bool isFadedPlay(WidgetTester tester, int seat) =>
+    tester.widget<Opacity>(find.byKey(Key('play-seat-$seat'))).opacity < 1;
+
+/// What the overview of the memory helper says about [card] (the text form
+/// of the engine): played, in the hand of the player, or plain.
+OverviewStatus overviewStatus(WidgetTester tester, String card) =>
+    tester.widget<OverviewCard>(find.byKey(Key('overview-$card'))).status;
+
+/// The label of the button of the memory helper, with the number of
+/// finished tricks.
+String tricksButtonText(WidgetTester tester) => tester
+    .widget<Text>(
+      find.descendant(
+        of: find.byKey(const Key('tricks-button')),
+        matching: find.byType(Text),
+      ),
+    )
+    .data!;
+
 /// The text of the [Text] widget with [key].
 String textOf(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
@@ -250,4 +321,31 @@ Future<void> loadPhoneFont() async {
     loader.addFont(Future.value(ByteData.sublistView(bytes)));
   }
   await loader.load();
+}
+
+Finder byKey(String key) => find.byKey(Key(key));
+
+/// The room between 2 rectangles: 0 when they touch or overlap.
+double gap(Rect a, Rect b) {
+  final dx = [a.left - b.right, b.left - a.right, 0.0].reduce(_max);
+  final dy = [a.top - b.bottom, b.top - a.bottom, 0.0].reduce(_max);
+  return Offset(dx, dy).distance;
+}
+
+double _max(double a, double b) => a > b ? a : b;
+
+/// The seat whose panel lies nearest to the widget with [key].
+int nearestSeat(WidgetTester tester, String key) {
+  final rect = tester.getRect(byKey(key));
+  final gaps = [
+    for (var seat = 0; seat < seatCount; seat++)
+      gap(rect, tester.getRect(byKey('seat-$seat'))),
+  ];
+  var nearest = 0;
+  for (var seat = 1; seat < seatCount; seat++) {
+    if (gaps[seat] < gaps[nearest]) nearest = seat;
+  }
+  // Nearer than to any other panel, not as near.
+  expect(gaps.where((each) => each == gaps[nearest]), hasLength(1));
+  return nearest;
 }

@@ -11,8 +11,9 @@ import 'styles.dart';
 import 'texts.dart';
 
 /// What the player may see of one seat: who holds it, what a bot at the
-/// seat may know (INV-2), the number of cards, the call, the finish place,
-/// a mark for the seat at turn and the last action in the open trick.
+/// seat may know (INV-2), the number of cards, the call, the finish place
+/// and a mark for the seat at turn. The last play of the seat lies in front
+/// of the panel, see `SeatPlay`.
 ///
 /// The panel of another seat shows no hand card of that seat: the view of
 /// the game session holds none (E01-REQ-29).
@@ -93,7 +94,6 @@ class SeatPanel extends StatelessWidget {
             maxLines: wide ? 1 : null,
           )
         : null;
-    final lastAction = _LastAction(controller: controller, seat: seat);
 
     return Container(
       key: Key('seat-$seat'),
@@ -109,33 +109,25 @@ class SeatPanel extends StatelessWidget {
         ),
       ),
       child: wide
-          ? Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: information == null
-                          ? [Wrap(spacing: 10, children: facts)]
-                          : [
-                              // One line each, so that the information
-                              // stays inside the panel.
-                              _OneLine(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: 10,
-                                  children: facts,
-                                ),
-                              ),
-                              _OneLine(child: information),
-                            ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                lastAction,
-              ],
+          ? SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: information == null
+                    ? [Wrap(spacing: 10, children: facts)]
+                    : [
+                        // One line each, so that the information stays
+                        // inside the panel.
+                        _OneLine(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 10,
+                            children: facts,
+                          ),
+                        ),
+                        _OneLine(child: information),
+                      ],
+              ),
             )
           : SingleChildScrollView(
               physics: const NeverScrollableScrollPhysics(),
@@ -145,8 +137,6 @@ class SeatPanel extends StatelessWidget {
                   facts.first,
                   ?information,
                   Wrap(spacing: 10, children: facts.sublist(1)),
-                  const SizedBox(height: 4),
-                  lastAction,
                 ],
               ),
             ),
@@ -168,38 +158,27 @@ class _OneLine extends StatelessWidget {
   );
 }
 
-/// The last action of a seat in the open trick: its cards, or "passed".
-class _LastAction extends StatelessWidget {
-  const _LastAction({required this.controller, required this.seat});
-
-  final MatchController controller;
-  final int seat;
-
-  @override
-  Widget build(BuildContext context) {
-    final view = controller.view;
-    if (view.passes.contains(seat)) {
-      return Text(
-        AppLocalizations.of(context).passed,
-        key: Key('seat-$seat-passed'),
-        style: smallText.copyWith(fontStyle: FontStyle.italic),
-      );
+/// The cards of [combination] in the order of the table: by rank, with
+/// the Mah Jong as the 1 and the Phoenix at the rank that it stands for.
+/// The engine holds the cards by id, with the special cards at the end.
+List<Card> cardsInPlayOrder(Combination combination) {
+  int place(Card card) {
+    if (card == Card.mahJong) return 2;
+    if (card == Card.phoenix) {
+      final rank = combination.phoenixRank;
+      // After the suit cards of its rank. A Phoenix single has no rank.
+      return rank == null ? 1000 : rank * 2 + 1;
     }
-    for (final play in view.trick.reversed) {
-      if (play.seat == seat) {
-        return CardFan(
-          key: Key('seat-$seat-cards'),
-          cards: play.combination.cards,
-          cardWidth: 26,
-          maxWidth: 104,
-        );
-      }
-    }
-    return const SizedBox.shrink();
+    return card.isSuited ? card.rank * 2 : 1000;
   }
+
+  return [...combination.cards]..sort((a, b) {
+    final byPlace = place(a) - place(b);
+    return byPlace != 0 ? byPlace : a.compareTo(b);
+  });
 }
 
-/// Cards in a row that overlap.
+/// Cards in a row that overlap when the room is tight.
 class CardFan extends StatelessWidget {
   const CardFan({
     super.key,
@@ -212,13 +191,21 @@ class CardFan extends StatelessWidget {
   final double cardWidth;
   final double maxWidth;
 
+  /// The part of a card width from one card to the next when the room is
+  /// no limit.
+  static const double looseStep = 0.58;
+
   @override
   Widget build(BuildContext context) {
     final count = cards.length;
-    var step = cardWidth * 0.58;
+    var step = cardWidth * looseStep;
     if (count > 1) {
       step = math.min(step, (maxWidth - cardWidth) / (count - 1));
     }
+    // The part of a card that the next card leaves in view.
+    final inView = cardWidth > 0
+        ? math.min(1.0, math.max(0.0, step / cardWidth))
+        : 1.0;
     return SizedBox(
       width: cardWidth + step * (count - 1),
       height: CardFace.heightFor(cardWidth),
@@ -228,77 +215,14 @@ class CardFan extends StatelessWidget {
             Positioned(
               left: i * step,
               top: 0,
-              child: CardFace(card: cards[i], width: cardWidth),
+              child: CardFace(
+                card: cards[i],
+                width: cardWidth,
+                inView: i == count - 1 ? 1 : inView,
+              ),
             ),
         ],
       ),
-    );
-  }
-}
-
-/// The open trick: every play with its seat, oldest first. The top play is
-/// the last one.
-class TrickView extends StatelessWidget {
-  const TrickView({super.key, required this.controller});
-
-  final MatchController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final trick = controller.view.trick;
-    if (trick.isEmpty) return const SizedBox.shrink();
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // The cards shrink when the table is low.
-        final cardWidth = math.min(
-          42.0,
-          (constraints.maxHeight - 18) *
-              CardFace.baseWidth /
-              CardFace.baseHeight,
-        );
-        if (cardWidth < 8) return const SizedBox.shrink();
-        return Center(
-          child: SingleChildScrollView(
-            key: const Key('trick'),
-            scrollDirection: Axis.horizontal,
-            // The newest play stays in sight.
-            reverse: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 0; i < trick.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    child: Opacity(
-                      opacity: i == trick.length - 1 ? 1 : 0.55,
-                      child: Column(
-                        key: Key('trick-$i'),
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            height: 15,
-                            child: Text(
-                              seatText(
-                                l10n,
-                                controller.positionOf(trick[i].seat),
-                              ),
-                              style: smallText,
-                            ),
-                          ),
-                          CardFan(
-                            cards: trick[i].combination.cards,
-                            cardWidth: cardWidth,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
