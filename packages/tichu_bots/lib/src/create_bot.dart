@@ -1,5 +1,13 @@
 import 'bot.dart';
+import 'heuristic_bot.dart';
 import 'random_bot.dart';
+
+/// The level of each bot on the ladder of bot levels, by bot id. The keys
+/// are the bot ids that [createBot] knows.
+const Map<String, int> botLevels = {
+  RandomBot.id: RandomBot.level,
+  HeuristicBot.id: HeuristicBot.level,
+};
 
 /// Builds the bot that [spec] names. The specification is all that a bot is
 /// built from, so the app can build the same bot on another thread.
@@ -7,5 +15,6 @@ import 'random_bot.dart';
 /// Throws an [ArgumentError] when no bot has the id of [spec].
 Bot createBot(BotSpec spec) => switch (spec.botId) {
   RandomBot.id => RandomBot(spec),
+  HeuristicBot.id => HeuristicBot(spec),
   _ => throw ArgumentError.value(spec.botId, 'spec.botId', 'unknown bot'),
 };

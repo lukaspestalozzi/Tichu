@@ -165,21 +165,21 @@ void main() {
     expect(session.view.view.given, parseCards('3p 3j 2s'));
     // The bots gave their cards at once: the first trick is open.
     expect(session.view.view.phase, Phase.playing);
-    expect(session.view.view.received, parseCards('9p 2j 5p'));
+    expect(session.view.view.received, parseCards('Phx Ks As'));
     expect(handCards(tester), [
-      '2j',
       '5s',
-      '5p',
       '6j',
       '6p',
       '7s',
       '8s',
       '8p',
       '8r',
-      '9p',
       'Tr',
       'Qr',
+      'Ks',
+      'As',
       'Ar',
+      'Phx',
       'Dra',
     ]);
     expect(textOf(tester, 'seat-1-turn'), 'at turn');
@@ -197,7 +197,7 @@ void main() {
     expect([
       for (final card in handCards(tester))
         if (isMarked(card)) card,
-    ], unorderedEquals(['9p', '2j', '5p']));
+    ], unorderedEquals(['Phx', 'Ks', 'As']));
     expect(tricksButtonText(tester), 'Tricks: 0');
 
     // E01-REQ-32: 3 bots in a row. Each bot move shows 1 s after the view
@@ -234,18 +234,19 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 999));
     expect(views, hasLength(firstTrick + 2));
-    expect(byKey('passed-seat-3'), findsNothing);
+    expect(seatsWithPlay(tester), [1, 2]);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
     expect(views, hasLength(firstTrick + 3));
-    expect(textOf(tester, 'passed-seat-3'), 'passed');
+    expect(seatsWithPlay(tester), [1, 2, 3]);
+    expect(isTopPlay(tester, 3), isTrue);
     expect(textOf(tester, 'seat-0-turn'), 'at turn');
 
     // The match waits for the player: no bot moves on.
     await tester.pump(const Duration(seconds: 5));
     expect(views, hasLength(firstTrick + 3));
 
-    // The player plays the Dragon on the Ace. A move of the player is
+    // The player plays the Dragon on the King. A move of the player is
     // shown at once.
     final beforePlay = tester.binding.clock.now();
     await tapHandCard(tester, 'Dra');
@@ -265,15 +266,17 @@ void main() {
     // The 3 bots pass, one in each second. Then the player gives the
     // Dragon trick away.
     for (var i = 0; i < 3; i++) {
+      expect(byKey('passed-seat-${i + 1}'), findsNothing);
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
+      if (i < 2) expect(textOf(tester, 'passed-seat-${i + 1}'), 'passed');
     }
     expect(session.view.view.phase, Phase.dragonGift);
     expect(textOf(tester, 'prompt'), 'Who gets the Dragon trick?');
     await tester.tap(byKey('dragon-3'));
     await tester.pump();
     expect(session.view.view.phase, Phase.playing);
-    expect(session.view.view.won[3], parseCards('6s As Dra'));
+    expect(session.view.view.won[3], parseCards('Mah 5j Kj Dra'));
     // The trick is finished: no play lies on the table, the line says who
     // got the trick, and the memory helper counts it (E01-REQ-41 to 43).
     expect(seatsWithPlay(tester), isEmpty);
@@ -289,8 +292,8 @@ void main() {
     // off, so the screen offers no illegal pass; an illegal play gets the
     // reason of the engine.
     expect(tester.widget<ButtonStyleButton>(byKey('pass')).enabled, isFalse);
-    await tapHandCard(tester, '2j');
     await tapHandCard(tester, '5s');
+    await tapHandCard(tester, '7s');
     await tester.tap(byKey('play'));
     await tester.pump();
     expect(textOf(tester, 'rejection'), 'These cards are not a combination.');

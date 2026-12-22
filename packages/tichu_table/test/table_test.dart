@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:test/test.dart';
@@ -43,6 +44,17 @@ void expectFallbackAfterFaults(
     );
   }
 }
+
+/// The script of a bot that declines Grand Tichu, so that it gets a call
+/// request, and gives [answer] to each call request of the exchange.
+Future<Move?>? Function(BotRequest request) onCallRequest(
+  Future<Move?> Function(BotRequest request) answer,
+) => (request) {
+  if (request.view.phase == Phase.grandTichu) {
+    return Future.value(const GrandTichuDecision(false));
+  }
+  return isCallRequest(request) ? answer(request) : null;
+};
 
 void main() {
   group('table loop', () {
@@ -192,6 +204,7 @@ void main() {
         'budget', () async {
       const budget = Duration(seconds: 2);
       late TableSnapshot latest;
+      var callRequests = 0;
       final bots = [
         for (var seat = 0; seat < seatCount; seat++)
           RecordingBot(
@@ -203,7 +216,20 @@ void main() {
               // a human in its seat does. They were played face up.
               expect(request.view.tricks, latest.state.tricks);
               expect(request.budget, budget);
-              expect(request.mustAct, seatsToAct(latest.state).contains(seat));
+              // E02-REQ-05: the call request of the exchange asks a seat
+              // that must act for an optional move.
+              final callRequest =
+                  !request.mustAct &&
+                  latest.state.phase == Phase.exchange &&
+                  latest.state.exchanges.every((cards) => cards == null);
+              if (callRequest) {
+                callRequests++;
+              } else {
+                expect(
+                  request.mustAct,
+                  seatsToAct(latest.state).contains(seat),
+                );
+              }
             },
           ),
       ];
@@ -215,6 +241,7 @@ void main() {
       );
       expect(report.finished, isTrue);
       expect(report.faults, isEmpty);
+      expect(callRequests, greaterThan(0));
       for (final bot in bots) {
         expect(bot.requests.length, greaterThan(20));
         expect(bot.requests.where((request) => !request.mustAct), isNotEmpty);
@@ -607,6 +634,251 @@ void main() {
       expect(human.requests.last.stateVersion, greaterThan(61));
     });
   });
+  group('E02-REQ-05 call before the exchange', () {
+    test('the table asks each bot seat one time for a call before it asks '
+        'any seat for exchange cards', () async {
+      // Every request of the match in the order of the table.
+      final asked = <(int, BotRequest)>[];
+      final bots = [
+        for (var seat = 0; seat < seatCount; seat++)
+          RecordingBot(
+            randomSpec(31, seat),
+            onRequest: (request) => asked.add((seat, request)),
+          ),
+      ];
+      final report = await runMatch(
+        setup: shortMatch(31),
+        drivers: [for (final bot in bots) BotDriver(bot)],
+      );
+      expect(report.finished, isTrue);
+      expect(report.faults, isEmpty);
+
+      for (var round = 0; round < report.rounds; round++) {
+        final exchange = [
+          for (final (seat, request) in asked)
+            if (request.view.roundIndex == round &&
+                request.view.phase == Phase.exchange)
+              (seat, request),
+        ];
+        final calls = exchange.where((entry) => isCallRequest(entry.$2));
+        // Each seat with no Grand Tichu call is asked one time, in seat
+        // order.
+        final grandTichu = exchange.first.$2.view.calls;
+        expect(
+          [for (final (seat, _) in calls) seat],
+          [
+            for (var seat = 0; seat < seatCount; seat++)
+              if (grandTichu[seat] == TichuCall.none) seat,
+          ],
+          reason: 'round $round',
+        );
+        // The call requests come first, and no seat has given cards.
+        expect(
+          exchange.take(calls.length).every((entry) => isCallRequest(entry.$2)),
+          isTrue,
+          reason: 'round $round',
+        );
+        for (final (_, request) in calls) {
+          expect(request.view.exchanged, everyElement(isFalse));
+          expect(legalMovesInView(request.view), contains(const CallTichu()));
+        }
+        // Then each seat is asked for its cards. Seat 0 can get a second
+        // request: a random bot answers its first one with a call in 1 of
+        // 20 cases.
+        final cards = exchange.skip(calls.length);
+        expect(cards.every((entry) => entry.$2.mustAct), isTrue);
+        expect({for (final (seat, _) in cards) seat}, {0, 1, 2, 3});
+        expect(
+          cards.where((entry) => entry.$1 != 0),
+          hasLength(seatCount - 1),
+          reason: 'round $round',
+        );
+      }
+    });
+
+    test('a CallTichu answer to the call request is applied', () async {
+      final caller = ScriptBot(
+        randomSpec(32, 1),
+        onCallRequest((_) => Future.value(const CallTichu())),
+      );
+      final drivers = randomDrivers(32);
+      drivers[1] = BotDriver(caller);
+      final snapshots = <TableSnapshot>[];
+      late final Table table;
+      table = Table(
+        setup: shortMatch(32),
+        drivers: drivers,
+        onSnapshot: (snapshot) {
+          snapshots.add(snapshot);
+          if (snapshot.state.phase == Phase.playing) table.stop();
+        },
+      );
+      final state = await table.run();
+      expect(table.faults, isEmpty);
+      expect(state.calls[1], TichuCall.tichu);
+      // The call is in the game state before any seat gives its cards.
+      final called = snapshots.firstWhere(
+        (snapshot) => snapshot.state.calls[1] == TichuCall.tichu,
+      );
+      expect(called.state.phase, Phase.exchange);
+      expect(called.state.exchanges, everyElement(isNull));
+      // The seat is asked one time: it has no call request after its call.
+      expect(caller.requests.where(isCallRequest), hasLength(1));
+    });
+
+    test('exchange cards as the answer to the call request: a bot fault and '
+        'no move', () async {
+      final cards = <Move>[];
+      final eager = ScriptBot(
+        randomSpec(33, 2),
+        onCallRequest((request) {
+          // A legal move of the engine, and no answer to the call request.
+          final move = ExchangeCards(request.view.hand.sublist(0, 3));
+          expect(legalMovesInView(request.view), contains(move));
+          cards.add(move);
+          return Future.value(move);
+        }),
+      );
+      final drivers = randomDrivers(33);
+      drivers[2] = BotDriver(eager);
+      final snapshots = <TableSnapshot>[];
+      late final Table table;
+      table = Table(
+        setup: shortMatch(33),
+        drivers: drivers,
+        onSnapshot: (snapshot) {
+          snapshots.add(snapshot);
+          if (snapshot.state.phase == Phase.playing) table.stop();
+        },
+      );
+      await table.run();
+      expect(cards, hasLength(1));
+      expect(table.faults, hasLength(1));
+      final fault = table.faults.single;
+      expect(fault.kind, BotFaultKind.illegalMove);
+      expect(fault.seat, 2);
+      expect(fault.mustAct, isFalse);
+      expect(fault.move, cards.single);
+      expect(fault.reason, isNull);
+      expect('$fault', contains('no Tichu call'));
+      // No move was played for the fault: the cards of the seat came with
+      // its own request for them.
+      final before = snapshots[fault.stateVersion].state;
+      expect(before.exchanges, everyElement(isNull));
+      expect(snapshots[fault.stateVersion + 1].state.exchanges[2], isNull);
+      expect(
+        eager.requests.where(
+          (request) => request.mustAct && request.view.phase == Phase.exchange,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('a bot that is late on the call request: a fault, no move, and '
+        'the exchange goes on', () async {
+      final silent = ScriptBot(
+        randomSpec(34, 0),
+        onCallRequest((_) => Completer<Move?>().future),
+      );
+      final drivers = randomDrivers(34);
+      drivers[0] = BotDriver(silent);
+      late final Table table;
+      table = Table(
+        setup: shortMatch(34),
+        drivers: drivers,
+        botTimeLimit: const Duration(milliseconds: 50),
+        onSnapshot: (snapshot) {
+          if (snapshot.state.phase == Phase.playing) table.stop();
+        },
+      );
+      final state = await table.run();
+      expect(state.phase, Phase.playing);
+      expect(silent.requests.where(isCallRequest), hasLength(1));
+      expect(table.faults, hasLength(1));
+      expect(table.faults.single.kind, BotFaultKind.timeout);
+      expect(table.faults.single.mustAct, isFalse);
+    });
+
+    test('a seat that called Grand Tichu has no call request', () async {
+      final grand = ScriptBot(
+        randomSpec(35, 3),
+        (request) => request.view.phase == Phase.grandTichu
+            ? Future.value(const GrandTichuDecision(true))
+            : null,
+      );
+      final drivers = randomDrivers(35);
+      drivers[3] = BotDriver(grand);
+      final report = await runMatch(
+        setup: shortMatch(35),
+        drivers: drivers,
+        maxRounds: 3,
+      );
+      expect(report.faults, isEmpty);
+      expect(grand.requests.where(isCallRequest), isEmpty);
+      expect(
+        grand.requests.where((request) => request.view.phase == Phase.exchange),
+        isNotEmpty,
+      );
+    });
+
+    test('with a human: the call of a bot is in the game state before the '
+        'human gives its cards', () async {
+      final caller = ScriptBot(
+        randomSpec(36, 1),
+        onCallRequest((_) => Future.value(const CallTichu())),
+      );
+      final others = [
+        for (final seat in [0, 3]) RecordingBot(randomSpec(36, seat)),
+      ];
+      final humanRequests = <MoveRequest>[];
+      late final Table table;
+      final human = ExchangeWaitingHuman((request) {
+        humanRequests.add(request);
+        // The table has asked every bot for its call: the match now waits
+        // for the cards of the human.
+        if (request.state.calls[1] == TichuCall.tichu) {
+          scheduleMicrotask(table.stop);
+        }
+      });
+      table = Table(
+        setup: shortMatch(36),
+        drivers: [
+          BotDriver(others[0]),
+          BotDriver(caller),
+          human,
+          BotDriver(others[1]),
+        ],
+      );
+      final state = await table.run();
+      expect(table.faults, isEmpty);
+      expect(state.phase, Phase.exchange);
+      expect(state.calls[1], TichuCall.tichu);
+      // The human was asked for its cards only when every bot had its call
+      // request, and no seat has given cards.
+      expect(humanRequests, isNotEmpty);
+      for (final request in humanRequests) {
+        expect(request.mustAct, isTrue);
+        expect(request.state.calls[1], TichuCall.tichu);
+        expect(request.state.exchanges, everyElement(isNull));
+      }
+      expect(state.exchanges, everyElement(isNull));
+      for (final bot in others) {
+        // A random bot can answer its call request with a call. Then it
+        // has no second one.
+        expect(bot.requests.where(isCallRequest), hasLength(1));
+        // No bot was asked for its cards before the human gave its cards.
+        expect(
+          bot.requests.where(
+            (request) =>
+                request.mustAct && request.view.phase == Phase.exchange,
+          ),
+          isEmpty,
+        );
+      }
+      expect(caller.requests.where(isCallRequest), hasLength(1));
+    });
+  });
+
   group('a table that goes on from a snapshot (AD-5, AD-8)', () {
     test('a resumed table plays the match to its end and counts the state '
         'version on', () async {

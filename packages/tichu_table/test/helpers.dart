@@ -137,6 +137,59 @@ class ThrowingBot implements Bot {
   }
 }
 
+/// True for the call request of the exchange (E02-REQ-05): the table asks
+/// a bot for a Tichu call before any seat gives its exchange cards.
+bool isCallRequest(BotRequest request) =>
+    !request.mustAct && request.view.phase == Phase.exchange;
+
+/// A bot that answers with [script] when the script gives an answer for a
+/// request, and else like the random bot.
+class ScriptBot implements Bot {
+  ScriptBot(this.spec, this.script) : _inner = RandomBot(spec);
+
+  @override
+  final BotSpec spec;
+
+  /// The answer to a request, or null for the answer of the random bot.
+  final Future<Move?>? Function(BotRequest request) script;
+  final Bot _inner;
+  final requests = <BotRequest>[];
+
+  @override
+  Future<Move?> chooseMove(BotRequest request) {
+    requests.add(request);
+    return script(request) ?? _inner.chooseMove(request);
+  }
+}
+
+/// A human driver that proposes the fallback move of the engine, except in
+/// the exchange: there it passes the request to [onExchangeRequest] and
+/// never answers.
+class ExchangeWaitingHuman implements SeatDriver {
+  ExchangeWaitingHuman(this.onExchangeRequest);
+
+  final void Function(MoveRequest request) onExchangeRequest;
+
+  @override
+  SeatHolder get holder => const HumanHolder('Q');
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) async {
+    if (request.state.phase == Phase.exchange) {
+      onExchangeRequest(request);
+      return Completer<Move?>().future;
+    }
+    if (!request.mustAct) return Completer<Move?>().future;
+    return fallbackMove(request.state, request.seat);
+  }
+
+  @override
+  void cancelRequest() {}
+
+  @override
+  void moveRejected(Move move, RejectReason reason) {}
+}
+
 /// A human driver for tests, with no user interface.
 ///
 /// For a seat that must act it proposes the fallback move of the engine.

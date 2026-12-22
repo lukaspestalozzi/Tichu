@@ -94,8 +94,11 @@ final class MoveRequest {
   /// The seat that the driver plays.
   final int seat;
 
-  /// True when the match waits for a move of this seat. False when the seat
-  /// only has optional moves: a Tichu call or a bomb out of turn.
+  /// True when the match waits for a move of this seat. False when the
+  /// table asks for an optional move only: a Tichu call or a bomb out of
+  /// turn. A bot seat also gets such a request at the start of the exchange,
+  /// before any seat gives its cards: the call request. Its answer is a
+  /// Tichu call or no move, and never exchange cards.
   final bool mustAct;
 
   /// The time budget of a bot. A human has no time limit.

@@ -36,7 +36,30 @@ final RegExp matchLine = RegExp(
   r'^match (\d+) seed (-?\d+): (-?\d+):(-?\d+) in (\d+) rounds$',
 );
 
+/// The line of a match in a run with a team option.
+final RegExp teamMatchLine = RegExp(
+  r'^match (\d+) seed (-?\d+) \(A in (0\+2|1\+3)\): '
+  r'(-?\d+):(-?\d+) in (\d+) rounds$',
+);
+
+/// The line of the wins in a run with a team option.
+final RegExp winLine = RegExp(
+  r'^team A \((\w+)\) won (\d+), team B \((\w+)\) won (\d+), '
+  r'win rate of team A: (\d+\.\d) %$',
+);
+
+/// The winner of each match of [lines]: `A` or `B`.
+List<String> winnersOf(Iterable<String> lines) => [
+  for (final line in lines)
+    if (teamMatchLine.firstMatch(line) case final found?)
+      (int.parse(found[4]!) > int.parse(found[5]!)) == (found[3] == '0+2')
+          ? 'A'
+          : 'B',
+];
+
 void main() {
+  teamTests();
+
   group('E01-REQ-23 simulation', () {
     test('simulate --matches 20 --seed 7 runs 20 matches', () async {
       final result = await run(['--matches', '20', '--seed', '7']);
@@ -57,6 +80,8 @@ void main() {
         expect(int.parse(found[5]!), inInclusiveRange(1, 500));
       }
       expect(lines.last, 'finished 20, failed 0');
+      // E02-REQ-01: with no team option the run has no line about wins.
+      expect(result.out, isNot(contains('team')));
     });
 
     test('the options have defaults and take the form --name=value', () async {
@@ -89,6 +114,13 @@ void main() {
       expect(result.out, contains('--matches'));
       expect(result.out, contains('--seed'));
       expect(result.out, contains('--target'));
+      expect(result.out, contains('--team-a'));
+      expect(result.out, contains('--team-b'));
+      expect(result.out, contains('--min-win-rate'));
+      // The text names every bot that a team option takes.
+      for (final botId in botLevels.keys) {
+        expect(result.out, contains(botId));
+      }
     });
 
     for (final arguments in [
@@ -103,6 +135,20 @@ void main() {
       ['--rounds', '3'],
       ['20'],
       ['-m', '20'],
+      // E02-REQ-01: an unknown bot id.
+      ['--team-a', 'genius'],
+      ['--team-b', 'Heuristic'],
+      ['--team-a'],
+      ['--team-a', 'heuristic', '--team-a', 'random'],
+      // E02-REQ-02: each seed is played 2 times.
+      ['--matches', '21', '--team-a', 'heuristic'],
+      ['--matches', '1', '--team-b', 'random'],
+      // E02-REQ-06: the gate needs a team option and a share in percent.
+      ['--min-win-rate', '55'],
+      ['--team-a', 'heuristic', '--min-win-rate', 'half'],
+      ['--team-a', 'heuristic', '--min-win-rate', '101'],
+      ['--team-a', 'heuristic', '--min-win-rate', '-1'],
+      ['--team-a', 'heuristic', '--min-win-rate', 'NaN'],
     ]) {
       test('bad arguments $arguments: usage text, exit code 64', () async {
         final result = await run(arguments);
@@ -246,6 +292,425 @@ void main() {
         other.lines.first.replaceFirst('match 0', 'match 1'),
         first.lines[1],
       );
+    });
+  });
+}
+
+/// The tests of the team options of the simulation runner (E02).
+void teamTests() {
+  group('E02-REQ-01 line-up', () {
+    test('simulate --matches 20 --seed 7 --team-a heuristic --team-b random: '
+        'both seats of a team have the bot of that team', () async {
+      final specs = <BotSpec>[];
+      final result = await run(
+        [
+          '--matches',
+          '20',
+          '--seed',
+          '7',
+          '--team-a',
+          'heuristic',
+          '--team-b',
+          'random',
+        ],
+        botFactory: (spec) {
+          specs.add(spec);
+          return createBot(spec);
+        },
+      );
+      expect(result.exitCode, 0);
+      expect(result.err, isEmpty);
+      final lines = result.lines;
+      expect(lines, hasLength(22));
+      expect(specs, hasLength(80));
+      for (var match = 0; match < 20; match++) {
+        final found = teamMatchLine.firstMatch(lines[match]);
+        expect(found, isNotNull, reason: lines[match]);
+        expect(found![1], '$match');
+        // E02-REQ-02: 10 match seeds, each one 2 times.
+        final matchSeed = 7 + match ~/ 2;
+        expect(found[2], '$matchSeed');
+        // Team A in the seats 0 and 2, then in the seats 1 and 3.
+        expect(found[3], match.isEven ? '0+2' : '1+3');
+        for (var seat = 0; seat < 4; seat++) {
+          final spec = specs[match * 4 + seat];
+          final teamA = (seat.isEven) == match.isEven;
+          expect(
+            spec,
+            BotSpec(
+              botId: teamA ? 'heuristic' : 'random',
+              level: teamA ? 1 : 0,
+              // The bot of a seat keeps the seed of its seat.
+              seed: matchSeed * 4 + seat,
+            ),
+            reason: 'match $match seat $seat',
+          );
+        }
+      }
+      expect(lines[20], 'finished 20, failed 0');
+      final wins = winLine.firstMatch(lines[21]);
+      expect(wins, isNotNull, reason: lines[21]);
+      expect(wins![1], 'heuristic');
+      expect(wins[3], 'random');
+    });
+
+    test('one team option only: the other team has the random bot', () async {
+      final onlyA = await run(['--matches', '4', '--team-a', 'heuristic']);
+      expect(onlyA.exitCode, 0);
+      expect(
+        onlyA.out,
+        (await run([
+          '--matches',
+          '4',
+          '--team-a',
+          'heuristic',
+          '--team-b',
+          'random',
+        ])).out,
+      );
+      expect(onlyA.lines.last, startsWith('team A (heuristic) won '));
+      expect(onlyA.lines.last, contains('team B (random) won '));
+
+      final specs = <BotSpec>[];
+      final onlyB = await run(
+        ['--matches=2', '--target=200', '--team-b=heuristic'],
+        botFactory: (spec) {
+          specs.add(spec);
+          return createBot(spec);
+        },
+      );
+      expect(onlyB.exitCode, 0);
+      expect(onlyB.lines.last, startsWith('team A (random) won '));
+      expect(onlyB.lines.last, contains('team B (heuristic) won '));
+      expect(
+        [for (final spec in specs) spec.botId],
+        [
+          // Team A in the seats 0 and 2, then in the seats 1 and 3.
+          ...['random', 'heuristic', 'random', 'heuristic'],
+          ...['heuristic', 'random', 'heuristic', 'random'],
+        ],
+      );
+    });
+
+    test('no team option: 4 random bots, one match for each seed', () async {
+      final specs = <BotSpec>[];
+      final result = await run(
+        ['--matches', '3', '--seed', '7', '--target', '200'],
+        botFactory: (spec) {
+          specs.add(spec);
+          return createBot(spec);
+        },
+      );
+      expect(result.exitCode, 0);
+      expect(result.lines, hasLength(4));
+      for (var match = 0; match < 3; match++) {
+        expect(result.lines[match], matches(matchLine));
+        expect(
+          result.lines[match],
+          startsWith('match $match seed ${7 + match}'),
+        );
+      }
+      expect(result.lines.last, 'finished 3, failed 0');
+      expect(specs, [
+        for (var match = 0; match < 3; match++)
+          for (var seat = 0; seat < 4; seat++)
+            BotSpec(botId: 'random', seed: (7 + match) * 4 + seat),
+      ]);
+    });
+
+    test('an unknown bot id: a message that names it', () async {
+      final result = await run(['--team-a', 'genius']);
+      expect(result.exitCode, 64);
+      expect(result.err.split('\n').first, contains('"genius"'));
+      expect(result.err.split('\n').first, contains('--team-a'));
+    });
+  });
+
+  group('E02-REQ-02 seat swap', () {
+    test('an odd number of matches: a message, exit code 64', () async {
+      final result = await run(['--matches', '21', '--team-a', 'heuristic']);
+      expect(result.exitCode, 64);
+      expect(result.out, isEmpty);
+      expect(result.err.split('\n').first, contains('even'));
+    });
+
+    test('the 2 matches of a seed have the same cards and swapped '
+        'teams', () async {
+      // 4 bots of one kind: the second match of a seed is the first one
+      // again, so each team wins one of the two.
+      final result = await run([
+        '--matches',
+        '6',
+        '--seed',
+        '3',
+        '--target',
+        '300',
+        '--team-a',
+        'random',
+        '--team-b',
+        'random',
+      ]);
+      expect(result.exitCode, 0);
+      final lines = result.lines;
+      for (var pair = 0; pair < 3; pair++) {
+        final first = teamMatchLine.firstMatch(lines[pair * 2])!;
+        final second = teamMatchLine.firstMatch(lines[pair * 2 + 1])!;
+        expect(first[2], '${3 + pair}');
+        expect(second[2], first[2]);
+        expect(first[3], '0+2');
+        expect(second[3], '1+3');
+        expect(
+          [second[4], second[5], second[6]],
+          [first[4], first[5], first[6]],
+        );
+      }
+      expect(
+        lines.last,
+        'team A (random) won 3, team B (random) won 3, '
+        'win rate of team A: 50.0 %',
+      );
+    });
+  });
+
+  group('E02-REQ-03 win rate', () {
+    test('the line after "finished N, failed M" names the bot and the wins '
+        'of each team and the win rate of team A', () async {
+      final result = await run([
+        '--matches',
+        '40',
+        '--seed',
+        '5',
+        '--target',
+        '300',
+        '--team-a',
+        'random',
+        '--team-b',
+        'heuristic',
+      ]);
+      expect(result.exitCode, 0);
+      final lines = result.lines;
+      expect(lines, hasLength(42));
+      expect(lines[40], 'finished 40, failed 0');
+      final found = winLine.firstMatch(lines[41]);
+      expect(found, isNotNull, reason: lines[41]);
+      final winners = winnersOf(lines);
+      expect(winners, hasLength(40));
+      final winsA = winners.where((winner) => winner == 'A').length;
+      expect(found![1], 'random');
+      expect(found[2], '$winsA');
+      expect(found[3], 'heuristic');
+      expect(found[4], '${40 - winsA}');
+      // In percent with 1 decimal place.
+      expect(found[5], (winsA * 100 / 40).toStringAsFixed(1));
+      // The heuristic bot wins in both seatings.
+      expect(40 - winsA, greaterThan(30));
+    });
+
+    test('a failed match counts for no team', () async {
+      // Match 2 has the seed 6: its bots have the seeds 24 to 27.
+      Bot factory(BotSpec spec) => spec.seed == 25 && spec.botId == 'random'
+          ? ThrowingBot(spec)
+          : createBot(spec);
+      final arguments = [
+        '--matches',
+        '6',
+        '--seed',
+        '5',
+        '--target',
+        '300',
+        '--team-a',
+        'heuristic',
+      ];
+      final result = await run(arguments, botFactory: factory);
+      expect(result.exitCode, 1);
+      final lines = result.lines;
+      expect(lines, hasLength(9));
+      // Seat 1 has the random bot in match 2 (A in 0+2) and the heuristic
+      // bot in match 3.
+      expect(
+        lines[2],
+        'match 2 seed 6 (A in 0+2): failed, exception: Bad state: boom',
+      );
+      expect(lines[3], matches(teamMatchLine));
+      expect(
+        lines[6],
+        'failed seed 6 (A in 0+2): '
+        'BotSpec(heuristic, level 1, seed 24, seatView), '
+        'BotSpec(random, level 0, seed 25, seatView), '
+        'BotSpec(heuristic, level 1, seed 26, seatView), '
+        'BotSpec(random, level 0, seed 27, seatView)',
+      );
+      expect(lines[7], 'finished 5, failed 1');
+      final winners = winnersOf(lines);
+      expect(winners, hasLength(5));
+      final winsA = winners.where((winner) => winner == 'A').length;
+      // The win rate counts the 5 finished matches only.
+      expect(
+        lines[8],
+        'team A (heuristic) won $winsA, team B (random) won ${5 - winsA}, '
+        'win rate of team A: ${(winsA * 100 / 5).toStringAsFixed(1)} %',
+      );
+      expect(result.err, contains('match 2 seed 6 (A in 0+2): Bad state'));
+    });
+
+    test('AD-3: the same command twice gives the same text line for '
+        'line', () async {
+      final arguments = [
+        '--matches',
+        '10',
+        '--seed',
+        '99',
+        '--team-a',
+        'heuristic',
+        '--team-b',
+        'random',
+      ];
+      final first = await run(arguments);
+      final second = await run(arguments);
+      expect(first.exitCode, 0);
+      expect(first.lines, hasLength(12));
+      expect(second.out, first.out);
+      // The heuristic bot takes nothing from a clock: 4 of them repeat too.
+      final allHeuristic = [
+        '--matches',
+        '4',
+        '--team-a',
+        'heuristic',
+        '--team-b',
+        'heuristic',
+      ];
+      expect((await run(allHeuristic)).out, (await run(allHeuristic)).out);
+    });
+  });
+
+  group('E02-REQ-04, INV-1 no fault', () {
+    test('200 matches of 4 heuristic bots: 0 failed matches', () async {
+      // The heuristic bot draws no random number, so the 2 matches of a
+      // seed are the same match here: 400 runs are 200 different matches.
+      final result = await run([
+        '--matches',
+        '400',
+        '--team-a',
+        'heuristic',
+        '--team-b',
+        'heuristic',
+      ]);
+      expect(result.err, isEmpty);
+      expect(result.exitCode, 0);
+      expect(result.lines, hasLength(402));
+      expect(result.lines[400], 'finished 400, failed 0');
+    });
+
+    test('200 matches heuristic against random: 0 failed matches', () async {
+      final result = await run([
+        '--matches',
+        '200',
+        '--team-a',
+        'heuristic',
+        '--team-b',
+        'random',
+      ]);
+      expect(result.err, isEmpty);
+      expect(result.exitCode, 0);
+      expect(result.lines[200], 'finished 200, failed 0');
+      // OKR-2: far above the gate of 55 %.
+      final found = winLine.firstMatch(result.lines[201])!;
+      expect(double.parse(found[5]!), greaterThanOrEqualTo(75));
+    });
+  });
+
+  group('E02-REQ-06 gate', () {
+    const heuristicFirst = [
+      '--matches',
+      '20',
+      '--target',
+      '300',
+      '--team-a',
+      'heuristic',
+      '--team-b',
+      'random',
+    ];
+    const randomFirst = [
+      '--matches',
+      '20',
+      '--target',
+      '300',
+      '--team-a',
+      'random',
+      '--team-b',
+      'heuristic',
+    ];
+
+    test('exit code 0 when the win rate of team A is at the gate or above '
+        'and no match failed', () async {
+      final result = await run([...heuristicFirst, '--min-win-rate', '55']);
+      expect(result.exitCode, 0);
+      expect(result.lines, hasLength(22));
+      expect(result.lines.last, matches(winLine));
+      expect(result.out, isNot(contains('gate failed')));
+      // The gate changes no line of the run.
+      expect(result.out, (await run(heuristicFirst)).out);
+    });
+
+    test('a win rate below the gate: a message and exit code 1', () async {
+      final result = await run([...randomFirst, '--min-win-rate', '55']);
+      expect(result.exitCode, 1);
+      final lines = result.lines;
+      expect(lines, hasLength(23));
+      expect(lines[20], 'finished 20, failed 0');
+      expect(lines[21], matches(winLine));
+      expect(lines[22], 'gate failed: the win rate of team A is below 55 %');
+      // With no gate the same run has the exit code 0.
+      expect((await run(randomFirst)).exitCode, 0);
+    });
+
+    test('the gate compares the rate with the number that was given', () async {
+      // 4 random bots: each team wins one match of each seed, 50.0 %.
+      const even = [
+        '--matches',
+        '4',
+        '--target',
+        '300',
+        '--team-a',
+        'random',
+        '--team-b',
+        'random',
+      ];
+      expect((await run([...even, '--min-win-rate', '50'])).exitCode, 0);
+      expect((await run([...even, '--min-win-rate=50.0'])).exitCode, 0);
+      final above = await run([...even, '--min-win-rate', '50.5']);
+      expect(above.exitCode, 1);
+      expect(
+        above.lines.last,
+        'gate failed: the win rate of team A is below 50.5 %',
+      );
+      expect((await run([...even, '--min-win-rate', '0'])).exitCode, 0);
+    });
+
+    test('a failed match fails the gate also with a win rate above '
+        'it', () async {
+      Bot factory(BotSpec spec) => spec.seed == 5 && spec.botId == 'random'
+          ? ThrowingBot(spec)
+          : createBot(spec);
+      final result = await run([
+        ...heuristicFirst,
+        '--min-win-rate',
+        '55',
+      ], botFactory: factory);
+      expect(result.exitCode, 1);
+      final lines = result.lines;
+      expect(lines[lines.length - 3], 'finished 19, failed 1');
+      expect(lines[lines.length - 2], matches(winLine));
+      expect(lines.last, 'gate failed: 1 failed matches');
+    });
+
+    test('--min-win-rate with no team option: a message, exit code '
+        '64', () async {
+      final result = await run(['--matches', '2', '--min-win-rate', '55']);
+      expect(result.exitCode, 64);
+      expect(result.out, isEmpty);
+      expect(result.err.split('\n').first, contains('--min-win-rate'));
+      expect(result.err.split('\n').first, contains('team'));
     });
   });
 }

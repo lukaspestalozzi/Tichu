@@ -187,6 +187,59 @@ void main() {
       expect(calls, inInclusiveRange(130, 270));
     });
 
+    test('E02-REQ-05: the call request of the exchange gets a call or no '
+        'move, and never exchange cards', () async {
+      // The exchange starts: every seat holds 14 cards and has given none.
+      var state = newGame(const MatchSetup(seed: 3));
+      for (var seat = 0; seat < seatCount; seat++) {
+        state = (apply(
+          state,
+          seat,
+          GrandTichuDecision(seat == 3),
+        ) as Accepted).state;
+      }
+      expect(state.phase, Phase.exchange);
+      final view = viewFor(state, 1);
+      // The engine lists the call and the exchange cards of the seat.
+      final legal = legalMovesInView(view);
+      expect(legal, contains(const CallTichu()));
+      expect(legal.whereType<ExchangeCards>(), hasLength(2184));
+      final bot = RandomBot(randomSpec(9));
+      var calls = 0;
+      for (var i = 0; i < 16000; i++) {
+        final move = await bot.chooseMove(
+          BotRequest(view: view, mustAct: false, budget: budget),
+        );
+        if (move == null) continue;
+        expect(move, const CallTichu());
+        calls++;
+      }
+      // Expected 200: 1 of 4 requests, and a call in 1 of 20 of them.
+      expect(calls, inInclusiveRange(130, 270));
+
+      // A seat that called Grand Tichu cannot call: no move.
+      final grand = viewFor(state, 3);
+      for (var i = 0; i < 400; i++) {
+        expect(
+          await bot.chooseMove(
+            BotRequest(view: grand, mustAct: false, budget: budget),
+          ),
+          isNull,
+        );
+      }
+      // The request for the cards of the seat still gets exchange cards or
+      // a call.
+      var cards = 0;
+      for (var i = 0; i < 400; i++) {
+        final move = await bot.chooseMove(
+          BotRequest(view: view, mustAct: true, budget: budget),
+        );
+        expect(legal, contains(move));
+        if (move is ExchangeCards) cards++;
+      }
+      expect(cards, greaterThan(300));
+    });
+
     test('a match of 4 random bots reaches its end', () async {
       final recording = await record(seed: 2, maxRounds: 500);
       expect(recording.last.phase, Phase.matchEnd);

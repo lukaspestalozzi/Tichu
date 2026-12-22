@@ -1,0 +1,65 @@
+# Stories of E02, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The heuristic bot beats the random bot in simulation"
+description = "A bot with hand-written rules plays every phase of a match, and the simulation runner compares 2 bot teams on the same deals with swapped seats. CI fails when the heuristic bot wins fewer than 55 % of 1,000 matches against the random bot."
+verify = "`dart run tichu_table:simulate --matches 1000 --seed 1 --team-a heuristic --team-b random` prints 0 failed matches and a win rate of the heuristic bot of at least 55 %; the CI run of the commit shows the same step as passed."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+after = ["1.2"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-3, AD-4, AD-7)", "rules — _bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md, sections Tichu calls and Scoring of a round"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A player picks the bot level and plays against the heuristic bot"
+description = "At the start of a solo match the player chooses the bot level and sees what each level may know. The match result shows the longest thinking time and the faults of each bot."
+verify = "Q installs the APK from the CI run, starts a match against the level \"Rules\", sees the declared information of each level, and reads the thinking times on the match result."
+covers = ["E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-19"]
+okrs = ["OKR-3", "OKR-4"]
+invariants = ["INV-2", "INV-6"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md"]
+after = [1, "1.5"]
+hitl = true
+risk = "low"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-6, AD-7, AD-8)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "The search bot beats the heuristic bot in simulation"
+description = "A bot plays out card distributions that fit its seat view, with the heuristic bot as the player in each playout, and gives the same move for the same seed and playout count. A ladder run that a person starts reports the win rate of each level against the level below."
+verify = "The ladder run reports a win rate of at least 55 % for the search bot against the heuristic bot over 1,000 matches, and 2 runs with the same seed print the same text."
+covers = ["E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-18"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-2", "INV-5"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+after = [1]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-3, AD-7)", "rules — _bmad-output/initiative-tichu-app/tickets/epic-rules-engine-and-solo-match/rules-tichu.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "The search bots play on the phone within their time budget"
+description = "The player chooses the search bot at 2 levels with a short and a long time budget. The search runs outside the user-interface thread, and no bot move takes longer than 10 s on Q's phone."
+verify = "Q plays 10 matches with the strongest bot as partner against the strongest bot pair, counts the matches that the bot pair wins, and reads the longest thinking time on each match result."
+covers = ["E02-REQ-15", "E02-REQ-16", "E02-REQ-17"]
+okrs = ["OKR-3", "OKR-4"]
+invariants = ["INV-2", "INV-6"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md"]
+after = [2, 3]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-3, AD-7)"]
+refine = true

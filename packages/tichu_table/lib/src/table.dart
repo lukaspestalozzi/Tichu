@@ -96,8 +96,9 @@ enum BotFaultKind {
   /// The bot gave no answer within the time limit of the table.
   timeout,
 
-  /// The bot proposed a move that the engine rejected, or it gave no move
-  /// for a seat that must act.
+  /// The bot proposed a move that the engine rejected, it gave no move for
+  /// a seat that must act, or it answered the request for a Tichu call with
+  /// another move.
   illegalMove,
 }
 
@@ -131,7 +132,9 @@ final class BotFault {
   /// The rejected move. Null for a timeout and for "no move".
   final Move? move;
 
-  /// Why the engine rejected [move]. Null when [move] is null.
+  /// Why the engine rejected [move]. Null when [move] is null. Also null
+  /// for exchange cards as the answer to the call request of the exchange:
+  /// the engine accepts them, and the table takes only a Tichu call.
   final RejectReason? reason;
 
   @override
@@ -139,7 +142,9 @@ final class BotFault {
     final what = switch (kind) {
       BotFaultKind.timeout => 'timeout',
       BotFaultKind.illegalMove when move == null => 'illegalMove (no move)',
-      BotFaultKind.illegalMove => 'illegalMove ($move: ${reason?.name})',
+      BotFaultKind.illegalMove when reason == null =>
+        'illegalMove ($move: no Tichu call)',
+      BotFaultKind.illegalMove => 'illegalMove ($move: ${reason!.name})',
     };
     return '$what, seat $seat, state version $stateVersion, $spec';
   }
@@ -155,12 +160,18 @@ final class BotFault {
 ///
 /// 1. The table asks each bot seat that has optional moves (a Tichu call,
 ///    a bomb out of turn), in seat order, and takes the first move.
+///    The call request of the exchange is such a request: while no seat has
+///    given its exchange cards, the table asks each bot seat that has made
+///    no call one time for a Tichu call, before it asks any seat for
+///    exchange cards. The only move that the table takes as the answer is
+///    `CallTichu`.
 /// 2. Else it waits for the first answer among the seats that must act and
 ///    the human seats that have optional moves. Only one bot is asked at a
 ///    time, the first bot seat that must act, so a table of 4 bots asks its
 ///    bots in a fixed order and a match repeats from its seeds.
-///    In the exchange the bots are asked when every human seat has given
-///    its cards, so a human can call Tichu before the exchange.
+///    In the exchange the bots are asked for their cards when every human
+///    seat has given its cards, so a human can call Tichu before the
+///    exchange.
 /// 3. The engine checks the move. A rejected move of a human goes back to
 ///    its driver and the wait goes on. A rejected or late move of a bot
 ///    becomes the fallback move of the engine, and the table records a bot
@@ -293,6 +304,11 @@ final class Table {
   /// step ends with no move.
   bool _interrupted = false;
 
+  /// The bot seats that have answered the call request of the exchange of
+  /// the round [_callRound]: the table asks a seat one time.
+  final Set<int> _callAnswered = {};
+  int _callRound = -1;
+
   /// The open request of each seat that has one.
   final Map<int, _OpenRequest> _open = {};
 
@@ -381,12 +397,32 @@ final class Table {
     bool hasOptionalMoves(int seat) =>
         !actors.contains(seat) && legalMoves(state, seat).isNotEmpty;
 
+    // The call request: the exchange has not started, so a seat with no
+    // call may call Tichu. The seat is also one of the seats that must act,
+    // and the table asks it for its cards in (2).
+    final callPhase =
+        state.phase == Phase.exchange &&
+        !state.exchanges.any((cards) => cards != null);
+    if (callPhase && _callRound != state.roundIndex) {
+      _callRound = state.roundIndex;
+      _callAnswered.clear();
+    }
+    bool hasCallRequest(int seat) =>
+        callPhase &&
+        state.calls[seat] == TichuCall.none &&
+        !_callAnswered.contains(seat);
+
     // (1) The optional moves of the bots, one seat after the other.
     for (var seat = 0; seat < seatCount; seat++) {
-      if (!_isBot(seat) || !hasOptionalMoves(seat)) continue;
-      _ask(seat, mustAct: false);
+      if (!_isBot(seat)) continue;
+      final callOnly = hasCallRequest(seat);
+      if (!callOnly && !hasOptionalMoves(seat)) continue;
+      _ask(seat, mustAct: false, callOnly: callOnly);
       final event = await _nextEvent();
       if (event == null) return;
+      // An answer or a timeout ends the call request of the seat. A request
+      // that was interrupted is asked again.
+      if (callOnly) _callAnswered.add(seat);
       if (_handleBotAnswer(event)) return;
     }
 
@@ -454,6 +490,17 @@ final class Table {
     } else if (move == null) {
       if (!event.mustAct) return false;
       _recordFault(event, BotFaultKind.illegalMove);
+    } else if (event.callOnly && move is! CallTichu) {
+      // The call request asks for a call and nothing else. The engine would
+      // accept exchange cards here, so the table does not play the move. It
+      // asks the engine only for the reason of the fault.
+      final result = apply(_state, seat, move);
+      _recordFault(
+        event,
+        BotFaultKind.illegalMove,
+        move: move,
+        reason: result is Rejected ? result.reason : null,
+      );
     } else {
       final result = apply(_state, seat, move);
       switch (result) {
@@ -517,8 +564,9 @@ final class Table {
 
   bool _isBot(int seat) => _drivers[seat].holder is BotHolder;
 
-  /// Opens a request to the driver of [seat].
-  void _ask(int seat, {required bool mustAct}) {
+  /// Opens a request to the driver of [seat]. With [callOnly] the request
+  /// is the call request of the exchange.
+  void _ask(int seat, {required bool mustAct, bool callOnly = false}) {
     assert(!_open.containsKey(seat));
     final driver = _drivers[seat];
     final holder = driver.holder;
@@ -544,6 +592,7 @@ final class Table {
     _Event event({Move? move, bool timedOut = false, Object? error}) => _Event(
       seat: seat,
       mustAct: mustAct,
+      callOnly: callOnly,
       botSpec: botSpec,
       move: move,
       timedOut: timedOut,
@@ -673,6 +722,7 @@ final class _Event {
   const _Event({
     required this.seat,
     required this.mustAct,
+    required this.callOnly,
     required this.botSpec,
     required this.move,
     required this.timedOut,
@@ -681,6 +731,10 @@ final class _Event {
 
   final int seat;
   final bool mustAct;
+
+  /// True for the call request of the exchange: the only move that the
+  /// table takes is a Tichu call.
+  final bool callOnly;
 
   /// The bot that was asked, or null for a human.
   final BotSpec? botSpec;
