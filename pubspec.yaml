@@ -6,6 +6,7 @@ environment:
   sdk: ^3.14.0
 
 workspace:
+  - app
   - packages/tichu_engine
   - packages/tichu_bots
   - packages/tichu_table

@@ -1,0 +1,30 @@
+name: tichu_app
+description: The Tichu app. Screens, texts and the place where a match runs on a phone.
+publish_to: none
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  material_ui: ^1.14.0
+  tichu_bots: ^0.1.0
+  tichu_engine: ^0.1.0
+  tichu_table: ^0.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  # The icons of the Material icon font.
+  uses-material-design: true
+  # Builds lib/l10n/app_localizations*.dart from the arb files (l10n.yaml).
+  generate: true

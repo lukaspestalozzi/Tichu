@@ -1,8 +1,15 @@
 name: CI
 
-# Analyzes and tests the pure Dart packages in packages/ on Linux.
-# The packages run with no phone and no Flutter import (INV-5).
-# The last step plays 1,000 simulated matches of 4 random bots (OKR-1).
+# packages: analyzes and tests the pure Dart packages in packages/ on Linux.
+#   The packages run with no phone and no Flutter import (INV-5). The last
+#   step plays 1,000 simulated matches of 4 random bots (OKR-1).
+# app: analyzes and tests the Flutter app in app/. Fails when a text has no
+#   German translation (INV-7).
+# android: builds the release APK and stores it as the artifact
+#   tichu-android-apk. Fails when the APK asks for the INTERNET permission
+#   (INV-3).
+# ios: proves that the app compiles for iOS. An iPhone accepts no unsigned
+#   build, so the job stores no artifact.
 
 on:
   push:
@@ -60,3 +67,96 @@ jobs:
       - name: Simulate 1,000 matches
         working-directory: packages/tichu_table
         run: dart run tichu_table:simulate --matches 1000 --seed 1
+
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      # Writes lib/l10n/app_localizations*.dart and l10n_untranslated.json.
+      - name: Build the texts from the arb files
+        run: flutter gen-l10n
+      # INV-7, E01-REQ-35: the file lists each key of app_en.arb with no
+      # German text. It holds {} when no key is missing.
+      - name: Every text has a German translation
+        run: |
+          if [ "$(tr -d '[:space:]' < l10n_untranslated.json)" != "{}" ]; then
+            echo "app_de.arb has no text for these keys of app_en.arb:" >&2
+            cat l10n_untranslated.json >&2
+            exit 1
+          fi
+      - run: flutter analyze
+      - run: flutter test
+
+  # E01-REQ-36: the release APK of each push. Flutter signs it with the
+  # debug key, which is enough for a sideload.
+  android:
+    needs: [packages, app]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter gen-l10n
+      - run: flutter build apk --release
+      # INV-3: the app makes no network call. aapt2 prints the package and
+      # one line for each permission of the merged manifest in the APK.
+      - name: The release APK asks for no INTERNET permission
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          aapt2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          if [ -z "$aapt2" ]; then
+            echo "No aapt2 in $ANDROID_HOME/build-tools." >&2
+            exit 1
+          fi
+          "$aapt2" dump permissions "$apk" | tee "$RUNNER_TEMP/permissions.txt"
+          if ! grep -q '^package:' "$RUNNER_TEMP/permissions.txt"; then
+            echo "aapt2 printed no package line: the check cannot read the APK." >&2
+            exit 1
+          fi
+          if grep -q 'android\.permission\.INTERNET' "$RUNNER_TEMP/permissions.txt"; then
+            echo "The release APK asks for the INTERNET permission (INV-3)." >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tichu-android-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  ios:
+    needs: app
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter gen-l10n
+      - name: Compile for iOS (no signing, not installable)
+        run: flutter build ios --release --no-codesign

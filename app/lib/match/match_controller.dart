@@ -1,0 +1,271 @@
+import 'package:flutter/foundation.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart'
+    show GameSession, SeatHolder, SessionView;
+
+/// What the play of the selected cards still needs from the player.
+final class PlayChoice {
+  const PlayChoice({
+    required this.higherPhoenixRank,
+    required this.lowerPhoenixRank,
+    required this.canWish,
+  });
+
+  /// The rank of the Phoenix in the higher reading, when the cards have 2
+  /// readings. Null for cards with one reading.
+  final int? higherPhoenixRank;
+
+  /// The rank of the Phoenix in the lower reading: the `phoenixAs` value of
+  /// that play. Null for cards with one reading.
+  final int? lowerPhoenixRank;
+
+  /// True when the play can carry a wish: it is legal and holds the Mah
+  /// Jong.
+  final bool canWish;
+
+  bool get hasTwoReadings => lowerPhoenixRank != null;
+}
+
+/// The state of the match screen: the view of the game session and what
+/// the player has selected on the screen.
+///
+/// The controller never changes the game state. It sends each move to the
+/// game session (AD-6) and keeps the reason of a rejection for the screen.
+/// A move shows as done only when the session publishes a new view: the
+/// controller takes no card out of the hand itself.
+class MatchController extends ChangeNotifier {
+  MatchController(this.session) {
+    _phase = view.phase;
+    session.addListener(_onView);
+  }
+
+  final GameSession session;
+
+  /// The places of the 3 exchange cards on the screen, from left to right,
+  /// as indexes of [exchangeSlots]: the seat on the left, the partner, the
+  /// seat on the right.
+  static const List<int> slotsOnScreen = [2, 1, 0];
+
+  final Set<Card> _selected = {};
+  final List<Card?> _slots = [null, null, null];
+  int _activeSlot = slotsOnScreen.first;
+  RejectReason? _rejection;
+  bool _sending = false;
+  bool _disposed = false;
+  late Phase _phase;
+
+  SessionView get sessionView => session.view;
+
+  /// What the seat of the player may see.
+  SeatView get view => session.view.view;
+
+  /// The seat of the player.
+  int get seat => session.seat;
+
+  /// The holder of each seat.
+  List<SeatHolder> get holders => session.view.holders;
+
+  /// The seat at a place on the screen: 0 the player, 1 the seat on the
+  /// right (the next seat in play order), 2 the partner, 3 the seat on the
+  /// left.
+  int seatAt(int position) => (seat + position) % seatCount;
+
+  /// The place of [other] on the screen, see [seatAt].
+  int positionOf(int other) => (other - seat) % seatCount;
+
+  /// The index of the team of the player in a list with one entry for each
+  /// team.
+  int get ownTeam => teamOf(seat);
+
+  /// The hand of the player from the weakest card to the strongest.
+  List<Card> get hand => [...view.hand]
+    ..sort((a, b) {
+      final byStrength = a.strength - b.strength;
+      return byStrength != 0 ? byStrength : a.id - b.id;
+    });
+
+  /// The cards that the player has selected for a play.
+  Set<Card> get selected => Set<Card>.unmodifiable(_selected);
+
+  /// True while a move is with the game session.
+  bool get sending => _sending;
+
+  /// Why the rules engine rejected the last move of the player. Null after
+  /// the next action of the player.
+  RejectReason? get rejection => _rejection;
+
+  // -------------------------------------------------------------------------
+  // What the legal moves hold
+
+  bool _isLegal(Move move) => sessionView.legalMoves.contains(move);
+
+  bool get canDecideGrandTichu => _isLegal(const GrandTichuDecision(false));
+
+  bool get canCallTichu => _isLegal(const CallTichu());
+
+  bool get canPass => _isLegal(const Pass());
+
+  bool get canStartNextRound => _isLegal(const StartNextRound());
+
+  /// The seats that can get the Dragon trick from the player.
+  List<int> get dragonTargets => [
+    for (final move in sessionView.legalMoves)
+      if (move is GiveDragonTrick) move.toSeat,
+  ];
+
+  /// True while the player chooses the 3 cards of the exchange.
+  bool get isExchanging =>
+      view.phase == Phase.exchange && !view.exchanged[seat];
+
+  /// The exchange cards that the player has chosen so far: for the next
+  /// seat in play order (on the right), for the partner and for the
+  /// previous seat (on the left). This is the order of `ExchangeCards`.
+  List<Card?> get exchangeSlots => List<Card?>.unmodifiable(_slots);
+
+  /// The slot that gets the next tapped card.
+  int get activeSlot => _activeSlot;
+
+  bool get exchangeReady => !_slots.contains(null);
+
+  /// The cards that the player got in the exchange, while the player still
+  /// holds all 14 cards. Empty later.
+  Set<Card> get receivedCards {
+    final received = view.received;
+    if (received == null ||
+        view.phase != Phase.playing ||
+        view.cardCounts[seat] != 14) {
+      return const {};
+    }
+    return received.toSet();
+  }
+
+  /// What the play of the selected cards needs: the reading of the Phoenix
+  /// and a wish. The screen asks only for what the legal moves hold.
+  PlayChoice playChoice() {
+    final cards = _selected.toList()..sort();
+    int? lower;
+    var canWish = false;
+    for (final move in sessionView.legalMoves) {
+      if (move is! PlayCards || !_sameCards(move.cards, cards)) continue;
+      lower ??= move.phoenixAs;
+      if (move.wish != null) canWish = true;
+    }
+    return PlayChoice(
+      higherPhoenixRank: lower == null ? null : classify(cards)?.phoenixRank,
+      lowerPhoenixRank: lower,
+      canWish: canWish,
+    );
+  }
+
+  static bool _sameCards(List<Card> a, List<Card> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // What the player does on the screen
+
+  /// A tap on a card of the hand: in the exchange the card goes to the
+  /// active slot, or back to the hand; else the card joins or leaves the
+  /// selection.
+  void tapCard(Card card) {
+    if (!view.hand.contains(card)) return;
+    _rejection = null;
+    if (isExchanging) {
+      final slot = _slots.indexOf(card);
+      if (slot >= 0) {
+        _slots[slot] = null;
+        _activeSlot = slot;
+      } else {
+        _slots[_activeSlot] = card;
+        _activeSlot = _nextEmptySlot();
+      }
+    } else if (!_selected.remove(card)) {
+      _selected.add(card);
+    }
+    notifyListeners();
+  }
+
+  /// A tap on an exchange slot: the slot gives its card back and gets the
+  /// next tapped card.
+  void tapSlot(int slot) {
+    _rejection = null;
+    _slots[slot] = null;
+    _activeSlot = slot;
+    notifyListeners();
+  }
+
+  int _nextEmptySlot() {
+    final start = slotsOnScreen.indexOf(_activeSlot);
+    for (var i = 1; i <= slotsOnScreen.length; i++) {
+      final slot = slotsOnScreen[(start + i) % slotsOnScreen.length];
+      if (_slots[slot] == null) return slot;
+    }
+    return _activeSlot;
+  }
+
+  Future<void> decideGrandTichu(bool call) => _send(GrandTichuDecision(call));
+
+  Future<void> callTichu() => _send(const CallTichu());
+
+  /// Gives the 3 chosen cards. Does nothing while a slot is empty.
+  Future<void> giveCards() async {
+    if (!exchangeReady) return;
+    await _send(ExchangeCards([_slots[0]!, _slots[1]!, _slots[2]!]));
+  }
+
+  /// Plays the selected cards, whatever they are: the engine says why a
+  /// play is illegal (E01-REQ-31).
+  Future<void> play({int? phoenixAs, int? wish}) =>
+      _send(PlayCards(_selected, phoenixAs: phoenixAs, wish: wish));
+
+  Future<void> pass() => _send(const Pass());
+
+  Future<void> giveDragonTrick(int toSeat) => _send(GiveDragonTrick(toSeat));
+
+  Future<void> startNextRound() => _send(const StartNextRound());
+
+  Future<void> _send(Move move) async {
+    if (_sending) return;
+    _sending = true;
+    _rejection = null;
+    notifyListeners();
+    final reason = await session.send(move);
+    if (_disposed) return;
+    _sending = false;
+    _rejection = reason;
+    notifyListeners();
+  }
+
+  // -------------------------------------------------------------------------
+
+  /// The game session has a new view.
+  void _onView() {
+    final view = this.view;
+    if (view.phase != _phase) {
+      _phase = view.phase;
+      _selected.clear();
+      _rejection = null;
+    }
+    _selected.removeWhere((card) => !view.hand.contains(card));
+    if (isExchanging) {
+      for (var slot = 0; slot < _slots.length; slot++) {
+        if (!view.hand.contains(_slots[slot])) _slots[slot] = null;
+      }
+    } else {
+      _slots.fillRange(0, _slots.length, null);
+      _activeSlot = slotsOnScreen.first;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    session.removeListener(_onView);
+    super.dispose();
+  }
+}

@@ -1,0 +1,565 @@
+import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart' show GameSession;
+
+import '../l10n/app_localizations.dart';
+import 'card_face.dart';
+import 'hand_row.dart';
+import 'match_controller.dart';
+import 'result_view.dart';
+import 'seat_panel.dart';
+import 'styles.dart';
+import 'texts.dart';
+
+/// The table of one match, in landscape: the seat on the left, the partner
+/// at the top, the seat on the right, the open trick in the centre and the
+/// hand of the player in one row at the bottom.
+///
+/// The screen reads the view of [session] and sends each move of the player
+/// to it (AD-6). It never calls `apply` of the rules engine. The screen
+/// owns the session and disposes it.
+class MatchScreen extends StatefulWidget {
+  const MatchScreen({super.key, required this.session});
+
+  final GameSession session;
+
+  @override
+  State<MatchScreen> createState() => _MatchScreenState();
+}
+
+class _MatchScreenState extends State<MatchScreen> {
+  late final MatchController _controller = MatchController(widget.session);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    widget.session.dispose();
+    super.dispose();
+  }
+
+  /// Back to the home screen. A running match is lost, so the player
+  /// confirms first.
+  Future<void> _leave() async {
+    if (_controller.view.phase != Phase.matchEnd) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          final l10n = AppLocalizations.of(context);
+          return AlertDialog(
+            title: Text(l10n.leaveQuestion),
+            content: Text(l10n.leaveWarning),
+            actions: [
+              TextButton(
+                key: const Key('leave-confirm'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(l10n.leaveConfirm),
+              ),
+              FilledButton(
+                key: const Key('leave-cancel'),
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l10n.leaveCancel),
+              ),
+            ],
+          );
+        },
+      );
+      if (leave != true) return;
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Plays the selected cards. Asks first for what the legal moves leave
+  /// open: the reading of the Phoenix and the wish.
+  Future<void> _play() async {
+    final choice = _controller.playChoice();
+    int? phoenixAs;
+    int? wish;
+    if (choice.hasTwoReadings) {
+      final lower = await _askPhoenix(choice);
+      if (lower == null) return;
+      if (lower) phoenixAs = choice.lowerPhoenixRank;
+    }
+    if (choice.canWish) {
+      if (!mounted) return;
+      final wished = await _askWish();
+      if (wished == null) return;
+      if (wished != _noWish) wish = wished;
+    }
+    await _controller.play(phoenixAs: phoenixAs, wish: wish);
+  }
+
+  /// True for the lower reading, false for the higher one, null when the
+  /// player closed the question.
+  Future<bool?> _askPhoenix(PlayChoice choice) => showDialog<bool>(
+    context: context,
+    builder: (context) {
+      final l10n = AppLocalizations.of(context);
+      return AlertDialog(
+        title: Text(l10n.phoenixTitle),
+        actions: [
+          OutlinedButton(
+            key: const Key('phoenix-lower'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              l10n.phoenixAs(rankText(l10n, choice.lowerPhoenixRank!)),
+            ),
+          ),
+          // The higher reading is the default (rules: the higher reading
+          // counts when the player names none).
+          FilledButton(
+            key: const Key('phoenix-higher'),
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(
+              l10n.phoenixAs(rankText(l10n, choice.higherPhoenixRank!)),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  static const int _noWish = 0;
+
+  /// The wished rank, [_noWish], or null when the player closed the
+  /// question.
+  Future<int?> _askWish() => showDialog<int>(
+    context: context,
+    builder: (context) {
+      final l10n = AppLocalizations.of(context);
+      return AlertDialog(
+        // A phone in landscape is low: the dialog uses most of its height,
+        // and the 13 ranks lie in 2 rows.
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        title: Text(l10n.wishTitle),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var rank = 2; rank <= Card.aceRank; rank++)
+                  SizedBox(
+                    width: 54,
+                    child: OutlinedButton(
+                      key: Key('wish-$rank'),
+                      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => Navigator.of(context).pop(rank),
+                      child: Text(rankText(l10n, rank)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            key: const Key('wish-none'),
+            onPressed: () => Navigator.of(context).pop(_noWish),
+            child: Text(l10n.noWish),
+          ),
+        ],
+      );
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: Scaffold(
+          body: SafeArea(
+            child: ListenableBuilder(
+              listenable: _controller,
+              builder: (context, _) {
+                final phase = _controller.view.phase;
+                final ended =
+                    phase == Phase.roundEnd || phase == Phase.matchEnd;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _ScoreLine(controller: _controller, onLeave: _leave),
+                    if (ended)
+                      Expanded(
+                        child: ResultView(
+                          controller: _controller,
+                          onHome: _leave,
+                        ),
+                      )
+                    else ...[
+                      Expanded(child: _TableArea(controller: _controller)),
+                      _MessageLine(controller: _controller),
+                      _ActionBar(controller: _controller, onPlay: _play),
+                      HandRow(controller: _controller),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The score line
+
+class _ScoreLine extends StatelessWidget {
+  const _ScoreLine({required this.controller, required this.onLeave});
+
+  final MatchController controller;
+  final VoidCallback onLeave;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final view = controller.view;
+    final own = controller.ownTeam;
+    final wish = view.wish;
+    const gap = SizedBox(width: 16);
+    return SizedBox(
+      height: 30,
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('leave'),
+            padding: EdgeInsets.zero,
+            iconSize: 20,
+            tooltip: l10n.leaveMatch,
+            onPressed: onLeave,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  Text(
+                    l10n.scoreTotals(view.totals[own], view.totals[1 - own]),
+                    key: const Key('score-totals'),
+                    style: strongText,
+                  ),
+                  gap,
+                  Text(
+                    l10n.scoreTarget(view.targetPoints),
+                    key: const Key('score-target'),
+                    style: smallText,
+                  ),
+                  gap,
+                  Text(l10n.roundNumber(view.roundIndex + 1), style: smallText),
+                  if (wish != null) ...[
+                    gap,
+                    Text(
+                      l10n.openWish(rankText(l10n, wish)),
+                      key: const Key('score-wish'),
+                      style: strongText.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The other seats and the open trick
+
+class _TableArea extends StatelessWidget {
+  const _TableArea({required this.controller});
+
+  final MatchController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = (constraints.maxWidth * 0.2).clamp(110.0, 180.0);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: side,
+              child: SeatPanel(controller: controller, position: 3),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 50,
+                    child: SeatPanel(
+                      controller: controller,
+                      position: 2,
+                      wide: true,
+                    ),
+                  ),
+                  Expanded(child: TrickView(controller: controller)),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: side,
+              child: SeatPanel(controller: controller, position: 1),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The player: message, actions, hand
+
+/// One line of text above the actions: the reason of a rejected move, or
+/// what the screen asks of the player.
+class _MessageLine extends StatelessWidget {
+  const _MessageLine({required this.controller});
+
+  final MatchController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final view = controller.view;
+    final rejection = controller.rejection;
+    final seat = controller.seat;
+
+    Widget? text;
+    if (rejection != null) {
+      text = Text(
+        rejectReasonText(l10n, rejection),
+        key: const Key('rejection'),
+        style: strongText.copyWith(color: colors.error),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+      );
+    } else {
+      final prompt = switch (view.phase) {
+        Phase.grandTichu =>
+          controller.canDecideGrandTichu
+              ? l10n.grandTichuQuestion
+              : l10n.waitingForOthers,
+        Phase.exchange =>
+          view.exchanged[seat] ? l10n.waitingForOthers : l10n.exchangePrompt,
+        Phase.dragonGift =>
+          controller.dragonTargets.isEmpty ? null : l10n.dragonPrompt,
+        Phase.playing || Phase.roundEnd || Phase.matchEnd => null,
+      };
+      if (prompt != null) {
+        text = Text(
+          prompt,
+          key: const Key('prompt'),
+          style: strongText,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        );
+      }
+    }
+    return SizedBox(
+      height: 32,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Center(child: text),
+      ),
+    );
+  }
+}
+
+/// The panel of the player and the buttons of the moves. A button shows
+/// when the legal moves hold its move. "Play" sends any selection, so the
+/// reason of the engine reaches the player.
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({required this.controller, required this.onPlay});
+
+  final MatchController controller;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final view = controller.view;
+    final idle = !controller.sending;
+    VoidCallback? unlessSending(VoidCallback action) => idle ? action : null;
+
+    final controls = <Widget>[
+      if (controller.canCallTichu)
+        OutlinedButton(
+          key: const Key('call-tichu'),
+          onPressed: unlessSending(controller.callTichu),
+          child: Text(l10n.callTichuButton),
+        ),
+    ];
+    switch (view.phase) {
+      case Phase.grandTichu:
+        if (controller.canDecideGrandTichu) {
+          controls
+            ..add(
+              OutlinedButton(
+                key: const Key('grand-tichu-yes'),
+                onPressed: unlessSending(
+                  () => controller.decideGrandTichu(true),
+                ),
+                child: Text(l10n.grandTichuYes),
+              ),
+            )
+            ..add(
+              FilledButton(
+                key: const Key('grand-tichu-no'),
+                onPressed: unlessSending(
+                  () => controller.decideGrandTichu(false),
+                ),
+                child: Text(l10n.grandTichuNo),
+              ),
+            );
+        }
+      case Phase.exchange:
+        if (controller.isExchanging) {
+          controls
+            ..insertAll(0, [
+              for (final slot in MatchController.slotsOnScreen)
+                _ExchangeSlot(controller: controller, slot: slot),
+            ])
+            ..add(
+              FilledButton(
+                key: const Key('give-cards'),
+                onPressed: controller.exchangeReady && idle
+                    ? controller.giveCards
+                    : null,
+                child: Text(l10n.giveCards),
+              ),
+            );
+        }
+      case Phase.playing:
+        if (view.hand.isNotEmpty) {
+          controls
+            ..add(
+              OutlinedButton(
+                key: const Key('pass'),
+                onPressed: controller.canPass && idle ? controller.pass : null,
+                child: Text(l10n.pass),
+              ),
+            )
+            ..add(
+              FilledButton(
+                key: const Key('play'),
+                onPressed: controller.selected.isNotEmpty && idle
+                    ? onPlay
+                    : null,
+                child: Text(l10n.play),
+              ),
+            );
+        }
+      case Phase.dragonGift:
+        // The seat on the left comes first, as on the screen.
+        final targets = controller.dragonTargets
+          ..sort((a, b) => controller.positionOf(b) - controller.positionOf(a));
+        for (final target in targets) {
+          controls.add(
+            FilledButton(
+              key: Key('dragon-$target'),
+              onPressed: unlessSending(
+                () => controller.giveDragonTrick(target),
+              ),
+              child: Text(seatText(l10n, controller.positionOf(target))),
+            ),
+          );
+        }
+      case Phase.roundEnd || Phase.matchEnd:
+        break;
+    }
+
+    return SizedBox(
+      height: 50,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 170,
+            child: SeatPanel(controller: controller, position: 0, wide: true),
+          ),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                children: [
+                  for (final control in controls)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: control,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One of the 3 places for an exchange card, with the seat that gets the
+/// card.
+class _ExchangeSlot extends StatelessWidget {
+  const _ExchangeSlot({required this.controller, required this.slot});
+
+  final MatchController controller;
+
+  /// The index in [MatchController.exchangeSlots].
+  final int slot;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final card = controller.exchangeSlots[slot];
+    final active = controller.activeSlot == slot && card == null;
+    // Slot 0 is for the next seat in play order, slot 2 for the previous.
+    final target = controller.seatAt(slot + 1);
+    const cardWidth = 28.0;
+    return GestureDetector(
+      key: Key('slot-$target'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => controller.tapSlot(slot),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(seatText(l10n, slot + 1), style: smallText),
+          const SizedBox(width: 4),
+          Container(
+            width: cardWidth + 4,
+            height: CardFace.heightFor(cardWidth) + 4,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(
+                color: active ? colors.primary : colors.outline,
+                width: active ? 2 : 1,
+              ),
+            ),
+            child: card == null ? null : CardFace(card: card, width: cardWidth),
+          ),
+        ],
+      ),
+    );
+  }
+}
