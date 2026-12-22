@@ -1,0 +1,130 @@
+# Tichu rules for the rules engine
+
+This file is the rule reference for E01. It restates the standard rules of the card game in short form. It was written from memory of the printed rules and was not compared with the rule booklet. The section "Edge cases to confirm" lists the points where players often disagree.
+
+## Cards
+
+- 56 cards: 52 suit cards and 4 special cards.
+- Suit cards: 4 suits (Jade, Sword, Pagoda, Star), each with the ranks 2 to 10, Jack (11), Queen (12), King (13), Ace (14).
+- Special cards: Mah Jong, Dog, Phoenix, Dragon.
+
+## Seats and play order
+
+- 4 seats with the numbers 0 to 3. Play order is 0, 1, 2, 3, 0.
+- Seats 0 and 2 form one team. Seats 1 and 3 form the other team.
+
+## Sequence of a round
+
+1. The engine deals 8 cards to each seat.
+2. Each seat calls Grand Tichu or declines. The seats decide in any order.
+3. The engine deals 6 more cards to each seat.
+4. Each seat gives 3 cards face down: one to each other seat. All seats choose before any seat receives a card.
+5. The seat that holds the Mah Jong leads the first trick.
+6. Seats play tricks until the round ends.
+7. The engine scores the round.
+
+## Tricks
+
+- The seat that leads plays any combination. A seat that leads cannot pass.
+- Each next seat in play order plays a higher combination or passes. A seat that passed may play again later in the same trick.
+- A trick ends when all other seats that still hold cards have passed in a row. The seat that played last wins the trick and leads the next trick.
+- A seat with no cards has finished. Play skips a finished seat.
+- If the winner of a trick has finished, the next seat in play order that holds cards leads.
+
+## Combinations
+
+| Combination | Cards | Rank of the combination |
+|-------------|-------|-------------------------|
+| Single | 1 card | The rank of the card |
+| Pair | 2 cards of the same rank | The rank |
+| Triple | 3 cards of the same rank | The rank |
+| Full house | A triple and a pair | The rank of the triple |
+| Straight | 5 or more cards with consecutive ranks | The highest rank |
+| Pair sequence | 2 or more pairs with consecutive ranks | The highest rank |
+| Bomb: four of a kind | 4 cards of the same rank | The rank |
+| Bomb: straight flush | 5 or more consecutive cards of one suit | Length first, then the highest rank |
+
+- A combination beats another combination of the same type and the same number of cards with a higher rank.
+- A bomb beats every combination that is not a bomb.
+- A straight flush beats every four of a kind. A longer straight flush beats a shorter one. Between straight flushes of the same length, the higher rank wins.
+- An Ace is always high. A straight does not go round the corner.
+
+## Bombs
+
+- A seat that holds cards may play a bomb at any time while a trick is open, also when the seat is not at turn.
+- A seat may also lead a bomb.
+- After a bomb, the turn passes to the next seat in play order after the seat that played the bomb.
+- No bomb can be played on the Dog.
+
+## Mah Jong
+
+- The Mah Jong has rank 1. It is the lowest single and may start a straight (1, 2, 3, 4, 5).
+- The seat that plays the Mah Jong may wish for one rank from 2 to Ace. The wish is optional.
+- While a wish is open, a seat at turn that holds a suit card of the wished rank and can play it in a legal combination must play such a combination.
+- The wish ends when a card of the wished rank is played.
+- The Phoenix cannot fulfil a wish.
+
+## Dog
+
+- The Dog can only be led, as a single card.
+- The trick ends at once. The partner of the seat that played the Dog leads the next trick.
+- If the partner has finished, the next seat in play order after the partner that holds cards leads.
+- The Dog has no rank and scores 0 points.
+
+## Phoenix
+
+- The Phoenix stands for any rank from 2 to Ace in a pair, a triple, a full house, a straight or a pair sequence.
+- The Phoenix cannot be part of a bomb.
+- As a single card the Phoenix beats every single card except the Dragon. Its rank is half a rank above the card under it.
+- A Phoenix that is led as a single has the rank 1.5.
+- The Phoenix scores minus 25 points.
+
+## Dragon
+
+- The Dragon can only be played as a single card. It is the highest single.
+- The seat that wins a trick with the Dragon gives the whole trick to one seat of the other team. The winner chooses the seat.
+- A bomb beats the Dragon. The seat that played the bomb then wins the trick and keeps it.
+- The Dragon scores 25 points.
+
+## Tichu calls
+
+- Grand Tichu: a seat may call it after its first 8 cards and before it sees more cards. It scores plus 200 or minus 200.
+- Tichu: a seat may call it at any time before it plays its first card of the round. It scores plus 100 or minus 100.
+- A seat that called Grand Tichu cannot call Tichu.
+- A call succeeds when the seat finishes first in the round. Otherwise the call fails.
+- The team scores the call in addition to the card points, also after a double victory.
+
+## End of a round
+
+- The round ends when only one seat holds cards.
+- The round also ends at once when both seats of a team finish first and second (double victory).
+- When the round ends, the open trick goes to the seat that played last in it.
+
+## Scoring of a round
+
+- Card points: each King 10, each Ten 10, each Five 5, the Dragon 25, the Phoenix minus 25. All other cards 0. The 56 cards sum to 100 points.
+- The last seat gives the cards in its hand to the other team. The last seat gives its won tricks to the seat that finished first.
+- Each team then scores the card points in its tricks.
+- Double victory: the team scores 200 points and the other team 0. No card points count.
+- The engine adds the points of each Tichu call.
+
+## End of a match
+
+- After a round is scored, the match ends when at least one team has reached the target points and the two totals differ.
+- The team with the higher total wins.
+- If both totals are equal, the teams play another round.
+- The default target is 1,000 points.
+
+## Edge cases to confirm
+
+Each line is the choice that the engine implements until Q changes it.
+
+1. Wish and bombs: a seat at turn must fulfil the wish even if the only legal combination with the wished card is a bomb.
+2. Wish out of turn: the wish binds a seat only at its turn. No seat must play an out-of-turn bomb for a wish.
+3. Wish on a lead: a seat that leads and holds the wished rank must lead a combination that contains it.
+4. Dog: a bomb cannot be played on the Dog, and the Dog cannot be played while a wish forces another card.
+5. Own trick: a seat may play a bomb on a trick that it is winning itself.
+6. Dragon and the end of a round: if the last trick of a round is won with the Dragon, the winner still chooses the seat that gets the trick.
+7. Full house with the Phoenix and two pairs: the player chooses which pair becomes the triple.
+8. Tichu timing: a seat may call Tichu before the card exchange, after it, and up to the moment before its first card.
+9. Equal totals at or above the target: the match goes on.

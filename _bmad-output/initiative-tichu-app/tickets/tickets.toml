@@ -1,0 +1,35 @@
+# Epics of the Tichu mobile app, in build order. Verbatim from the Epic map of the PRD.
+
+[[epic]]
+id = 1
+slug = "epic-rules-engine-and-solo-match"
+title = "E01: Rules engine and solo match"
+description = "A player finishes a complete Tichu match on one phone against 3 bots that play random legal moves, and 1,000 simulated matches run with no crash."
+covers = ["CAP-1", "CAP-2", "CAP-3", "CAP-4"]
+okrs = ["OKR-1"]
+
+[[epic]]
+id = 2
+slug = "epic-bot-ladder"
+title = "E02: Bot ladder"
+description = "Bots of several difficulty levels exist, and each level beats the level below at the agreed rate in simulation."
+covers = ["CAP-3", "CAP-4"]
+okrs = ["OKR-2", "OKR-3", "OKR-4"]
+after = [{ epic = 1, needs = "the rules engine, the bot interface and the simulation runner" }]
+
+[[epic]]
+id = 3
+slug = "epic-bluetooth-table"
+title = "E03: Bluetooth table"
+description = "4 phones, iPhone and Android mixed, play one match over Bluetooth with bots in empty seats, and a dropped player rejoins."
+covers = ["CAP-5", "CAP-6"]
+okrs = ["OKR-5", "OKR-6"]
+after = [{ epic = 1, needs = "the rules engine, the table loop, the game session and the game screen" }]
+
+[[epic]]
+id = 4
+slug = "epic-app-shell"
+title = "E04: App shell"
+description = "A player sets target points, bot choice and language, and the app has its final look."
+covers = ["CAP-7"]
+after = [{ epic = 1, needs = "the solo screens and the match setup" }, { epic = 3, needs = "the table screens" }]
