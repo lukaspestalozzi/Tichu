@@ -36,12 +36,12 @@ Q and friends play complete Tichu matches on their phones, alone against bots or
 | ID | Capability / Workstream | Owning Children | OKRs Moved |
 | --- | --- | --- | --- |
 | CAP-1 | Rule-correct match: run a complete Tichu match under the standard rules to the target points | E01 | OKR-1 |
-| CAP-2 | Solo play: play a match on one phone with bots in the other 3 seats; save and resume | E01 | OKR-1 |
+| CAP-2 | Solo play: play a match on one phone with bots in the other 3 seats; save and resume | E01, E05 | OKR-1 |
 | CAP-3 | Simulation: run bot-only matches with no user interface and report the results | E01, E02 | OKR-1, OKR-2 |
 | CAP-4 | Graded bots: bots of different strength that state what they can see | E01, E02 | OKR-2, OKR-3, OKR-4 |
 | CAP-5 | Bluetooth table: create a table, join it, seat humans and bots, play a match | E03 | OKR-5, OKR-6 |
 | CAP-6 | Drop and rejoin: a bot holds the seat of a dropped player until the player rejoins | E03 | OKR-5 |
-| CAP-7 | Settings and languages: target points, bot choice, English and German | E04 | none |
+| CAP-7 | Settings and languages: target points, bot choice, English and German | E04, E05 | none |
 
 ## Invariants
 
@@ -76,6 +76,7 @@ Q and friends play complete Tichu matches on their phones, alone against bots or
 ## Notes
 
 - Decision: 2026-12-22. The four epics come verbatim from the Epic map of the PRD, which Q agreed on 2026-12-12.
+- Decision: 2026-12-23. A fifth epic, E05 (UI and UX overhaul), from Q's feedback of that day. It takes the look of the app from E04.
 - Decision: 2026-12-22. Q said to assume that the BLE prototype works and to continue. The device tests have not run.
 - Parked: the tech evaluation (`tech-evaluation-stack-and-link/`) keeps `status: draft` until the device tests of the BLE prototype have run. It is not a companion.
 - Assumption: the architecture spine was written without Q's review. Q can change AD-4, AD-5 and the convention on app state.
