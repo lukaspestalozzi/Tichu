@@ -1,0 +1,113 @@
+# Stories of E05, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The app has its own cards on a wooden table"
+description = "Each card has its own picture in the approved design, and every screen lies on the walnut table with the colours and the fonts of the design."
+verify = "Q looks at rendered images of all 56 cards and of each screen, in English and in German."
+covers = ["E05-REQ-21", "E05-REQ-22", "E05-REQ-23", "E05-REQ-24"]
+okrs = []
+invariants = ["INV-3", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = []
+hitl = true
+risk = "low"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "The match screen shows the whole trick"
+description = "Every play of the open trick lies in one pile, the beaten ones on the side of their player and the play to beat on top. Seats, points and buttons have fixed places on the wood."
+verify = "Q plays a match on the phone and can name each play of the current trick from the screen."
+covers = ["E05-REQ-25", "E05-REQ-26", "E05-REQ-27", "E05-REQ-28", "E05-REQ-29"]
+okrs = []
+invariants = ["INV-1", "INV-2", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = [1]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Exchange, questions and big moments happen on the table"
+description = "The exchange cards lie in front of their receivers, the questions are paper sheets, a Tichu call asks first, and a call or a bomb is a big moment."
+verify = "Q plays a round on the phone, calls Tichu, and sees the word \"Bomb\" next to the player who plays a bomb."
+covers = ["E05-REQ-30", "E05-REQ-31", "E05-REQ-32", "E05-REQ-33", "E05-REQ-34"]
+okrs = []
+invariants = ["INV-1", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = [2]
+hitl = true
+risk = "low"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Cards move and the phone vibrates at the player's turn"
+description = "Cards move from the seat to the middle and from there to the seat that takes the trick. A finished trick lies still for a moment. The phone vibrates when the turn comes to the player."
+verify = "Q plays a match on the phone and sees who played and who took each trick from the movement alone."
+covers = ["E05-REQ-35", "E05-REQ-36", "E05-REQ-37", "E05-REQ-38"]
+okrs = []
+invariants = ["INV-1"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = [2]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "The player looks up tricks and scores and plays again"
+description = "A sheet shows the last trick and what is still out, another one the scores of each round. The results show no cards, and the match result offers a new match with the same bots."
+verify = "Q opens both sheets during a match, closes the app, continues, and finds the scores of the earlier rounds."
+covers = ["E05-REQ-39", "E05-REQ-40", "E05-REQ-41", "E05-REQ-42", "E05-REQ-43"]
+okrs = []
+invariants = ["INV-3", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = [2]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Home, the choice of the bots and the reports have the new look"
+description = "The home screen, the choice of the bots in one table, the bot report and the menu are in the approved design."
+verify = "Q looks at rendered images of these screens in English and in German, on a small and on a large phone."
+covers = ["E05-REQ-44"]
+okrs = []
+invariants = ["INV-2", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = [1]
+hitl = true
+risk = "low"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "The player sorts the hand"
+description = "The player moves a hand card to another place, and it stays there until the round ends."
+verify = "Q moves a card on the phone and finds it at the same place after a few tricks."
+covers = ["E05-REQ-45"]
+okrs = []
+invariants = ["INV-1"]
+context = ["_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md"]
+after = [2]
+hitl = true
+risk = "low"
+references = ["design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md, approved by Q on 2026-12-23"]
+refine = true

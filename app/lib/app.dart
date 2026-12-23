@@ -5,6 +5,7 @@ import 'app_log.dart';
 import 'bot_levels.dart';
 import 'home_screen.dart';
 import 'l10n/app_localizations.dart';
+import 'look.dart';
 import 'saved_match.dart';
 import 'solo.dart';
 import 'storage.dart';
@@ -106,10 +107,7 @@ class _TichuAppState extends State<TichuApp> {
           : const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF1B5E20),
-        visualDensity: VisualDensity.compact,
-      ),
+      theme: woodTheme,
       home: HomeScreen(
         newSession: widget.newSession,
         resumeSession: widget.resumeSession,

@@ -169,10 +169,7 @@ void main() {
       expect(find.byType(MatchScreen), findsNothing);
       // No session before "Start match".
       expect(starts.bots, isEmpty);
-      expect(
-        textOf(tester, 'level-title'),
-        'New match: which bot in which seat?',
-      );
+      expect(textOf(tester, 'level-title'), 'Who sits where?');
       expect(textOf(tester, 'level-0-name'), 'Random');
       expect(textOf(tester, 'level-1-name'), 'Rules');
       expect(textOf(tester, 'level-2-name'), 'Search');
@@ -558,7 +555,7 @@ void main() {
   group('E02-REQ-08, INV-2 level information', () {
     const texts = {
       'en': (
-        title: 'New match: which bot in which seat?',
+        title: 'Who sits where?',
         names: ['Random', 'Rules', 'Search', 'Search, strong'],
         plays: [
           'Plays any move that the rules allow.',
@@ -574,7 +571,7 @@ void main() {
         start: 'Start match',
       ),
       'de': (
-        title: 'Neue Partie: welcher Bot an welchem Platz?',
+        title: 'Wer sitzt wo?',
         names: ['Zufall', 'Regeln', 'Suche', 'Suche, stark'],
         plays: [
           'Spielt irgendeinen erlaubten Zug.',

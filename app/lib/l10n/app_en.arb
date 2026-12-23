@@ -10,7 +10,7 @@
   "replaceCancel": "No",
   "saveUnreadable": "The saved match could not be read and was deleted.",
 
-  "levelTitle": "New match: which bot in which seat?",
+  "levelTitle": "Who sits where?",
   "levelRandom": "Random",
   "levelRules": "Rules",
   "levelSearch": "Search",

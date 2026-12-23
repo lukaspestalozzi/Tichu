@@ -187,16 +187,18 @@ void main() {
     ]);
     expect(textOf(tester, 'seat-1-turn'), 'at turn');
     expect(seatsWithPlay(tester), isEmpty);
-    // The cards from the exchange are marked until the first play of any
-    // seat (E01-REQ-45).
-    bool isMarked(String card) => tester
-        .widget<CardFace>(
-          find.descendant(
-            of: byKey('hand-$card'),
-            matching: find.byType(CardFace),
-          ),
-        )
-        .marked;
+    // The cards from the exchange name their giver (E01-REQ-45,
+    // E01-REQ-47).
+    bool isMarked(String card) =>
+        tester
+            .widget<CardFace>(
+              find.descendant(
+                of: byKey('hand-$card'),
+                matching: find.byType(CardFace),
+              ),
+            )
+            .giver !=
+        null;
     expect([
       for (final card in handCards(tester))
         if (isMarked(card)) card,
@@ -220,10 +222,9 @@ void main() {
     ]);
     expect(isTopPlay(tester, 1), isTrue);
     expect(textOf(tester, 'seat-1-count'), '13 cards');
-    // E01-REQ-45: the first card of the round is played, and the player
-    // still holds all 14 cards: no card is marked.
+    // The names stay until the player plays or the trick ends.
     expect(handCards(tester), hasLength(14));
-    expect(handCards(tester).where(isMarked), isEmpty);
+    expect(handCards(tester).where(isMarked), hasLength(3));
 
     await tester.pump(const Duration(milliseconds: 999));
     expect(views, hasLength(firstTrick + 1));

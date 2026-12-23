@@ -146,28 +146,11 @@ class MatchController extends ChangeNotifier {
 
   bool get exchangeReady => !_slots.contains(null);
 
-  /// The cards that the player got in the exchange, until any seat plays
-  /// the first card of the round (E01-REQ-45). Empty later: the first card
-  /// is played when a trick is open or a trick is finished. A led Dog is a
-  /// finished trick at once.
-  Set<Card> get receivedCards {
-    final received = view.received;
-    if (received == null ||
-        view.phase != Phase.playing ||
-        view.trick.isNotEmpty ||
-        view.tricks.isNotEmpty) {
-      return const {};
-    }
-    return received.toSet();
-  }
-
   /// The cards that the player got in the exchange, each with the place on
   /// the screen of the seat that gave it, see [seatAt] (E01-REQ-47).
   ///
-  /// The names stay longer than the mark of [receivedCards], because a bot
-  /// that leads plays 1 s after the exchange: they go when the player has
-  /// played a card or when the first trick is over. A led Dog does not end
-  /// them.
+  /// The names go when the player has played a card or when the first trick
+  /// is over. A led Dog does not end them.
   Map<Card, int> get exchangeGivers {
     final received = view.received;
     final over = view.tricks.any(

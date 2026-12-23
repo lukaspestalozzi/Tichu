@@ -29,3 +29,19 @@ flutter:
   uses-material-design: true
   # Builds lib/l10n/app_localizations*.dart from the arb files (l10n.yaml).
   generate: true
+  assets:
+    - assets/images/walnut.webp
+    - assets/fonts/ReggaeOne-OFL.txt
+    - assets/fonts/AlegreyaSans-OFL.txt
+  # Both fonts are cut down to the Latin letters. Look.font and Look.brush
+  # in lib/look.dart name them.
+  fonts:
+    - family: Alegreya Sans
+      fonts:
+        - asset: assets/fonts/AlegreyaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/AlegreyaSans-Bold.ttf
+          weight: 700
+    - family: Reggae One
+      fonts:
+        - asset: assets/fonts/ReggaeOne-Regular.ttf

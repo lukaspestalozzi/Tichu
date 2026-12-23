@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 
 import '../l10n/app_localizations.dart';
+import '../look.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
 import 'seat_panel.dart';
@@ -17,10 +18,8 @@ import 'texts.dart';
 Future<void> showMemoryHelper(
   BuildContext context,
   MatchController controller,
-) => showDialog<void>(
-  context: context,
-  builder: (context) => MemoryHelper(controller: controller),
-);
+) =>
+    showPaper<void>(context, (context) => MemoryHelper(controller: controller));
 
 /// What the overview says about one card.
 enum OverviewStatus {
@@ -257,9 +256,9 @@ class OverviewCard extends StatelessWidget {
     final played = status == OverviewStatus.played;
     final own = status == OverviewStatus.own;
     final colour = played
-        ? const Color(0xFF9E9E9E)
+        ? Look.edgeDark
         : suit == null
-        ? const Color(0xFF212121)
+        ? Look.ink
         : suitColor(suit);
     return Semantics(
       label: switch (status) {
@@ -271,17 +270,17 @@ class OverviewCard extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: played
-              ? const Color(0xFFE0E0E0)
+              ? Look.paper
               : own
               ? colors.primaryContainer
-              : const Color(0xFFFFFFFF),
+              : Look.paper,
           borderRadius: BorderRadius.circular(3),
           border: Border.all(
             color: own
                 ? colors.primary
                 : played
-                ? const Color(0xFFBDBDBD)
-                : const Color(0xFF757575),
+                ? Look.line
+                : Look.edgeDark,
             width: own ? 2 : 1,
           ),
         ),
@@ -294,12 +293,13 @@ class OverviewCard extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               style: TextStyle(
-                fontSize: 12,
+                fontFamily: Look.font,
+                fontSize: 14,
                 height: 1.1,
                 fontWeight: FontWeight.w700,
                 color: colour,
                 decoration: played ? TextDecoration.lineThrough : null,
-                decorationColor: const Color(0xFF616161),
+                decorationColor: Look.edgeDark,
                 decorationThickness: 2,
               ),
             ),

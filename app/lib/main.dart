@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'look.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -13,5 +14,6 @@ Future<void> main() async {
   ]);
   // The table needs the full height of the phone.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  registerFontLicences();
   runApp(const TichuApp());
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 
 import '../l10n/app_localizations.dart';
+import '../look.dart';
 import 'bot_report.dart';
 import 'match_controller.dart';
 import 'seat_panel.dart';
@@ -26,7 +27,6 @@ class ResultView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final view = controller.view;
     final own = controller.ownTeam;
     final other = 1 - own;
@@ -65,168 +65,192 @@ class ResultView extends StatelessWidget {
       key: const Key('result'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (winner != null) ...[
-                Text(
-                  l10n.matchResultTitle,
-                  style: smallText,
-                  textAlign: TextAlign.center,
-                ),
-                Text(
-                  winner == own ? l10n.matchWonOwn : l10n.matchWonOther,
-                  key: const Key('winner'),
-                  style: theme.textTheme.titleLarge,
-                  textAlign: TextAlign.center,
-                ),
-                if (botLevels != null)
-                  Text(
-                    botLevels,
-                    key: const Key('bot-levels'),
-                    style: smallText,
-                    textAlign: TextAlign.center,
-                  ),
-              ] else
-                Text(
-                  l10n.roundResultTitle(view.roundIndex + 1),
-                  style: theme.textTheme.titleMedium,
-                  textAlign: TextAlign.center,
-                ),
-              const SizedBox(height: 6),
-              Table(
-                columnWidths: const {
-                  0: FlexColumnWidth(2),
-                  1: FlexColumnWidth(1.4),
-                  2: FlexColumnWidth(1.4),
-                },
-                children: [
-                  TableRow(
-                    children: [
-                      const SizedBox.shrink(),
+        child: OnPaper(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 520),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            decoration: const BoxDecoration(
+              color: Look.paper,
+              borderRadius: BorderRadius.all(Radius.circular(4)),
+            ),
+            child: Builder(
+              builder: (context) {
+                final theme = Theme.of(context);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (winner != null) ...[
                       Text(
-                        l10n.teamOwn,
+                        l10n.matchResultTitle,
                         style: smallText,
-                        textAlign: TextAlign.end,
+                        textAlign: TextAlign.center,
                       ),
                       Text(
-                        l10n.teamOther,
-                        style: smallText,
-                        textAlign: TextAlign.end,
+                        winner == own ? l10n.matchWonOwn : l10n.matchWonOther,
+                        key: const Key('winner'),
+                        style: theme.textTheme.titleLarge,
+                        textAlign: TextAlign.center,
                       ),
-                    ],
-                  ),
-                  row(
-                    'card-points',
-                    l10n.resultCardPoints,
-                    result.cardPoints[own],
-                    result.cardPoints[other],
-                  ),
-                  row(
-                    'call-points',
-                    l10n.resultCallPoints,
-                    result.callPoints[own],
-                    result.callPoints[other],
-                  ),
-                  row('round', l10n.resultRound, score[own], score[other]),
-                  row(
-                    'total',
-                    l10n.resultTotal,
-                    view.totals[own],
-                    view.totals[other],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (result.doubleVictory && first != null)
-                Text(
-                  teamOf(first) == own
-                      ? l10n.doubleVictoryOwn
-                      : l10n.doubleVictoryOther,
-                  key: const Key('double-victory'),
-                  style: strongText,
-                  textAlign: TextAlign.center,
-                ),
-              for (var seat = 0; seat < seatCount; seat++)
-                if (view.calls[seat] != TichuCall.none)
-                  Text(
-                    seat == first
-                        ? l10n.callMade(
-                            seatText(l10n, controller.positionOf(seat)),
-                            callText(l10n, view.calls[seat]),
-                          )
-                        : l10n.callFailed(
-                            seatText(l10n, controller.positionOf(seat)),
-                            callText(l10n, view.calls[seat]),
-                          ),
-                    key: Key('call-result-$seat'),
-                    style: smallText,
-                    textAlign: TextAlign.center,
-                  ),
-              if (lastPlay != null)
-                // The play that ended the round never lay on the table.
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Row(
-                    key: const Key('last-play'),
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        l10n.lastPlay(
-                          seatText(l10n, controller.positionOf(lastPlay.seat)),
+                      if (botLevels != null)
+                        Text(
+                          botLevels,
+                          key: const Key('bot-levels'),
+                          style: smallText,
+                          textAlign: TextAlign.center,
                         ),
-                        key: const Key('last-play-seat'),
-                        style: smallText,
+                    ] else
+                      Text(
+                        l10n.roundResultTitle(view.roundIndex + 1),
+                        style: theme.textTheme.titleMedium,
+                        textAlign: TextAlign.center,
                       ),
-                      const SizedBox(width: 8),
-                      CardFan(
-                        cards: cardsInPlayOrder(lastPlay.combination),
-                        cardWidth: 26,
-                        maxWidth: 300,
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 6),
-              Center(
-                child: winner != null
-                    ? Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
-                        runSpacing: 4,
-                        children: [
-                          if (hasBotReport)
-                            OutlinedButton(
-                              key: const Key('bot-report'),
-                              onPressed: () {
-                                // The report of now, from the session.
-                                final report = controller.botReport;
-                                if (report == null) return;
-                                showBotReport(context, controller, report);
-                              },
-                              child: Text(l10n.botReport),
+                    const SizedBox(height: 6),
+                    Table(
+                      columnWidths: const {
+                        0: FlexColumnWidth(2),
+                        1: FlexColumnWidth(1.4),
+                        2: FlexColumnWidth(1.4),
+                      },
+                      children: [
+                        TableRow(
+                          children: [
+                            const SizedBox.shrink(),
+                            Text(
+                              l10n.teamOwn,
+                              style: smallText,
+                              textAlign: TextAlign.end,
                             ),
-                          FilledButton(
-                            key: const Key('back-home'),
-                            onPressed: onHome,
-                            child: Text(l10n.backToHome),
-                          ),
-                        ],
-                      )
-                    : controller.canStartNextRound
-                    ? FilledButton(
-                        key: const Key('next-round'),
-                        onPressed: controller.sending
-                            ? null
-                            : controller.startNextRound,
-                        child: Text(l10n.nextRound),
-                      )
-                    : Text(l10n.waitingForOthers, style: smallText),
-              ),
-            ],
+                            Text(
+                              l10n.teamOther,
+                              style: smallText,
+                              textAlign: TextAlign.end,
+                            ),
+                          ],
+                        ),
+                        row(
+                          'card-points',
+                          l10n.resultCardPoints,
+                          result.cardPoints[own],
+                          result.cardPoints[other],
+                        ),
+                        row(
+                          'call-points',
+                          l10n.resultCallPoints,
+                          result.callPoints[own],
+                          result.callPoints[other],
+                        ),
+                        row(
+                          'round',
+                          l10n.resultRound,
+                          score[own],
+                          score[other],
+                        ),
+                        row(
+                          'total',
+                          l10n.resultTotal,
+                          view.totals[own],
+                          view.totals[other],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    if (result.doubleVictory && first != null)
+                      Text(
+                        teamOf(first) == own
+                            ? l10n.doubleVictoryOwn
+                            : l10n.doubleVictoryOther,
+                        key: const Key('double-victory'),
+                        style: strongText,
+                        textAlign: TextAlign.center,
+                      ),
+                    for (var seat = 0; seat < seatCount; seat++)
+                      if (view.calls[seat] != TichuCall.none)
+                        Text(
+                          seat == first
+                              ? l10n.callMade(
+                                  seatText(l10n, controller.positionOf(seat)),
+                                  callText(l10n, view.calls[seat]),
+                                )
+                              : l10n.callFailed(
+                                  seatText(l10n, controller.positionOf(seat)),
+                                  callText(l10n, view.calls[seat]),
+                                ),
+                          key: Key('call-result-$seat'),
+                          style: smallText,
+                          textAlign: TextAlign.center,
+                        ),
+                    if (lastPlay != null)
+                      // The play that ended the round never lay on the table.
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          key: const Key('last-play'),
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              l10n.lastPlay(
+                                seatText(
+                                  l10n,
+                                  controller.positionOf(lastPlay.seat),
+                                ),
+                              ),
+                              key: const Key('last-play-seat'),
+                              style: smallText,
+                            ),
+                            const SizedBox(width: 8),
+                            CardFan(
+                              cards: cardsInPlayOrder(lastPlay.combination),
+                              cardWidth: 26,
+                              maxWidth: 300,
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Center(
+                      child: winner != null
+                          ? Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              runSpacing: 4,
+                              children: [
+                                if (hasBotReport)
+                                  OutlinedButton(
+                                    key: const Key('bot-report'),
+                                    onPressed: () {
+                                      // The report of now, from the session.
+                                      final report = controller.botReport;
+                                      if (report == null) return;
+                                      showBotReport(
+                                        context,
+                                        controller,
+                                        report,
+                                      );
+                                    },
+                                    child: Text(l10n.botReport),
+                                  ),
+                                FilledButton(
+                                  key: const Key('back-home'),
+                                  onPressed: onHome,
+                                  child: Text(l10n.backToHome),
+                                ),
+                              ],
+                            )
+                          : controller.canStartNextRound
+                          ? FilledButton(
+                              key: const Key('next-round'),
+                              onPressed: controller.sending
+                                  ? null
+                                  : controller.startNextRound,
+                              child: Text(l10n.nextRound),
+                            )
+                          : Text(l10n.waitingForOthers, style: smallText),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
