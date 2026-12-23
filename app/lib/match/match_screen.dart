@@ -8,6 +8,7 @@ import 'card_face.dart';
 import 'hand_row.dart';
 import 'match_controller.dart';
 import 'memory_helper.dart';
+import 'moments.dart';
 import 'result_view.dart';
 import 'seat_panel.dart';
 import 'styles.dart';
@@ -34,9 +35,11 @@ class MatchScreen extends StatefulWidget {
 
 class _MatchScreenState extends State<MatchScreen> {
   late final MatchController _controller = MatchController(widget.session);
+  late final Moments _moments = Moments(_controller);
 
   @override
   void dispose() {
+    _moments.dispose();
     _controller.dispose();
     widget.session.dispose();
     super.dispose();
@@ -66,6 +69,39 @@ class _MatchScreenState extends State<MatchScreen> {
       if (wished != _noWish) wish = wished;
     }
     await _controller.play(phoenixAs: phoenixAs, wish: wish);
+  }
+
+  /// Asks before a call goes to the game session (E05-REQ-31): it cannot be
+  /// taken back.
+  Future<void> _call(TichuCall call) async {
+    final grand = call == TichuCall.grandTichu;
+    final yes = await showPaper<bool>(context, (context) {
+      final l10n = AppLocalizations.of(context);
+      return AlertDialog(
+        key: const Key('confirm-call'),
+        title: Text(grand ? l10n.confirmGrandTichu : l10n.confirmTichu),
+        content: Text(l10n.confirmPoints(call.points)),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
+        actions: [
+          OutlinedButton(
+            key: const Key('confirm-no'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.no),
+          ),
+          FilledButton(
+            key: const Key('confirm-yes'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              grand ? l10n.confirmYesGrandTichu : l10n.confirmYesTichu,
+            ),
+          ),
+        ],
+      );
+    });
+    if (yes != true || !mounted) return;
+    await (grand
+        ? _controller.decideGrandTichu(true)
+        : _controller.callTichu());
   }
 
   /// True for the lower reading, false for the higher one, null when the
@@ -121,7 +157,7 @@ class _MatchScreenState extends State<MatchScreen> {
                     key: Key('wish-$rank'),
                     style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
                     onPressed: () => Navigator.of(context).pop(rank),
-                    child: Text(rankText(l10n, rank)),
+                    child: Text(rankText(l10n, rank), style: brushLabel),
                   ),
                 ),
             ],
@@ -129,7 +165,7 @@ class _MatchScreenState extends State<MatchScreen> {
         ),
       ),
       actions: [
-        FilledButton(
+        OutlinedButton(
           key: const Key('wish-none'),
           onPressed: () => Navigator.of(context).pop(_noWish),
           child: Text(l10n.noWish),
@@ -147,7 +183,7 @@ class _MatchScreenState extends State<MatchScreen> {
           child: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) => ListenableBuilder(
-                listenable: _controller,
+                listenable: Listenable.merge([_controller, _moments]),
                 builder: (context, _) {
                   final phase = _controller.view.phase;
                   final ended =
@@ -186,26 +222,28 @@ class _MatchScreenState extends State<MatchScreen> {
   }
 
   List<Widget> _table(TableLayout layout) => [
-    Positioned(
-      left: TableLayout.margin,
-      top: 36,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_controller.view.wish case final wish?)
-            Text(
-              AppLocalizations.of(context)
-                  .openWish(rankText(AppLocalizations.of(context), wish)),
-              key: const Key('score-wish'),
-              style: tableText.copyWith(
-                color: Look.wish,
-                fontWeight: FontWeight.w700,
+    // The word for a bomb of the seat on the left needs this place.
+    if (_moments.bombPosition != 3)
+      Positioned(
+        left: TableLayout.margin,
+        top: 36,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_controller.view.wish case final wish?)
+              Text(
+                AppLocalizations.of(context)
+                    .openWish(rankText(AppLocalizations.of(context), wish)),
+                key: const Key('score-wish'),
+                style: tableText.copyWith(
+                  color: Look.wish,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          _Target(controller: _controller),
-        ],
+            _Target(controller: _controller),
+          ],
+        ),
       ),
-    ),
     for (final position in const [3, 2, 1])
       Positioned(
         left: switch (position) {
@@ -237,6 +275,10 @@ class _MatchScreenState extends State<MatchScreen> {
       bottom: 7,
       child: HandRow(controller: _controller, cardWidth: layout.handCard),
     ),
+    if (_moments.call case final moment?)
+      CallMoment(controller: _controller, layout: layout, moment: moment),
+    if (_moments.bomb case final index?)
+      BombMoment(controller: _controller, layout: layout, index: index),
     ..._messages(layout),
   ];
 
@@ -257,7 +299,7 @@ class _MatchScreenState extends State<MatchScreen> {
         child: offer
             ? OutlinedButton(
                 key: const Key('call-tichu'),
-                onPressed: _unlessSending(_controller.callTichu),
+                onPressed: _unlessSending(() => _call(TichuCall.tichu)),
                 child: Text(l10n.callTichuButton, style: brushLabel),
               )
             : FittedBox(
@@ -307,9 +349,7 @@ class _MatchScreenState extends State<MatchScreen> {
               children: [
                 OutlinedButton(
                   key: const Key('grand-tichu-yes'),
-                  onPressed: _unlessSending(
-                    () => _controller.decideGrandTichu(true),
-                  ),
+                  onPressed: _unlessSending(() => _call(TichuCall.grandTichu)),
                   child: Text(l10n.grandTichuYes, style: brushLabel),
                 ),
                 FilledButton(
@@ -533,20 +573,23 @@ class _MatchScreenState extends State<MatchScreen> {
         for (final card in play.combination.cards) card.points,
     ].fold(0, (sum, each) => sum + each);
     final middle = layout.size.height * 0.36;
+    // A call has the middle of the table for its moment.
+    final free = _moments.call == null;
     switch (view.phase) {
       case Phase.grandTichu:
         return [
-          line(
-            'prompt',
-            _controller.canDecideGrandTichu
-                ? l10n.grandTichuQuestion
-                : l10n.waitingForOthers,
-            layout.size.height * 0.33,
-          ),
+          if (free)
+            line(
+              'prompt',
+              _controller.canDecideGrandTichu
+                  ? l10n.grandTichuQuestion
+                  : l10n.waitingForOthers,
+              layout.size.height * 0.33,
+            ),
         ];
       case Phase.exchange:
         return view.exchanged[seat]
-            ? [line('prompt', l10n.waitingForOthers, middle)]
+            ? [if (free) line('prompt', l10n.waitingForOthers, middle)]
             : [line('prompt', l10n.exchangePrompt, layout.buttonTop - 2)];
       case Phase.dragonGift:
         return [
@@ -568,9 +611,14 @@ class _MatchScreenState extends State<MatchScreen> {
         ];
       case Phase.playing:
         final afterTrick = afterTrickText(l10n, view, _controller.positionOf);
+        final firstLead = firstLeadText(l10n, view, _controller.positionOf);
         return [
-          if (afterTrick != null) line('after-trick', afterTrick, middle),
-          if (view.trick.isNotEmpty) _points(layout, points),
+          if (free && afterTrick != null)
+            line('after-trick', afterTrick, middle),
+          if (free && firstLead != null) line('first-lead', firstLead, middle),
+          // The word for a bomb of the player has the place of the points.
+          if (view.trick.isNotEmpty && _moments.bombPosition != 0)
+            _points(layout, points),
         ];
       case Phase.roundEnd || Phase.matchEnd:
         return const [];

@@ -7,6 +7,7 @@ import 'package:tichu_app/app.dart';
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/match_screen.dart';
+import 'package:tichu_app/match/moments.dart';
 import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -323,7 +324,7 @@ void main() {
       // The Dog lies in front of no seat: its trick is over.
       expect(playAtSeat(tester, 3), isNull);
 
-      // A Tichu call of another seat does not take the text away.
+      // A Tichu call of another seat takes the text away only for its moment.
       session.publish(
         sessionView(
           seatView(
@@ -341,6 +342,8 @@ void main() {
         ),
       );
       await tester.pump();
+      expect(byKey('after-trick'), findsNothing);
+      await tester.pump(Moments.duration);
       expect(textOf(tester, 'after-trick'), 'Left: played the Dog');
 
       // The next play lies on the table: no text.
@@ -638,6 +641,7 @@ void main() {
       expect(session.sent, [const GrandTichuDecision(false)]);
 
       await tapButton(tester, 'grand-tichu-yes');
+      await tapButton(tester, 'confirm-yes');
       expect(session.sent.last, const GrandTichuDecision(true));
 
       // The answer is in: the screen waits for the other players.
@@ -660,6 +664,7 @@ void main() {
       await tester.pump();
       expect(byKey('grand-tichu-yes'), findsNothing);
       expect(byKey('grand-tichu-no'), findsNothing);
+      await tester.pump(Moments.duration);
       expect(textOf(tester, 'prompt'), 'Waiting for the other players');
       expect(textOf(tester, 'seat-0-call'), 'Grand Tichu');
     });
@@ -743,6 +748,7 @@ void main() {
         seatView(phase: Phase.exchange, hand: fullHand),
       );
       await tapButton(tester, 'call-tichu');
+      await tapButton(tester, 'confirm-yes');
       expect(session.sent, [const CallTichu()]);
 
       // In the first trick, also when another seat is at turn.
@@ -753,6 +759,7 @@ void main() {
       );
       await tester.pump();
       await tapButton(tester, 'call-tichu');
+      await tapButton(tester, 'confirm-yes');
       expect(session.sent, hasLength(2));
       expect(session.sent.last, const CallTichu());
 
@@ -902,7 +909,7 @@ void main() {
 
       await tapHandCard(tester, 'Mah');
       await tapButton(tester, 'play');
-      expect(find.text('Wish for a card rank?'), findsOneWidget);
+      expect(find.text('Which card do you wish for?'), findsOneWidget);
       // One button for each rank from 2 to Ace, and one for no wish.
       for (var rank = 2; rank <= Card.aceRank; rank++) {
         expect(byKey('wish-$rank'), findsOneWidget);
@@ -1253,6 +1260,7 @@ void main() {
       expect(textOf(tester, 'rejection'), en.rejectMustFulfilWish);
       session.answer = (_) => RejectReason.tichuTooLate;
       await tapButton(tester, 'call-tichu');
+      await tapButton(tester, 'confirm-yes');
       expect(textOf(tester, 'rejection'), en.rejectTichuTooLate);
     });
   });
