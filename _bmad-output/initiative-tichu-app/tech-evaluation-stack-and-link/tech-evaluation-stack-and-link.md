@@ -4,7 +4,7 @@ template: tech-evaluation
 version: 1.0.0
 status: draft
 created: "2026-12-12"
-updated: "2026-12-22"
+updated: "2026-12-23"
 sources:
   - "../prd-tichu-app/prd-tichu-app.md"
   - "criteria.md"
@@ -165,6 +165,14 @@ What flips the choice:
 
 The prototype needs no paid Apple account. Installs expire after 7 days.
 
+Update of 2026-12-23: the prototype was built in CI and never started on a device. It is removed. Story 3 of E03 built the Bluetooth transport into the app, and the link test of the app is now the place of the tests H1 to H6. `docs/link-test.md` has the steps. The pass marks of the table stay. No test has run: the Bluetooth link is not run on a device.
+
+The link test differs from the plan above in 3 points:
+
+- It sends the table snapshots of a real match in place of the 4 kB echo and the message every 10 s. A snapshot goes from the host to each joiner about once a second and has about 1 kB to 4 kB. The messages from a joiner to the host are small.
+- "Connect" in H1 and H2 is the whole rejoin: the link, the seat and the table snapshot.
+- The app has no macOS build, so the Mac is no node. H3 needs 3 phones and H6 needs 4.
+
 ## Recommendation
 
 1. **Link: BLE GATT, host as peripheral, behind a transport interface.** It is the only candidate with proof for mixed tables that works anywhere. Accepted downsides: the highest build effort of the candidates, and reliability that only the prototype can show.
@@ -183,6 +191,10 @@ Q's decision on 2026-12-22:
 
 - Q had no time for the device tests and said to assume that the prototype works and to continue. Flutter and the BLE star are now the working choice for the architecture.
 - [ASSUMPTION: the BLE link works between iPhone and Android as tested by H1 to H6. No device test has run. The prototype builds in CI for Android, macOS and iOS, and that is all that is verified.] The tests stay open and run before E03 is planned.
+
+Q's decision on 2026-12-23:
+
+- The Bluetooth link of the app (story 3 of E03) is built before any device test. The assumption above stays open: the transport runs in unit tests on a fake radio, and no device test has run. Q runs H1 to H6 with the link test of the app.
 
 ## What this evaluation does not know
 

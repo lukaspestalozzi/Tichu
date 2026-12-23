@@ -11,7 +11,7 @@ name: CI
 #   German translation (INV-7).
 # android: builds the release APK and stores it as the artifact
 #   tichu-android-apk. Fails when the APK asks for the INTERNET permission
-#   (INV-3).
+#   (INV-3) or lacks a Bluetooth permission of the table (E03-REQ-31).
 # ios: proves that the app compiles for iOS. An iPhone accepts no unsigned
 #   build, so the job stores no artifact. It needs a macOS runner, and GitHub
 #   often has none free, so it runs only when the change touches the iOS
@@ -23,7 +23,6 @@ on:
     paths-ignore:
       - "**.md"
       - "prototypes/**"
-      - ".github/workflows/ble-link-prototype.yml"
   workflow_dispatch:
 
 permissions:
@@ -199,9 +198,11 @@ jobs:
       - run: flutter pub get
       - run: flutter gen-l10n
       - run: flutter build apk --release
-      # INV-3: the app makes no network call. aapt2 prints the package and
-      # one line for each permission of the merged manifest in the APK.
-      - name: The release APK asks for no INTERNET permission
+      # INV-3: the app makes no network call. E03-REQ-31: the Bluetooth
+      # table needs the 3 Bluetooth permissions of Android 12 and newer.
+      # aapt2 prints the package and one line for each permission of the
+      # merged manifest in the APK.
+      - name: The release APK asks for Bluetooth and not for INTERNET
         run: |
           apk=build/app/outputs/flutter-apk/app-release.apk
           aapt2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
@@ -218,6 +219,12 @@ jobs:
             echo "The release APK asks for the INTERNET permission (INV-3)." >&2
             exit 1
           fi
+          for permission in BLUETOOTH_CONNECT BLUETOOTH_SCAN BLUETOOTH_ADVERTISE; do
+            if ! grep -qE "android\.permission\.${permission}([^A-Z_]|\$)" "$RUNNER_TEMP/permissions.txt"; then
+              echo "The release APK does not ask for the $permission permission (E03-REQ-31)." >&2
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: tichu-android-apk

@@ -18,6 +18,8 @@ dependencies:
   tichu_bots: ^0.1.0
   tichu_engine: ^0.1.0
   tichu_table: ^0.1.0
+  universal_ble: ^3.5.1
+  wakelock_plus: ^1.8.2
 
 dev_dependencies:
   flutter_test:

@@ -5,11 +5,11 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-22"
-updated: "2026-12-22"
+updated: "2026-12-23"
 sources:
   - "../prd-tichu-app/prd-tichu-app.md"
   - "../tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md"
-  - "../../../prototypes/ble_link/README.md"
+  - "../../../docs/link-test.md"
   - "Q, project thread, 2026-12-12 and 2026-12-22"
   - "https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json"
   - "https://pub.dev/packages/universal_ble"
@@ -39,7 +39,7 @@ sources:
 
 Readers: Q and the coding agents that build the epics. This document fixes the points where two epics could build parts that do not fit together. Each epic decides everything else.
 
-Inputs: the [initiative ticket](../initiative-tichu-app.md), the [PRD](../prd-tichu-app/prd-tichu-app.md) and the [tech evaluation](../tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md). No parent architecture exists. The repository holds no app code except the throwaway prototype in `prototypes/ble_link/`.
+Inputs: the [initiative ticket](../initiative-tichu-app.md), the [PRD](../prd-tichu-app/prd-tichu-app.md) and the [tech evaluation](../tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md). No parent architecture exists. The repository held no app code then except the throwaway prototype in `prototypes/ble_link/`, which story 3 of E03 removed.
 
 What the PRD fixes for this document:
 
@@ -249,7 +249,8 @@ Versions were checked on 2026-12-22 against the Flutter release list and the pub
 | `material_ui` | 1.14.0 (Flutter 3.50 deprecates `package:flutter/material.dart`) |
 | `flutter_localizations`, `intl` | The versions that Flutter 3.50.4 pins |
 | `shared_preferences` | 2.5.6, the version that pub resolves for `^2.5.6` in the workspace |
-| `universal_ble` | 3.5.1 (the prototype was built with 3.4.2); E03 pins the version at its start |
+| `universal_ble` | 3.5.1, the version that pub resolves for `^3.5.1` in the workspace since story 3 of E03 (the prototype was built with 3.4.2) |
+| `wakelock_plus` | 1.8.2, the version that pub resolves for `^1.8.2` in the workspace |
 | `test` | 1.32.0, the version that `flutter_test` of Flutter 3.50.4 allows in the workspace |
 | `lints`, `flutter_lints` | 6.1.0, 6.0.0 |
 | Android floor | API 24, the Flutter 3.50 default |
@@ -278,13 +279,15 @@ Versions were checked on 2026-12-22 against the Flutter release list and the pub
 ```
 pubspec.yaml               workspace root
 app/                       Flutter app
-  lib/                     screens, l10n, storage, ble
+  lib/                     screens, l10n, storage
+    ble/                   Bluetooth transport behind the link interface
+    link_test/             link test: the place of the device tests H1 to H6
 packages/
   tichu_engine/            rules engine
   tichu_bots/              bot interface and bots
   tichu_table/             table loop, game session, link interface, protocol
     bin/simulate.dart      simulation runner
-prototypes/ble_link/       throwaway BLE prototype; E03 removes it
+docs/link-test.md          how to run the device tests with the link test
 ```
 
 **Core entities.**
@@ -346,13 +349,13 @@ No contract file exists yet. The owning epic writes each contract in its own des
 
 - App id for the stores (now `dev.tichu.tichu_app` on Android and `dev.tichu.tichuApp` on iOS as placeholders): Q decides before the first TestFlight or store upload.
 - Paid Apple Developer Program (PRD OQ-5): Q decides before friends with iPhones test E03.
-- Device tests H1 to H6 of the BLE prototype: Q runs them when two phones or a phone and the Mac are at hand. Story 3 of E03 needs the result; stories 1 and 2 run over the in-memory link and do not.
+- Device tests H1 to H6: no test has run. Q runs them with the link test of the app, as `docs/link-test.md` says, when two phones are at hand (H6 needs 4 devices). Story 3 of E03 built the Bluetooth transport and the link test before any device test (Q, 2026-12-23); the prototype is removed. Stories 1 and 2 run over the in-memory link and do not need the result.
 
 ## Assumptions
 
 Q has not confirmed these items. Each one stands until a test or Q changes it.
 
-- **BLE link (AD-9, OKR-5, OKR-6):** The BLE star works between iPhone and Android as the tests H1 to H6 demand. No device test has run. Only the CI builds of the prototype for Android, macOS and iOS are verified. Q said on 2026-12-22 to assume that the prototype works.
+- **BLE link (AD-9, OKR-5, OKR-6):** The BLE star works between iPhone and Android as the tests H1 to H6 demand. No device test has run: the Bluetooth link is not run on a device. The transport of the app (`app/lib/ble/`) runs in unit tests on a fake radio only. The prototype was built in CI for Android, macOS and iOS, was never started, and is removed. The place of the device tests is the link test of the app (`docs/link-test.md`). Q said on 2026-12-22 to assume that the prototype works.
 - **Snapshot size (AD-5):** A table snapshot is a few kB of JSON; no upper bound is proven. Measured on 2026-12-23 in the snapshot test of `tichu_table` over 11 simulated matches: the longest snapshot has 4,266 characters. The finished tricks of the round take most of it; each finished round of the match adds about 90. An estimate for a round in which every play is one card is about 5 kB, which is more than the measured matches show. The prototype's echo test uses 4 kB. The delay over BLE is not measured. E03 measures the real size and delay and may pack the bytes (AD-8).
 - **Simulation speed (OKR-1 gates):** Measured on 2026-12-22: 1,000 simulated matches take 24 s in CI and about 50 s on the development machine. The gate stays in the CI run of each push.
 - **Rule text:** "Standard rules" means the rules and the FAQ of the publisher, Fata Morgana. The rule reference of E01 names the sources and the 4 rules that Q decided.

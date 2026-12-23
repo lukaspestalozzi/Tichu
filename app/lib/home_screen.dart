@@ -35,7 +35,12 @@ class HomeScreen extends StatefulWidget {
     required this.resumeSession,
     required this.savedMatch,
     this.botLevels = appBotLevels,
+    this.linkTest,
   });
+
+  /// Builds the link test (E03-REQ-35). Null for an app with no link test:
+  /// the screen then shows no entry for it.
+  final WidgetBuilder? linkTest;
 
   final SessionFactory newSession;
   final ResumeFactory resumeSession;
@@ -274,6 +279,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Text(l10n.newMatch),
                 ),
               ),
+            if (widget.linkTest case final linkTest?) ...[
+              const SizedBox(height: 6),
+              TextButton(
+                key: const Key('link-test'),
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: linkTest)),
+                child: Text(l10n.linkTest),
+              ),
+            ],
           ],
         ),
       ),
