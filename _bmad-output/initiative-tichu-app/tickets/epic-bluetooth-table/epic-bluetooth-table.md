@@ -66,12 +66,12 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 - **E03-REQ-17 (OKR-6) — Time to table:** The host shall write a log line with the time when the table opens and when the match starts.
 - **E03-REQ-18 — Table gate:** WHEN a commit changes a package, the CI workflow shall fail if a match of 4 game sessions over the in-memory link fails.
 - **E03-REQ-19 — Dropped seat:** WHEN the link to a joiner breaks during a match, the host shall tell every other phone that the seat waits for its player.
-- **E03-REQ-20 — Wait for the player:** IF a dropped seat must act and its player stays away for 15 s, THEN the host shall give the seat to a stand-in bot.
-- **E03-REQ-21 — Stand-in bot:** The stand-in bot shall be the heuristic bot with the seat view of the seat.
+- **E03-REQ-20 — Stand-in on request:** WHEN the host player asks for a stand-in at a waiting seat, the host shall give the seat to a stand-in bot.
+- **E03-REQ-21 — Level of the stand-in:** The stand-in bot shall play at the bot level that the host player chose in the request.
 - **E03-REQ-22 — Rejoin:** WHEN the phone of a dropped player connects again with its player id, the host shall give the seat back to the player.
 - **E03-REQ-23 — State after a rejoin:** WHEN a player rejoins, the host shall send the current table snapshot to the phone of the player.
-- **E03-REQ-24 — Leave:** WHEN a player leaves a running match on purpose, the host shall give the seat to a stand-in bot at once.
-- **E03-REQ-25 — New player during a match:** IF a phone with an unknown player id asks to join a running match, THEN the host shall refuse the phone with a reason code.
+- **E03-REQ-24 — Leave:** WHEN a player leaves a running match on purpose, the host shall handle the seat as the seat of a dropped player.
+- **E03-REQ-25 — New player during a match:** WHEN a phone with an unknown player id asks to join a running match, the host shall keep its player waiting for a seat.
 - **E03-REQ-26 — End by the host:** WHEN the host player ends the table, the host shall tell every joiner that the table has ended.
 - **E03-REQ-27 — Table lost:** IF a joiner has no link to the host for 60 s, THEN the remote game session shall report the table as lost.
 - **E03-REQ-28 — Replaced driver:** WHEN the table replaces the driver of a seat, the table shall apply no later move of the old driver.
@@ -101,16 +101,19 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 - **E03-REQ-52 — Table lost message:** WHEN the remote game session reports the table as lost, the app shall tell the player that the match has ended.
 - **E03-REQ-53 — Host leaves:** IF the host player asks to leave a running match, THEN the app shall ask for a confirmation before it ends the table.
 - **E03-REQ-54 (OKR-5) — Drops on the result:** WHEN a Bluetooth match ends, the app shall show the host player the number of drops and of rejoins.
+- **E03-REQ-55 — Seat for a new player:** WHEN the host player gives a bot seat to a waiting player at the end of a round, the host shall seat the player there.
+- **E03-REQ-56 — Stand-in on the phone:** WHILE a seat waits for its player, the app shall offer the host player a stand-in bot with a choice of its level.
+- **E03-REQ-57 — Waiting player on the phone:** WHILE a player waits for a seat, the app shall let the host player choose a bot seat for the player.
 
 ## Story Coverage Matrix
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **S1** | Four game sessions play a match over the in-memory link | E03-REQ-01 to E03-REQ-18 | INV-1, INV-4 | OKR-6 |
-| **S2** | A bot holds the seat of a dropped player until the player rejoins | E03-REQ-19 to E03-REQ-30 | INV-1, INV-4, INV-6 | OKR-5 |
+| **S2** | A bot holds the seat of a dropped player until the player rejoins | E03-REQ-19 to E03-REQ-30, E03-REQ-55 | INV-1, INV-4, INV-6 | OKR-5 |
 | **S3** | Phones play a bot match over Bluetooth in the link test | E03-REQ-31 to E03-REQ-38 | INV-3, INV-4 | OKR-5, OKR-6 |
 | **S4** | Players create, join and play a Bluetooth table on their phones | E03-REQ-39 to E03-REQ-48 | INV-2, INV-3, INV-7 | OKR-6 |
-| **S5** | A player drops and rejoins on the phone, and 4 phones finish their test matches | E03-REQ-49 to E03-REQ-54 | INV-4, INV-7 | OKR-5, OKR-6 |
+| **S5** | A player drops and rejoins on the phone, and 4 phones finish their test matches | E03-REQ-49 to E03-REQ-54, E03-REQ-56, E03-REQ-57 | INV-4, INV-7 | OKR-5, OKR-6 |
 
 ## Done when
 
@@ -124,7 +127,7 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 
 - Non-goal in v1: a match that survives the loss of the host.
 - Non-goal in v1: a saved Bluetooth match. Only a solo match is saved.
-- Non-goal in v1: a new player who takes a seat during a running match. A player who was seated can always rejoin.
+- Non-goal in v1: a new player who takes the seat of another human. A new player gets a bot seat, and only at the end of a round.
 - Non-goal: protection of hidden cards between the phones. Every phone gets the full table snapshot (AD-5).
 - Touch point: rules engine, table loop, game session and game screen — used and extended; owner: epic-rules-engine-and-solo-match.
 - Touch point: the look of the screens — used by stories 4 and 5; owner: epic-ui-overhaul.
@@ -146,9 +149,12 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 - Decision: 2026-12-23. Five stories in one ordered lane. Stories 1 and 2 hold all multi-phone logic and run in CI. Story 3 is the first story that needs real phones, and it is the gate for the riskiest part. Stories 4 and 5 build the screens after E05, so that each screen is built one time in the final look (Q's decision in the Notes of E05).
 - Decision: 2026-12-23. No epic PRD and no UX design for this epic at hobby stakes. The PRD, the spine and Q's earlier answers settle the multi-phone rules. The screens of stories 4 and 5 get their design references when E05 has them.
 - Decision: 2026-12-23. The riskiest part, the radio, cannot be the first story: it needs Q's phones, and it needs the table protocol of story 1 to send real data. Q can run the tests T1 to T5 of the prototype at any time before story 3; a result changes nothing in stories 1 and 2.
-- Assumption: a dropped player gets 15 s to come back when the seat must act; then a stand-in bot plays the seat until the player is back (E03-REQ-20). The 15 s are the pass mark of the device test H4. Open for Q.
-- Assumption: the stand-in bot is the heuristic bot ("Rules"), because it answers at once (E03-REQ-21). Open for Q.
-- Assumption: no new player takes a seat during a running match (E03-REQ-25). Open for Q.
+- Decision: 2026-12-23, Q ("1c, 2b, 3b"), on a player who loses the link: the table waits until the host player decides. No bot takes the seat by itself and no time limit runs (E03-REQ-20). The match stands still while the seat must act.
+- Decision: 2026-12-23, Q: the host player picks the level of the stand-in bot (E03-REQ-21, E03-REQ-56).
+- Decision: 2026-12-23, Q: a new player can join a running match between rounds (E03-REQ-25, E03-REQ-55, E03-REQ-57).
+- Assumption: a new player gets a seat that a bot holds, not a stand-in for a dropped player, and the host player chooses which. "Between rounds" is the time from the result of a round to the start of the next one.
+- Assumption: a player who leaves on purpose is handled like a dropped player (E03-REQ-24): the seat waits, the host player can ask for a stand-in, and the player can come back.
+- Assumption: a stand-in bot plays until the player rejoins; the rejoin takes the seat back at once, also in the middle of a round (E03-REQ-22).
 - Assumption: a player is recognised at a rejoin by a random player id that the app makes one time and keeps on the phone. The first message of a joiner carries the id and the name of the player.
 - Assumption: the host player sits at seat 0. Joiners get the seats 1, 2 and 3 in the order of their arrival, and the host player can move every player before the start (E03-REQ-05, E03-REQ-06).
 - Assumption: a joiner that has lost the host waits 60 s and then reports the table as lost (E03-REQ-27). The number changes when the device tests show real reconnect times.
