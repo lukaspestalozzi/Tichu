@@ -122,7 +122,7 @@ Hooks that prove the OKR measures:
 | OKR-1 | The simulation runner counts finished matches. On a crash the runner prints the seed and exits with an error code. |
 | OKR-2 | The simulation runner prints the match win rate for each pair of bot levels. |
 | OKR-3 | Q counts by hand. The result screen shows the winner of each match. |
-| OKR-4 | The table records the duration of each bot move. A debug build shows the longest duration. |
+| OKR-4 | The table records the thinking time of each bot move, with no bot pace in it. The app shows the longest time of each bot seat in the bot report of a match, in the release build. |
 | OKR-5, OKR-6 | Q counts by hand. The app log records the times "table opened" and "4 seats held". |
 
 ## AI and probabilistic boundaries

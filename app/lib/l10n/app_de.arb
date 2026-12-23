@@ -10,6 +10,17 @@
   "replaceCancel": "Nein",
   "saveUnreadable": "Die gespeicherte Partie konnte nicht gelesen werden und wurde gelöscht.",
 
+  "levelTitle": "Neue Partie: welcher Bot an welchem Platz?",
+  "levelRandom": "Zufall",
+  "levelRules": "Regeln",
+  "levelSearch": "Suche",
+  "levelSearchStrong": "Suche, stark",
+  "levelRandomPlays": "Spielt irgendeinen erlaubten Zug.",
+  "levelRulesPlays": "Spielt nach festen Faustregeln.",
+  "levelAllSeatView": "Alle Bots sehen nur, was ein Spieler an ihrem Platz sieht.",
+  "levelBack": "Zurück",
+  "levelStart": "Partie starten",
+
   "seatYou": "Du",
   "seatRight": "Rechts",
   "seatPartner": "Partner",
@@ -65,6 +76,18 @@
   "callMade": "{seat}: {call} geschafft",
   "callFailed": "{seat}: {call} nicht geschafft",
   "backToHome": "Zurück zum Start",
+
+  "resultBots": "Bots: {levels}",
+  "resultBotSeat": "{seat} {level}",
+  "botReport": "Bot-Bericht",
+  "botReportLevel": "Stufe",
+  "botReportLongest": "Längster Zug",
+  "botReportFaults": "Fehler",
+  "botReportResumed": "Gezählt seit «Weiterspielen».",
+  "botReportClose": "Schliessen",
+  "timeBelowMillisecond": "< 1 ms",
+  "timeMilliseconds": "{milliseconds} ms",
+  "timeSeconds": "{seconds} s",
 
   "leaveMatch": "Partie verlassen",
 

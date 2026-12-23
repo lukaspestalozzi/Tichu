@@ -336,9 +336,16 @@ final class Table {
   /// The bot faults of the match so far, oldest first.
   List<BotFault> get faults => List<BotFault>.unmodifiable(_faults);
 
-  /// The longest time that a bot of each seat took for an answer (OKR-4).
-  /// The time of a late bot counts up to the time limit. The times do not
-  /// change the match.
+  /// The longest thinking time of the bot of each seat (OKR-4): the longest
+  /// time from a request of the table to the answer of the bot. Zero for a
+  /// seat whose bot was not asked, and for a human seat.
+  ///
+  /// A driver that holds the answer of its bot back tells the table when
+  /// the bot answered, see [MoveRequest.botAnswered]: the wait after that is
+  /// not in the time, also when the table cancels the request in this wait.
+  /// The time of a bot that gives no answer counts up to the time limit of
+  /// the table. The times are a measurement only: they do not change the
+  /// match.
   List<Duration> get longestBotMove =>
       List<Duration>.unmodifiable(_longestBotMove);
 
@@ -575,16 +582,23 @@ final class Table {
     final request = _OpenRequest(id, driver);
     _open[seat] = request;
 
+    // The thinking time of the request ends once: where the driver says
+    // that its bot has answered, else at the answer of the driver. A
+    // request that the table has ended or cancelled before measures
+    // nothing.
+    void measure() {
+      final watch = request.watch;
+      if (watch == null || request.measured || _open[seat]?.id != id) return;
+      request.measured = true;
+      final time = watch.elapsed;
+      if (time > _longestBotMove[seat]) _longestBotMove[seat] = time;
+    }
+
     void close(_Event event) {
       if (_open[seat]?.id != id) return;
+      measure();
       _open.remove(seat);
-      final watch = request.watch;
-      if (watch != null) {
-        watch.stop();
-        if (watch.elapsed > _longestBotMove[seat]) {
-          _longestBotMove[seat] = watch.elapsed;
-        }
-      }
+      request.watch?.stop();
       _events.add(event);
       _wakeUp();
     }
@@ -615,6 +629,7 @@ final class Table {
           seat: seat,
           mustAct: mustAct,
           budget: botBudget,
+          botAnswered: botSpec == null ? null : measure,
         ),
       ),
     ).then(
@@ -712,6 +727,10 @@ final class _OpenRequest {
   /// Measures the answer of a bot. Null for a human.
   Stopwatch? watch;
 
+  /// True when the thinking time of the bot is taken, see
+  /// [MoveRequest.botAnswered].
+  bool measured = false;
+
   /// Ends the request of a bot as late. Null for a human.
   void Function()? expire;
 }
@@ -769,7 +788,8 @@ final class MatchReport {
   /// The bot faults of the match, oldest first.
   final List<BotFault> faults;
 
-  /// The longest time that a bot of each seat took for an answer.
+  /// The longest thinking time of the bot of each seat, see
+  /// [Table.longestBotMove].
   final List<Duration> longestBotMove;
 
   /// True when the match reached its end.

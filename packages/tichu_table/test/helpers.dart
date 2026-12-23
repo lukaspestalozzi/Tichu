@@ -162,6 +162,47 @@ class ScriptBot implements Bot {
   }
 }
 
+/// A bot driver that holds each answer of its bot back for [hold], as the
+/// bot pace of a local game session does. With [tellTable] it tells the
+/// table when the bot answered, see `MoveRequest.botAnswered`.
+class HoldingBotDriver implements SeatDriver {
+  HoldingBotDriver(this._inner, this.hold, {this.tellTable = true});
+
+  final BotDriver _inner;
+  final Duration hold;
+  final bool tellTable;
+
+  /// The number of requests that had a `botAnswered` to call.
+  int told = 0;
+
+  @override
+  SeatHolder get holder => _inner.holder;
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) async {
+    final move = await _inner.requestMove(request);
+    final botAnswered = request.botAnswered;
+    if (tellTable && botAnswered != null) {
+      told++;
+      botAnswered();
+      // Only the first call counts.
+      await Future<void>.delayed(hold ~/ 2);
+      botAnswered();
+      await Future<void>.delayed(hold ~/ 2);
+    } else {
+      await Future<void>.delayed(hold);
+    }
+    return move;
+  }
+
+  @override
+  void cancelRequest() => _inner.cancelRequest();
+
+  @override
+  void moveRejected(Move move, RejectReason reason) =>
+      _inner.moveRejected(move, reason);
+}
+
 /// A human driver that proposes the fallback move of the engine, except in
 /// the exchange: there it passes the request to [onExchangeRequest] and
 /// never answers.

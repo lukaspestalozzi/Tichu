@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu_table/tichu_table.dart' show GameSession;
 
 import 'app.dart';
+import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
+import 'level_screen.dart';
 import 'match/match_screen.dart';
 import 'saved_match.dart';
 
@@ -12,16 +14,25 @@ import 'saved_match.dart';
 /// With a saved match "Continue" is the main button, and "New match" asks
 /// before it replaces the saved match. After a stored match that the app
 /// could not read, the screen says so in one line (E01-REQ-39).
+///
+/// "New match" leads to the level screen, where the player chooses a bot
+/// level for each bot seat (E02-REQ-07). The game session is made at
+/// "Start match" there, so a saved match stays until then. The state of
+/// this screen remembers the chosen levels while the app runs.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.newSession,
     required this.resumeSession,
     required this.savedMatch,
+    this.botLevels = appBotLevels,
   });
 
   final SessionFactory newSession;
   final ResumeFactory resumeSession;
+
+  /// The bot levels that the level screen offers.
+  final List<BotLevel> botLevels;
 
   /// The saved match. The screen follows its changes: it shows "Continue"
   /// when the player comes back from a match that has not ended.
@@ -32,6 +43,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  /// The level of each bot seat in the order of [botSeatPlaces]: the choice
+  /// of the last "Start match", and "Rules" for every seat before the
+  /// first one. The app does not store it (E04 adds the settings).
+  List<BotLevel> _chosenLevels = List.filled(
+    botSeatPlaces.length,
+    defaultBotLevel,
+  );
+
   void _open(GameSession session) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -61,9 +80,25 @@ class _HomeScreenState extends State<HomeScreen> {
       final replace = await _askReplace();
       if (replace != true || !mounted) return;
     }
-    // The first snapshot of the new match takes the place of the saved
-    // match.
-    _open(widget.newSession(store.sink()));
+    // The level screen makes no session: a saved match stays until the
+    // player starts the new match there.
+    final chosen = await Navigator.of(context).push(
+      MaterialPageRoute<List<BotLevel>>(
+        builder: (context) =>
+            LevelScreen(levels: widget.botLevels, initial: _chosenLevels),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    _chosenLevels = chosen;
+    // The player has seat 0, so the place of a bot seat on the screen is
+    // its seat number. The first snapshot of the new match takes the place
+    // of the saved match.
+    _open(
+      widget.newSession({
+        for (var i = 0; i < botSeatPlaces.length; i++)
+          botSeatPlaces[i]: chosen[i],
+      }, store.sink()),
+    );
   }
 
   /// True when the player wants a new match in place of the saved one.

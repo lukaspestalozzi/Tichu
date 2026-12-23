@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show GameSession, SeatHolder, SessionView;
+    show BotReport, GameSession, SeatHolder, SessionView;
 
 /// What the play of the selected cards still needs from the player.
 final class PlayChoice {
@@ -71,6 +71,11 @@ class MatchController extends ChangeNotifier {
 
   /// The holder of each seat.
   List<SeatHolder> get holders => session.view.holders;
+
+  /// The bot report of the game session as it is now (E02-REQ-11), or null
+  /// when the session has none. The screen reads it from the session and
+  /// never from the table (AD-6).
+  BotReport? get botReport => session.botReport;
 
   /// The seat at a place on the screen: 0 the player, 1 the seat on the
   /// right (the next seat in play order), 2 the partner, 3 the seat on the

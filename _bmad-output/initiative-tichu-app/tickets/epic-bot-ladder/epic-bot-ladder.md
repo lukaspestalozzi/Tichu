@@ -32,7 +32,7 @@ A player chooses between bots of different strength, and the strongest bot pair 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | OKR-2 | Match win rate of each difficulty level against the level below (lowest level against random legal play), over 1,000 simulated matches | none | 55 % | 65 % | 75 % | Headless simulation, read when a bot changes | S1, S3 |
 | OKR-3 | Matches the strongest bot pair wins against Q with the strongest bot as partner (the measure with a human partner waits for E03); the bots see only what a human in the same seat sees | none | 4 of 10 | 6 of 10 | 8 of 10 | Q counts 10 matches by hand | S2, S4 |
-| OKR-4 | Longest time a bot takes for one move on a phone | none | 10 s | 5 s | 2 s | Timing log in a debug build | S2, S4 |
+| OKR-4 | Longest time a bot takes for one move on a phone | none | 10 s | 5 s | 2 s | Bot report in the app, in the release build | S2, S4 |
 
 ## Invariants
 
@@ -51,12 +51,12 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - **E02-REQ-04 — Heuristic bot:** The heuristic bot shall choose each move with hand-written rules from the seat view of its seat.
 - **E02-REQ-05 — Early Tichu call:** WHILE a bot seat holds 14 cards and has played no card, the table shall accept a Tichu call from that bot.
 - **E02-REQ-06 (OKR-2) — Gate for the heuristic bot:** IF the heuristic bot wins fewer than 55 % of 1,000 matches against the random bot, THEN the CI workflow shall fail.
-- **E02-REQ-07 — Level choice:** WHEN the player starts a new solo match, the app shall let the player choose one bot level for the 3 bot seats.
+- **E02-REQ-07 — Level choice:** WHEN the player starts a new solo match, the app shall let the player choose a bot level for each of the 3 bot seats.
 - **E02-REQ-08 — Level information:** The app shall show the name and the declared information of each bot level that the player can choose.
 - **E02-REQ-09 — Unknown bot:** IF a saved match names a bot that the app does not know, THEN the app shall report the saved match as unreadable.
 - **E02-REQ-10 (OKR-4) — Thinking time:** The table shall measure the time that each bot takes for a move with no bot pace in it.
-- **E02-REQ-11 (OKR-4) — Bot report:** WHEN a match ends, the app shall show the longest thinking time and the number of bot faults of each bot seat.
-- **E02-REQ-19 (OKR-3) — Level on the result:** WHEN a match ends, the app shall show the bot level of the match beside the winning team.
+- **E02-REQ-11 (OKR-4) — Bot report:** WHEN a match ends, the app shall offer a bot report with the longest thinking time and the fault count of each bot seat.
+- **E02-REQ-19 (OKR-3) — Levels on the result:** WHEN a match ends, the app shall show the bot level of each bot seat with the winning team.
 - **E02-REQ-12 — Search bot:** The search bot shall choose each move by playing out card distributions that fit the seat view of its seat.
 - **E02-REQ-13 — Repeatable search:** WHILE its bot specification holds a playout count, the search bot shall choose the same move for the same seat view and seed.
 - **E02-REQ-14 (OKR-2) — Ladder run:** WHEN a person starts the ladder run, the CI workflow shall report the win rate of each bot level against the level below.
@@ -88,7 +88,6 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Touch point: bot choice in the settings — owner: epic-app-shell. E02 adds a plain level choice at the start of a match; E04 moves it to the settings screen.
 - Non-goal: a trained model. It comes back only if the search bot misses OKR-3 Passable.
 - Non-goal: OKR-3 with a human partner. It needs the Bluetooth table; owner: epic-bluetooth-table.
-- Non-goal: different bot levels at one table in the app. The simulation runner can do it.
 
 ## References
 
@@ -105,10 +104,13 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Decision: 2026-12-22. How a bot with a time budget stays repeatable in simulation (spine AD-3): the bot specification of the search bot can hold a playout count. With a count the bot reads no clock (E02-REQ-13); the simulation uses counts, the phone uses the time budget.
 - Decision: 2026-12-22. No epic PRD and no UX design at hobby stakes. The PRD, the spine and Q's answers settle the epic. Before the build of S2, Q sees the level choice and the bot report as rendered images (lesson of the E01 retrospective).
 - Decision: 2026-12-22. Four stories in one ordered lane: the heuristic bot in simulation, then the level choice on the phone so that Q plays against it early, then the search bot in simulation, then the search bot on the phone.
-- Source conflict: OKR-4 says "Timing log in a debug build". A debug build runs Dart code several times slower than the release APK that Q installs, so its times say little. E02-REQ-11 shows the times in the release build. Fix: change "How Measured" of OKR-4 in the PRD and the initiative, or ignore. Owner: Q.
-- Assumption: the 4 levels have the names "Random", "Rules", "Search" and "Search, strong" (German: "Zufall", "Regeln", "Suche", "Suche, stark") until Q names them.
+- Decision: 2026-12-22, Q on OKR-4: the bot move time is measured in the normal release APK, not in a debug build, which runs Dart code several times slower. "How Measured" of OKR-4 now says so in the PRD, the initiative, the spine and this epic.
+- Decision: 2026-12-22, Q on the level choice: "each player bot may be a different level". Each of the 3 bot seats gets its own level (E02-REQ-07, E02-REQ-19).
+- Decision: 2026-12-23. E02-REQ-07 replaces the bot seats of E01-REQ-28 ("a random bot at each other seat"): the player chooses the bot of each seat, and "Rules" is the first choice of each seat. The player still sits at seat 0.
+- Decision: 2026-12-22, Q: the bot report is not on the match result screen. 2026-12-23, Q approved the mock-ups: a button "Bot report" on the match result opens it; the match result names the level of each bot seat; the level screen has one card for each level with the 3 seats in it, and one line that says what all bots see.
+- Decision: 2026-12-22, Q: the 4 levels have the names "Random", "Rules", "Search" and "Search, strong" (German: "Zufall", "Regeln", "Suche", "Suche, stark").
 - Assumption: the time budgets of the 2 search levels are 1 s and 4 s. The table stops waiting at 10 s (INV-6). S4 tunes both numbers on Q's phone.
-- Assumption: one level for all 3 bot seats of a solo match. E04 can split partner and opponents.
 - Assumption: the ladder run of 1,000 matches per pair of levels takes too long for each commit, so a person starts it (E02-REQ-14). Each commit runs the gate of the heuristic bot and a short run of the search bot.
-- Assumption: the bot report of E02-REQ-11 stands on the match result. Q can move it or hide it in E04.
+- Assumption: the app remembers the chosen levels while it runs. E04 keeps them with the settings.
+- Assumption: the bot report counts from the last start of the session. After "Continue" it says so, because the snapshot of a saved match holds no thinking times.
 - From the E01 retrospective, for the slicing: a bot cannot call Tichu before the exchange at a table with a human; a saved match with an unknown bot id makes "Continue" throw; the app shows no bot faults and cannot measure the bot move time of OKR-4. The entries are in `deferred-work.md`.

@@ -336,6 +336,79 @@ void main() {
       expect(table.longestBotMove[0], greaterThanOrEqualTo(limit));
     });
 
+    test('the thinking time of a bot ends where its driver says that the '
+        'bot has answered: a wait of the driver is not in it '
+        '(E02-REQ-10)', () async {
+      const hold = Duration(milliseconds: 400);
+      Future<Table> play({required bool tellTable}) async {
+        final drivers = randomDrivers(8);
+        final holding = HoldingBotDriver(
+          BotDriver.fromSpec(randomSpec(8, 0)),
+          hold,
+          tellTable: tellTable,
+        );
+        drivers[0] = holding;
+        late final Table table;
+        table = Table(
+          setup: shortMatch(8),
+          drivers: drivers,
+          onSnapshot: (snapshot) {
+            // Seat 0 has answered the Grand Tichu question.
+            if (snapshot.state.grandTichuDecided[0]) table.stop();
+          },
+        );
+        await table.run();
+        expect(table.faults, isEmpty);
+        expect(holding.told, tellTable ? greaterThan(0) : 0);
+        return table;
+      }
+
+      // The random bot answers at once. The request of the table took
+      // 400 ms, and the thinking time is far below that.
+      final told = await play(tellTable: true);
+      expect(told.longestBotMove[0], lessThan(hold ~/ 2));
+      // A driver that does not tell: the time of the whole request.
+      final silent = await play(tellTable: false);
+      expect(silent.longestBotMove[0], greaterThanOrEqualTo(hold * 0.8));
+    });
+
+    test('a request that the table cancels after the bot has answered: its '
+        'thinking time counts (E02-REQ-10)', () async {
+      const hold = Duration(milliseconds: 400);
+      final drivers = randomDrivers(8);
+      final holding = HoldingBotDriver(
+        BotDriver.fromSpec(randomSpec(8, 0)),
+        hold,
+      );
+      drivers[0] = holding;
+      final table = Table(setup: shortMatch(8), drivers: drivers);
+      final run = table.run();
+      // The bot of seat 0 has answered, and its driver holds the answer
+      // back: a human can move in this wait, which ends the request.
+      while (holding.told == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      table.stop();
+      final state = await run;
+      expect(state.grandTichuDecided[0], isFalse);
+      expect(table.longestBotMove[0], greaterThan(Duration.zero));
+      expect(table.longestBotMove[0], lessThan(hold ~/ 2));
+    });
+
+    test('the request to a human seat has no botAnswered', () async {
+      final requests = <MoveRequest>[];
+      final drivers = randomDrivers(8);
+      drivers[2] = _RecordingHuman(requests);
+      final table = Table(setup: shortMatch(8), drivers: drivers);
+      unawaited(table.run());
+      while (requests.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      table.stop();
+      expect(requests.single.botAnswered, isNull);
+      expect(table.longestBotMove[2], Duration.zero);
+    });
+
     test('a bot that is late 3 times: the match reaches its end', () async {
       final silent = SilentBot(randomSpec(4, 3), silentRequests: 3);
       final drivers = randomDrivers(4);
@@ -1021,4 +1094,26 @@ void main() {
       );
     });
   });
+}
+
+/// A human driver that keeps each request of the table and never answers.
+class _RecordingHuman implements SeatDriver {
+  _RecordingHuman(this.requests);
+
+  final List<MoveRequest> requests;
+
+  @override
+  SeatHolder get holder => const HumanHolder('Q');
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) {
+    requests.add(request);
+    return Completer<Move?>().future;
+  }
+
+  @override
+  void cancelRequest() {}
+
+  @override
+  void moveRejected(Move move, RejectReason reason) {}
 }

@@ -40,7 +40,9 @@ typedef TimerFactory = Timer Function(
 /// gets a time limit of [botTimeLimit] plus [botPace]. A bot that needs
 /// longer than [botTimeLimit] for its own answer still gets a bot fault and
 /// the fallback move (INV-6): the session keeps its late answer back until
-/// the limit of the table ends.
+/// the limit of the table ends. The session tells the table when the bot
+/// answered, so the thinking time that the table measures has no pace in it
+/// (E02-REQ-10); see [botReport].
 final class LocalGameSession implements GameSession {
   /// A session for [seat] in a new match.
   ///
@@ -154,7 +156,8 @@ final class LocalGameSession implements GameSession {
     required void Function(TableSnapshot snapshot)? onSnapshot,
     MatchSetup? setup,
     TableSnapshot? resumeFrom,
-  }) : _onTableSnapshot = onSnapshot {
+  }) : _onTableSnapshot = onSnapshot,
+       _resumed = resumeFrom != null {
     RangeError.checkValueInInterval(seat, 0, seatCount - 1, 'seat');
     if (botPace.isNegative) {
       throw ArgumentError.value(botPace, 'botPace', 'must not be negative');
@@ -229,29 +232,53 @@ final class LocalGameSession implements GameSession {
     );
   }
 
-  /// A solo match: the player at seat 0 and a random bot at each other
-  /// seat. The bot of seat `s` gets the seed `seed * 4 + s`, as in the
-  /// simulation.
+  /// A solo match: the player at seat 0 and a bot at each other seat.
+  ///
+  /// [botIds] names the bot of a bot seat (1, 2 or 3) by its bot id, see
+  /// `createBot`. A seat with no entry gets the random bot. The bot of seat
+  /// `s` gets the seed `seed * 4 + s`, as in the simulation, and the level
+  /// of its bot id in `botLevels`.
+  ///
+  /// Throws an [ArgumentError] when [botIds] names another seat or a bot id
+  /// that `createBot` does not know.
   factory LocalGameSession.solo({
     required int seed,
+    Map<int, String> botIds = const {},
     int targetPoints = 1000,
     String playerName = '',
     Duration botPace = defaultBotPace,
     TimerFactory createTimer = Timer.new,
     void Function(String line)? log,
     void Function(TableSnapshot snapshot)? onSnapshot,
-  }) => LocalGameSession(
-    setup: MatchSetup(seed: seed, targetPoints: targetPoints),
-    bots: {
-      for (var s = 1; s < seatCount; s++)
-        s: BotSpec(botId: RandomBot.id, seed: seed * 4 + s),
-    },
-    playerName: playerName,
-    botPace: botPace,
-    createTimer: createTimer,
-    log: log,
-    onSnapshot: onSnapshot,
-  );
+  }) {
+    for (final s in botIds.keys) {
+      if (s < 1 || s >= seatCount) {
+        throw ArgumentError.value(botIds, 'botIds', 'seat $s is no bot seat');
+      }
+    }
+    final bots = <int, BotSpec>{};
+    for (var s = 1; s < seatCount; s++) {
+      final botId = botIds[s] ?? RandomBot.id;
+      final level = botLevels[botId];
+      if (level == null) {
+        throw ArgumentError.value(
+          botIds,
+          'botIds',
+          'unknown bot $botId for seat $s',
+        );
+      }
+      bots[s] = BotSpec(botId: botId, level: level, seed: seed * 4 + s);
+    }
+    return LocalGameSession(
+      setup: MatchSetup(seed: seed, targetPoints: targetPoints),
+      bots: bots,
+      playerName: playerName,
+      botPace: botPace,
+      createTimer: createTimer,
+      log: log,
+      onSnapshot: onSnapshot,
+    );
+  }
 
   /// How long a player sees a bot move before the next bot move.
   static const Duration defaultBotPace = Duration(seconds: 1);
@@ -274,6 +301,34 @@ final class LocalGameSession implements GameSession {
   @override
   Object? get failure => _failure;
   Object? _failure;
+
+  /// True for a session that goes on from a saved match.
+  final bool _resumed;
+
+  /// The bot report of the session (E02-REQ-10): for each bot seat the
+  /// longest thinking time, with no bot pace in it, and the number of bot
+  /// faults since the session started.
+  ///
+  /// A bot that does not answer within [botTimeLimit] has a fault, and the
+  /// time limit counts as its thinking time.
+  @override
+  BotReport get botReport {
+    final longest = _table.longestBotMove;
+    final faults = _table.faults;
+    return BotReport(
+      seats: {
+        for (var s = 0; s < seatCount; s++)
+          if (s != seat)
+            s: BotSeatReport(
+              longestThinkingTime: longest[s] < botTimeLimit
+                  ? longest[s]
+                  : botTimeLimit,
+              faults: faults.where((fault) => fault.seat == s).length,
+            ),
+      },
+      resumed: _resumed,
+    );
+  }
 
   /// Starts each wait of the bot pace.
   final TimerFactory createTimer;
@@ -513,6 +568,9 @@ final class _PacedBotDriver implements SeatDriver {
   Future<Move?> requestMove(MoveRequest request) async {
     final watch = Stopwatch()..start();
     final move = await _inner.requestMove(request);
+    // The thinking time of the bot ends here: the wait of the bot pace is
+    // not in it (E02-REQ-10).
+    request.botAnswered?.call();
     if (watch.elapsed >= _session.botTimeLimit) {
       // Late. The limit of the table is longer by the bot pace, so the
       // table would still take this answer. No answer: the table records

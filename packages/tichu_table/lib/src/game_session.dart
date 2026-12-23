@@ -54,6 +54,58 @@ final class SessionView {
       'SessionView(version $stateVersion, seat $seat, ${view.phase.name})';
 }
 
+/// What a game session knows about the bot of one seat (E02-REQ-10).
+final class BotSeatReport {
+  const BotSeatReport({
+    required this.longestThinkingTime,
+    required this.faults,
+  });
+
+  /// The longest time between a request to the bot and its answer, with no
+  /// bot pace in it (OKR-4). The time limit of the bot for a request that
+  /// the bot did not answer in time. Zero when the bot was not asked.
+  final Duration longestThinkingTime;
+
+  /// The number of bot faults of the seat: answers that came too late, and
+  /// moves that the rules engine rejected.
+  final int faults;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BotSeatReport &&
+      other.longestThinkingTime == longestThinkingTime &&
+      other.faults == faults;
+
+  @override
+  int get hashCode => Object.hash(longestThinkingTime, faults);
+
+  @override
+  String toString() =>
+      'BotSeatReport(longest $longestThinkingTime, $faults faults)';
+}
+
+/// The bot report of a game session (E02-REQ-10): how long the bots thought
+/// and how many faults they made since the session started. A table
+/// snapshot holds none of it, so a session that goes on from a saved match
+/// counts from there. The values are a measurement only: they never change
+/// a move.
+final class BotReport {
+  /// A report. [seats] holds one entry for each bot seat.
+  BotReport({required Map<int, BotSeatReport> seats, required this.resumed})
+    : seats = Map<int, BotSeatReport>.unmodifiable(seats);
+
+  /// The report of each bot seat, by seat number. A seat that a human
+  /// holds has no entry.
+  final Map<int, BotSeatReport> seats;
+
+  /// True when the session went on from a saved match: the report counts
+  /// from that moment and not from the start of the match.
+  final bool resumed;
+
+  @override
+  String toString() => 'BotReport($seats${resumed ? ', resumed' : ''})';
+}
+
 /// The one door between a screen and a match (AD-6).
 ///
 /// A screen reads [view] and sends the moves of its player with [send]. It
@@ -85,6 +137,12 @@ abstract interface class GameSession {
   /// stops on an error before the answer. Throws a [StateError] after
   /// [dispose].
   Future<RejectReason?> send(Move move);
+
+  /// The bot report of the session as it is now, or null when the session
+  /// cannot know it: the session of a joiner does not run the bots (E03).
+  /// A screen shows the report only when it is not null. The session calls
+  /// no listener for a change of the report.
+  BotReport? get botReport;
 
   /// The error that stopped the match, or null. An error means a bug: the
   /// match does not go on. The session calls its listeners when it sets

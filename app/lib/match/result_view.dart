@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 
 import '../l10n/app_localizations.dart';
+import 'bot_report.dart';
 import 'match_controller.dart';
 import 'seat_panel.dart';
 import 'styles.dart';
@@ -11,6 +12,11 @@ import 'texts.dart';
 /// made and failed, a double victory, and "Next round". At the end of the
 /// match the same view names the winning team and leads back to the home
 /// screen (E01-REQ-34).
+///
+/// At the end of the match the view also names the bot level of each bot
+/// seat under the winning team (E02-REQ-19), and the button "Bot report"
+/// opens the bot report of the game session (E02-REQ-11). A session with
+/// no bot report gets no button.
 class ResultView extends StatelessWidget {
   const ResultView({super.key, required this.controller, required this.onHome});
 
@@ -31,6 +37,9 @@ class ResultView extends StatelessWidget {
     // The last play of the round is the last play of its last finished
     // trick: the game state keeps it, also after a resume (E01-REQ-34).
     final lastPlay = controller.lastTrick?.plays.last;
+    // Only at the end of the match.
+    final botLevels = winner == null ? null : botLevelsText(l10n, controller);
+    final hasBotReport = winner != null && controller.botReport != null;
 
     // [id] names the row in the keys of its 2 numbers.
     TableRow row(String id, String label, int ownValue, int otherValue) =>
@@ -73,6 +82,13 @@ class ResultView extends StatelessWidget {
                   style: theme.textTheme.titleLarge,
                   textAlign: TextAlign.center,
                 ),
+                if (botLevels != null)
+                  Text(
+                    botLevels,
+                    key: const Key('bot-levels'),
+                    style: smallText,
+                    textAlign: TextAlign.center,
+                  ),
               ] else
                 Text(
                   l10n.roundResultTitle(view.roundIndex + 1),
@@ -176,10 +192,29 @@ class ResultView extends StatelessWidget {
               const SizedBox(height: 6),
               Center(
                 child: winner != null
-                    ? FilledButton(
-                        key: const Key('back-home'),
-                        onPressed: onHome,
-                        child: Text(l10n.backToHome),
+                    ? Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          if (hasBotReport)
+                            OutlinedButton(
+                              key: const Key('bot-report'),
+                              onPressed: () {
+                                // The report of now, from the session.
+                                final report = controller.botReport;
+                                if (report == null) return;
+                                showBotReport(context, controller, report);
+                              },
+                              child: Text(l10n.botReport),
+                            ),
+                          FilledButton(
+                            key: const Key('back-home'),
+                            onPressed: onHome,
+                            child: Text(l10n.backToHome),
+                          ),
+                        ],
                       )
                     : controller.canStartNextRound
                     ? FilledButton(

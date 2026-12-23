@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu_table/tichu_table.dart' show GameSession, TableSnapshot;
 
 import 'app_log.dart';
+import 'bot_levels.dart';
 import 'home_screen.dart';
 import 'l10n/app_localizations.dart';
 import 'saved_match.dart';
@@ -12,9 +13,13 @@ import 'storage.dart';
 /// the match.
 typedef SnapshotSink = void Function(TableSnapshot snapshot);
 
-/// Makes the game session of a new match. The session passes each table
-/// snapshot to [onSnapshot].
-typedef SessionFactory = GameSession Function(SnapshotSink onSnapshot);
+/// Makes the game session of a new match. [bots] names the bot level of
+/// each bot seat, by seat number (E02-REQ-07). The session passes each
+/// table snapshot to [onSnapshot].
+typedef SessionFactory = GameSession Function(
+  Map<int, BotLevel> bots,
+  SnapshotSink onSnapshot,
+);
 
 /// Makes the game session that goes on from [snapshot], the saved match.
 /// The session passes each table snapshot to [onSnapshot].
@@ -23,23 +28,29 @@ typedef ResumeFactory = GameSession Function(
   SnapshotSink onSnapshot,
 );
 
-/// The Tichu app: the home screen, and the match screen on top of it.
+/// The Tichu app: the home screen, and on top of it the level screen of a
+/// new match and the match screen.
 ///
 /// The app owns the store of the saved match. It reads the saved match at
 /// its start, and the home screen offers "Continue" when the read is done.
 class TichuApp extends StatefulWidget {
   /// The app. A test passes its own [newSession] and [resumeSession], a
-  /// [storage] in memory and a fixed [locale].
+  /// [storage] in memory, a fixed [locale] and its own [botLevels].
   const TichuApp({
     super.key,
     this.newSession = newSoloSession,
     this.resumeSession = resumeSoloSession,
     this.storage = const SharedPreferencesStorage(),
     this.locale,
+    this.botLevels = appBotLevels,
   });
 
-  /// Called at each start of a new match.
+  /// Called at each start of a new match, with the bot levels that the
+  /// player chose on the level screen.
   final SessionFactory newSession;
+
+  /// The bot levels that the level screen offers.
+  final List<BotLevel> botLevels;
 
   /// Called at each tap on "Continue".
   final ResumeFactory resumeSession;
@@ -103,6 +114,7 @@ class _TichuAppState extends State<TichuApp> {
         newSession: widget.newSession,
         resumeSession: widget.resumeSession,
         savedMatch: _savedMatch,
+        botLevels: widget.botLevels,
       ),
     );
   }

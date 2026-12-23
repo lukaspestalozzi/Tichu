@@ -37,6 +37,34 @@ String informationText(AppLocalizations l10n, InformationAccess access) =>
       InformationAccess.seatView => l10n.informationSeatView,
     };
 
+/// The name of a bot level (E02-REQ-08, E02-REQ-19). The name comes from
+/// the level and not from the bot: one bot can play at 2 levels. A level
+/// with no name in the app shows [botId], the id of its bot.
+String botLevelName(AppLocalizations l10n, int level, String botId) =>
+    switch (level) {
+      0 => l10n.levelRandom,
+      1 => l10n.levelRules,
+      2 => l10n.levelSearch,
+      3 => l10n.levelSearchStrong,
+      _ => botId,
+    };
+
+/// A thinking time of a bot in the bot report (E02-REQ-11): "–" for a bot
+/// that was not asked, "< 1 ms" below one millisecond, whole milliseconds
+/// below one second, else seconds with one decimal place.
+///
+/// The seconds are rounded up: a text at a bound of OKR-4 (2 s, 5 s, 10 s)
+/// says that the time is not above the bound.
+String thinkingTimeText(AppLocalizations l10n, Duration time) {
+  if (time == Duration.zero) return '–';
+  if (time < const Duration(milliseconds: 1)) return l10n.timeBelowMillisecond;
+  if (time < const Duration(seconds: 1)) {
+    return l10n.timeMilliseconds(time.inMilliseconds);
+  }
+  final tenths = (time.inMicroseconds + 99999) ~/ 100000;
+  return l10n.timeSeconds('${tenths ~/ 10}.${tenths % 10}');
+}
+
 /// The line after a trick (E01-REQ-42): what happened to the last
 /// finished trick of the round. Null while a trick is open, outside the
 /// phase `playing` and before the first finished trick: the table shows
