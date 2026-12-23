@@ -3,7 +3,7 @@ title: "Cards move and the phone vibrates at the player's turn"
 type: feature
 ticket: '4'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '87a538f'
 route: full
 route_source: auto

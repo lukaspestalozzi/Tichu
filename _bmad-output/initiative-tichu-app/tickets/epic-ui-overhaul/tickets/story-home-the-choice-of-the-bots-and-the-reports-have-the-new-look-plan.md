@@ -3,7 +3,7 @@ title: "Home, the choice of the bots and the reports have the new look"
 type: feature
 ticket: '6'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'claude/tichu-e05-story-5'
 route: full
 route_source: auto

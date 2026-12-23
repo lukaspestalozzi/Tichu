@@ -3,7 +3,7 @@ title: 'Questions and big moments happen on the table'
 type: feature
 ticket: '3'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '24dc61e9b0d53024ff1ac02b39ef120082b3f4ff'
 route: full
 route_source: auto

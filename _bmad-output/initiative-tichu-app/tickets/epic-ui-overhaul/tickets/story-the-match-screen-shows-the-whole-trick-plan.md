@@ -3,7 +3,7 @@ title: 'The match screen shows the whole trick'
 type: feature
 ticket: '2'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '85768502096db3009642536a4448bc1aec267b97'
 route: full
 route_source: auto

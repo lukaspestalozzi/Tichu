@@ -3,7 +3,7 @@ title: "The player looks up tricks and scores and plays again"
 type: feature
 ticket: '5'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'claude/tichu-e05-story-4'
 route: full
 route_source: auto
