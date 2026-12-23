@@ -18,6 +18,7 @@
   "levelRandomPlays": "Spielt irgendeinen erlaubten Zug.",
   "levelRulesPlays": "Spielt nach festen Faustregeln.",
   "levelAllSeatView": "Alle Bots sehen nur, was ein Spieler an ihrem Platz sieht.",
+  "levelTargetPoints": "Zielpunkte",
   "levelBack": "Zurück",
   "levelStart": "Partie starten",
 

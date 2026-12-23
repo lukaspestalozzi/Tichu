@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/match/card_face.dart';
+import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -207,6 +208,7 @@ void main() {
             expect(tester.takeException(), isNull);
             for (final key in [
               'level-title',
+              'level-target',
               'level-information',
               'level-back',
               'level-start',
@@ -228,6 +230,36 @@ void main() {
             }
             expect(byKey('level-back').hitTestable(), findsOneWidget);
             expect(byKey('level-start').hitTestable(), findsOneWidget);
+            // E02-REQ-20: the target points lie right of the title, with
+            // room for a finger and with their whole label.
+            final target = tester.getRect(byKey('level-target'));
+            expect(
+              target.left,
+              greaterThanOrEqualTo(tester.getRect(byKey('level-title')).right),
+            );
+            expect(target.height, greaterThanOrEqualTo(28));
+            expect(byKey('level-target').hitTestable(), findsOneWidget);
+            for (final key in ['level-target-label', 'level-target-value']) {
+              final text = tester.renderObject<RenderParagraph>(byKey(key));
+              expect(text.didExceedMaxLines, isFalse, reason: key);
+              expect(text.size.height, lessThan(26), reason: key);
+            }
+
+            if (!spread) {
+              // The menu shows every choice on the screen.
+              await tester.tap(byKey('level-target'));
+              await tester.pumpAndSettle();
+              for (final points in targetPointsChoices) {
+                final key = 'level-target-$points';
+                final rect = tester.getRect(byKey(key));
+                expect(inside(screen, rect), isTrue, reason: '$key: $rect');
+                expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                expect(byKey(key).hitTestable(), findsOneWidget);
+              }
+              await tester.tap(byKey('level-target-$soloTargetPoints'));
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+            }
 
             Rect? before;
             for (final level in levels) {

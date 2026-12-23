@@ -18,6 +18,7 @@
   "levelRandomPlays": "Plays any move that the rules allow.",
   "levelRulesPlays": "Plays by fixed rules of thumb.",
   "levelAllSeatView": "All bots see only what a player in their seat sees.",
+  "levelTargetPoints": "Target points",
   "levelBack": "Back",
   "levelStart": "Start match",
 

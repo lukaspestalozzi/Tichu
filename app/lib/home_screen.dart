@@ -7,6 +7,7 @@ import 'l10n/app_localizations.dart';
 import 'level_screen.dart';
 import 'match/match_screen.dart';
 import 'saved_match.dart';
+import 'solo.dart';
 
 /// The first screen: it starts a solo match, and it continues the saved
 /// match when one exists (E01-REQ-38).
@@ -51,6 +52,9 @@ class _HomeScreenState extends State<HomeScreen> {
     defaultBotLevel,
   );
 
+  /// The target points of the last "Start match", kept in the same way.
+  int _targetPoints = soloTargetPoints;
+
   void _open(GameSession session) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -83,21 +87,28 @@ class _HomeScreenState extends State<HomeScreen> {
     // The level screen makes no session: a saved match stays until the
     // player starts the new match there.
     final chosen = await Navigator.of(context).push(
-      MaterialPageRoute<List<BotLevel>>(
-        builder: (context) =>
-            LevelScreen(levels: widget.botLevels, initial: _chosenLevels),
+      MaterialPageRoute<LevelChoice>(
+        builder: (context) => LevelScreen(
+          levels: widget.botLevels,
+          initial: _chosenLevels,
+          targetPoints: _targetPoints,
+        ),
       ),
     );
     if (chosen == null || !mounted) return;
-    _chosenLevels = chosen;
+    _chosenLevels = chosen.levels;
+    _targetPoints = chosen.targetPoints;
     // The player has seat 0, so the place of a bot seat on the screen is
     // its seat number. The first snapshot of the new match takes the place
     // of the saved match.
     _open(
-      widget.newSession({
-        for (var i = 0; i < botSeatPlaces.length; i++)
-          botSeatPlaces[i]: chosen[i],
-      }, store.sink()),
+      widget.newSession((
+        bots: {
+          for (var i = 0; i < botSeatPlaces.length; i++)
+            botSeatPlaces[i]: chosen.levels[i],
+        },
+        targetPoints: chosen.targetPoints,
+      ), store.sink()),
     );
   }
 

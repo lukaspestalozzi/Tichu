@@ -57,6 +57,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - **E02-REQ-10 (OKR-4) — Thinking time:** The table shall measure the time that each bot takes for a move with no bot pace in it.
 - **E02-REQ-11 (OKR-4) — Bot report:** WHEN a match ends, the app shall offer a bot report with the longest thinking time and the fault count of each bot seat.
 - **E02-REQ-19 (OKR-3) — Levels on the result:** WHEN a match ends, the app shall show the bot level of each bot seat with the winning team.
+- **E02-REQ-20 — Target points:** WHEN the player starts a new solo match, the app shall let the player choose the target points of the match.
 - **E02-REQ-12 — Search bot:** The search bot shall choose each move by playing out card distributions that fit the seat view of its seat.
 - **E02-REQ-13 — Repeatable search:** WHILE its bot specification holds a playout count, the search bot shall choose the same move for the same seat view and seed.
 - **E02-REQ-14 (OKR-2) — Ladder run:** WHEN a person starts the ladder run, the CI workflow shall report the win rate of each bot level against the level below.
@@ -70,7 +71,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **S1** | The heuristic bot beats the random bot in simulation | E02-REQ-01 to E02-REQ-06 | INV-1, INV-2, INV-5, INV-6 | OKR-2 |
-| **S2** | A player picks the bot level and plays against the heuristic bot | E02-REQ-07 to E02-REQ-11, E02-REQ-19 | INV-2, INV-6 | OKR-3, OKR-4 |
+| **S2** | A player picks the bot level and plays against the heuristic bot | E02-REQ-07 to E02-REQ-11, E02-REQ-19, E02-REQ-20 | INV-2, INV-6 | OKR-3, OKR-4 |
 | **S3** | The search bot beats the heuristic bot in simulation | E02-REQ-12 to E02-REQ-14, E02-REQ-18 | INV-1, INV-2, INV-5 | OKR-2 |
 | **S4** | The search bots play on the phone within their time budget | E02-REQ-15 to E02-REQ-17 | INV-2, INV-6 | OKR-3, OKR-4 |
 
@@ -85,7 +86,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 
 - Non-goal: unfair bots (PRD scope "Later").
 - Touch point: rules engine, table loop and simulation runner — used and extended; owner: epic-rules-engine-and-solo-match.
-- Touch point: bot choice in the settings — owner: epic-app-shell. E02 adds a plain level choice at the start of a match; E04 moves it to the settings screen.
+- Touch point: bot choice and target points in the settings — owner: epic-app-shell. E02 adds a plain choice of both at the start of a match; E04 keeps them with the settings.
 - Non-goal: a trained model. It comes back only if the search bot misses OKR-3 Passable.
 - Non-goal: OKR-3 with a human partner. It needs the Bluetooth table; owner: epic-bluetooth-table.
 
@@ -106,6 +107,8 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Decision: 2026-12-22. Four stories in one ordered lane: the heuristic bot in simulation, then the level choice on the phone so that Q plays against it early, then the search bot in simulation, then the search bot on the phone.
 - Decision: 2026-12-22, Q on OKR-4: the bot move time is measured in the normal release APK, not in a debug build, which runs Dart code several times slower. "How Measured" of OKR-4 now says so in the PRD, the initiative, the spine and this epic.
 - Decision: 2026-12-22, Q on the level choice: "each player bot may be a different level". Each of the 3 bot seats gets its own level (E02-REQ-07, E02-REQ-19).
+- Decision: 2026-12-23, Q: "add the possibility to set the target points when creating a new match" (E02-REQ-20). It is part of S2 because S2 builds the screen of a new match. Until then every solo match had 1,000 target points (assumption of E01).
+- Assumption: the level screen offers 250, 500, 1000, 1500 and 2000 target points, 1000 at the start, and the app remembers the choice while it runs, as it does for the levels.
 - Decision: 2026-12-23. E02-REQ-07 replaces the bot seats of E01-REQ-28 ("a random bot at each other seat"): the player chooses the bot of each seat, and "Rules" is the first choice of each seat. The player still sits at seat 0.
 - Decision: 2026-12-22, Q: the bot report is not on the match result screen. 2026-12-23, Q approved the mock-ups: a button "Bot report" on the match result opens it; the match result names the level of each bot seat; the level screen has one card for each level with the 3 seats in it, and one line that says what all bots see.
 - Decision: 2026-12-22, Q: the 4 levels have the names "Random", "Rules", "Search" and "Search, strong" (German: "Zufall", "Regeln", "Suche", "Suche, stark").

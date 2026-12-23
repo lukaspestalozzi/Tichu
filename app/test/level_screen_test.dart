@@ -15,9 +15,10 @@ import 'package:tichu_table/tichu_table.dart';
 import 'support.dart';
 
 /// What the app asked of the session factory: the bot levels of each new
-/// match, by seat.
+/// match, by seat, and its target points.
 class Starts {
   final bots = <Map<int, BotLevel>>[];
+  final targets = <int>[];
   final sessions = <FakeGameSession>[];
 }
 
@@ -39,8 +40,9 @@ Future<Starts> pumpHome(
       locale: locale,
       storage: MemoryStorage(),
       botLevels: levels,
-      newSession: (bots, _) {
-        starts.bots.add(bots);
+      newSession: (match, _) {
+        starts.bots.add(match.bots);
+        starts.targets.add(match.targetPoints);
         final session = FakeGameSession(
           sessionView(seatView(hand: 'Mah 2j 3s', turn: 1)),
         );
@@ -75,6 +77,85 @@ bool isMarked(WidgetTester tester, int level) {
 }
 
 void main() {
+  group('E02-REQ-20 target points', () {
+    testWidgets('the level screen shows the target points, 1000 at the '
+        'start; a tap offers 250, 500, 1000, 1500 and 2000, and the new '
+        'match gets the chosen one', (tester) async {
+      final starts = await pumpHome(tester);
+      await tapNewMatch(tester);
+      expect(textOf(tester, 'level-target-label'), 'Target points');
+      expect(textOf(tester, 'level-target-value'), '1000');
+      expect(targetPointsChoices, [250, 500, 1000, 1500, 2000]);
+      for (final points in targetPointsChoices) {
+        expect(byKey('level-target-$points'), findsNothing);
+      }
+
+      await tester.tap(byKey('level-target'));
+      await tester.pumpAndSettle();
+      for (final points in targetPointsChoices) {
+        expect(
+          find.descendant(
+            of: byKey('level-target-$points'),
+            matching: find.text('$points'),
+          ),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(byKey('level-target-500'));
+      await tester.pumpAndSettle();
+      expect(byKey('level-target-500'), findsNothing);
+      expect(textOf(tester, 'level-target-value'), '500');
+      // The levels stay as they were.
+      for (final place in [3, 2, 1]) {
+        expect(chosenLevel(tester, place), 1);
+      }
+
+      await startMatch(tester);
+      expect(starts.targets, [500]);
+      expect(starts.bots, [
+        {3: rulesBotLevel, 2: rulesBotLevel, 1: rulesBotLevel},
+      ]);
+    });
+  });
+
+  group('E02-REQ-20 target points, remembered', () {
+    /// Opens the menu of the target points and taps [points].
+    Future<void> chooseTarget(WidgetTester tester, int points) async {
+      await tester.tap(byKey('level-target'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('level-target-$points'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the next "New match" starts with the target points of the '
+        'last started match; "Back" keeps nothing; a new start of the app '
+        'has 1000 again', (tester) async {
+      final starts = await pumpHome(tester, locale: const Locale('de'));
+      await tapNewMatch(tester);
+      expect(textOf(tester, 'level-target-label'), 'Zielpunkte');
+      await chooseTarget(tester, 2000);
+      await startMatch(tester);
+      await tester.tap(byKey('leave'));
+      await tester.pumpAndSettle();
+
+      await tapNewMatch(tester);
+      expect(textOf(tester, 'level-target-value'), '2000');
+      await chooseTarget(tester, 250);
+      expect(textOf(tester, 'level-target-value'), '250');
+      await tester.tap(byKey('level-back'));
+      await tester.pumpAndSettle();
+
+      await tapNewMatch(tester);
+      expect(textOf(tester, 'level-target-value'), '2000');
+      await startMatch(tester);
+      expect(starts.targets, [2000, 2000]);
+
+      await pumpHome(tester, key: UniqueKey());
+      await tapNewMatch(tester);
+      expect(textOf(tester, 'level-target-value'), '1000');
+    });
+  });
+
   group('E02-REQ-07 level choice', () {
     testWidgets('"New match" shows the level screen: one card for each '
         'level, in each card the rows "Left", "Partner" and "Right", and '
@@ -215,17 +296,17 @@ void main() {
 
     testWidgets('the session of a new solo match seats the random bot at '
         'the left seat and the heuristic bot at the partner seat and the '
-        'right seat; the bot of seat s has the seed seed * 4 + s', (
-      tester,
-    ) async {
+        'right seat; the bot of seat s has the seed seed * 4 + s; the '
+        'match has the chosen target points', (tester) async {
       final snapshots = <TableSnapshot>[];
-      final session = newSoloSession({
-        3: randomBotLevel,
-        2: rulesBotLevel,
-        1: rulesBotLevel,
-      }, snapshots.add);
+      final session = newSoloSession((
+        bots: {3: randomBotLevel, 2: rulesBotLevel, 1: rulesBotLevel},
+        targetPoints: 500,
+      ), snapshots.add);
       final seed = snapshots.first.state.setup.seed;
-      expect(snapshots.first.state.setup.targetPoints, soloTargetPoints);
+      // E02-REQ-20: the match has the chosen target points.
+      expect(snapshots.first.state.setup.targetPoints, 500);
+      expect(session.view.view.targetPoints, 500);
       expect(session.seat, 0);
       expect(session.view.holders, [
         const HumanHolder(''),

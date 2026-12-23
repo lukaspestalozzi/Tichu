@@ -4,6 +4,11 @@ import 'package:tichu_bots/tichu_bots.dart' show InformationAccess;
 import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
 import 'match/texts.dart';
+import 'solo.dart';
+
+/// What the player chose on the level screen: the level of each bot seat
+/// in the order of [botSeatPlaces], and the target points of the match.
+typedef LevelChoice = ({List<BotLevel> levels, int targetPoints});
 
 /// The level screen of a new solo match (E02-REQ-07, E02-REQ-08): one card
 /// for each bot level, and in each card the 3 bot seats "Left", "Partner"
@@ -14,21 +19,30 @@ import 'match/texts.dart';
 /// what the bots may see (INV-2): one line for all levels when every level
 /// has the seat view, else one line in each card.
 ///
-/// The screen makes no game session. Its route ends with the chosen
-/// levels at "Start match": the level of each bot seat in the order of
-/// [botSeatPlaces]. It ends with null at "Back" and at the back button of
-/// the phone.
+/// Beside the title the player chooses the target points of the match
+/// from [targetPointsChoices] (E02-REQ-20).
+///
+/// The screen makes no game session. Its route ends with the
+/// [LevelChoice] of the player at "Start match". It ends with null at
+/// "Back" and at the back button of the phone.
 class LevelScreen extends StatefulWidget {
   /// The screen for [levels]. [initial] holds the level of each bot seat at
   /// the start, in the order of [botSeatPlaces]; a level that is not in
-  /// [levels] counts as the last level of the list.
-  const LevelScreen({super.key, required this.levels, required this.initial})
-    : assert(initial.length == botSeatPlaces.length);
+  /// [levels] counts as the last level of the list. [targetPoints] are the
+  /// target points at the start.
+  const LevelScreen({
+    super.key,
+    required this.levels,
+    required this.initial,
+    required this.targetPoints,
+  }) : assert(initial.length == botSeatPlaces.length);
 
   /// The levels that the player can choose, one card for each. Not empty.
   final List<BotLevel> levels;
 
   final List<BotLevel> initial;
+
+  final int targetPoints;
 
   @override
   State<LevelScreen> createState() => _LevelScreenState();
@@ -44,16 +58,19 @@ class _LevelScreenState extends State<LevelScreen> {
           : widget.levels.length - 1,
   ];
 
+  late int _targetPoints = widget.targetPoints;
+
   void _choose(int seatIndex, int levelIndex) {
     if (_chosen[seatIndex] == levelIndex) return;
     setState(() => _chosen[seatIndex] = levelIndex);
   }
 
-  /// Ends the route with the chosen levels. The navigator takes no second
-  /// tap in the moment of the first one, so one match starts.
-  void _start() =>
-      Navigator.of(context)
-          .pop([for (final index in _chosen) widget.levels[index]]);
+  /// Ends the route with the choice of the player. The navigator takes no
+  /// second tap in the moment of the first one, so one match starts.
+  void _start() => Navigator.of(context).pop<LevelChoice>((
+    levels: [for (final index in _chosen) widget.levels[index]],
+    targetPoints: _targetPoints,
+  ));
 
   @override
   Widget build(BuildContext context) {
@@ -75,12 +92,24 @@ class _LevelScreenState extends State<LevelScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  l10n.levelTitle,
-                  key: const Key('level-title'),
-                  style: theme.textTheme.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.levelTitle,
+                        key: const Key('level-title'),
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _TargetPoints(
+                      points: _targetPoints,
+                      onChoose: (points) =>
+                          setState(() => _targetPoints = points),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Expanded(
@@ -139,6 +168,65 @@ class _LevelScreenState extends State<LevelScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The target points of the new match (E02-REQ-20): the label, the chosen
+/// points and an arrow. A tap opens a menu with [targetPointsChoices].
+class _TargetPoints extends StatelessWidget {
+  const _TargetPoints({required this.points, required this.onChoose});
+
+  final int points;
+  final ValueChanged<int> onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return PopupMenuButton<int>(
+      key: const Key('level-target'),
+      initialValue: points,
+      tooltip: l10n.levelTargetPoints,
+      onSelected: onChoose,
+      itemBuilder: (context) => [
+        for (final choice in targetPointsChoices)
+          PopupMenuItem(
+            key: Key('level-target-$choice'),
+            value: choice,
+            height: 36,
+            // The menu is outside the screen: it limits the font of the
+            // phone itself, as the screen does.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.15,
+              child: Text('$choice'),
+            ),
+          ),
+      ],
+      child: Padding(
+        // With the arrow the row is 32 high: room for a finger.
+        padding: const EdgeInsets.only(left: 8, top: 4, bottom: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              l10n.levelTargetPoints,
+              key: const Key('level-target-label'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '$points',
+              key: const Key('level-target-value'),
+              style: theme.textTheme.titleSmall,
+            ),
+            Icon(Icons.arrow_drop_down, color: scheme.onSurfaceVariant),
+          ],
         ),
       ),
     );

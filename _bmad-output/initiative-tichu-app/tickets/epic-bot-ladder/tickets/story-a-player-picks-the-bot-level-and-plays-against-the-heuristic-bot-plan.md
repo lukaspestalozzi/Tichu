@@ -163,6 +163,12 @@ All commands of the Verification section ran on the build machine with the final
 
 ## Plan Change Log
 
+- 2026-12-23, after the review and after PR 9 was open: Q asked for the target points on the screen of a new match ("add the possibility to set the target points when creating a new match"). New requirement E02-REQ-20 in the epic and the story. The frozen block above is as Q approved it and does not hold this requirement.
+  - Built by the main session, test first, with no second reader: `app/lib/level_screen.dart` (a menu right of the title, keys `level-target`, `level-target-label`, `level-target-value`, `level-target-<points>`), `app/lib/solo.dart` (`targetPointsChoices` = 250, 500, 1000, 1500, 2000; `NewMatch`, the choice of the player, is the first parameter of the session factory in place of the map of the levels), `app/lib/home_screen.dart` (remembers the target points of the last started match while the app runs), one new text in both languages.
+  - The route of the level screen ends with a `LevelChoice` (levels and target points).
+  - Tests: `level_screen_test.dart` (the menu and its choices, the new match gets the chosen points, remembered, "Back" keeps nothing, a real local session has the chosen points), `layout_test.dart` (the choice and its menu fit 568 x 320 and 800 x 360 in both languages; the title is still whole).
+  - No change outside `app`: the engine and the table took target points before.
+
 ## Review Triage Log
 
 Quick review by one reader with no context, on the diff from the baseline revision, 2026-12-23. 9 findings and one remark.

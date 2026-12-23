@@ -13,11 +13,11 @@ import 'storage.dart';
 /// the match.
 typedef SnapshotSink = void Function(TableSnapshot snapshot);
 
-/// Makes the game session of a new match. [bots] names the bot level of
-/// each bot seat, by seat number (E02-REQ-07). The session passes each
-/// table snapshot to [onSnapshot].
+/// Makes the game session of a new match. [match] holds what the player
+/// chose on the level screen: the bot level of each bot seat and the
+/// target points. The session passes each table snapshot to [onSnapshot].
 typedef SessionFactory = GameSession Function(
-  Map<int, BotLevel> bots,
+  NewMatch match,
   SnapshotSink onSnapshot,
 );
 
