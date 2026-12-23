@@ -32,7 +32,7 @@ title = "E03: Bluetooth table"
 description = "4 phones, iPhone and Android mixed, play one match over Bluetooth with bots in empty seats, and a dropped player rejoins."
 covers = ["CAP-5", "CAP-6"]
 okrs = ["OKR-5", "OKR-6"]
-after = [{ epic = 1, needs = "the rules engine, the table loop, the game session and the game screen" }]
+after = [{ epic = 1, needs = "the rules engine, the table loop, the game session and the game screen" }, { epic = 2, needs = "the bot levels and the level choice, for the bots at a table" }, { epic = 5, needs = "the look of the screens, for the table screens of stories 4 and 5" }]
 
 [[epic]]
 id = 4
