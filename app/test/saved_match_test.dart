@@ -703,6 +703,31 @@ void main() {
     });
   });
 
+  for (final (locale, text, spoken) in [
+    ('en', 'Round 4, 240 : −160', 'Round 4, Your team 240, opponents -160'),
+    ('de', 'Runde 4, 240 : −160', 'Runde 4, Dein Team 240, Gegner -160'),
+  ]) {
+    testWidgets('E05-REQ-44: the home screen says where the saved match '
+        'stands, the own team first ($locale)', (tester) async {
+      final json = lastPlaySnapshot().toJson();
+      final state = {
+        ...json['state']! as Map<String, Object?>,
+        'totals': [240, -160],
+        'roundIndex': 3,
+      };
+      await pumpApp(
+        tester,
+        MemoryStorage({
+          savedSoloMatchKey: jsonEncode({...json, 'state': state}),
+        }),
+        locale: Locale(locale),
+      );
+      final standing = tester.widget<Text>(byKey('saved-standing'));
+      expect(standing.data, text);
+      expect(standing.semanticsLabel, spoken);
+    });
+  }
+
   testWidgets('E02-REQ-09: a saved match with the bots that the app knows '
       'is readable, and "Continue" goes on with these bots', (tester) async {
     final holders = <SeatHolder>[

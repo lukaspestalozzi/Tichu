@@ -313,13 +313,8 @@ void main() {
         }
         expect(inDialog(text.deals), findsNothing);
 
-        expect(
-          find.descendant(
-            of: byKey('bot-report-close'),
-            matching: find.text(text.close),
-          ),
-          findsOneWidget,
-        );
+        expect(find.widgetWithIcon(IconButton, Icons.close), findsOneWidget);
+        expect(find.byTooltip(text.close), findsOneWidget);
         await tester.tap(byKey('bot-report-close'));
         await tester.pumpAndSettle();
         expect(dialog, findsNothing);
@@ -461,13 +456,13 @@ void main() {
         byKey('report-longest-3'),
       );
       expect(value.textScaler.scale(10), closeTo(11.5, 0.01));
-      final close = tester.renderObject<RenderParagraph>(
+      final title = tester.renderObject<RenderParagraph>(
         find.descendant(
-          of: byKey('bot-report-close'),
-          matching: find.byType(RichText),
+          of: byKey('bot-report-dialog'),
+          matching: find.text('Bot report'),
         ),
       );
-      expect(close.textScaler.scale(10), closeTo(11.5, 0.01));
+      expect(title.textScaler.scale(10), closeTo(11.5, 0.01));
     });
 
     test('a thinking time is "–" for a bot that was not asked, "< 1 ms", '

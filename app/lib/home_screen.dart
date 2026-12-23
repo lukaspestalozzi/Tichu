@@ -1,21 +1,27 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu_engine/tichu_engine.dart' show Card;
 import 'package:tichu_table/tichu_table.dart'
-    show BotHolder, GameSession, SessionView;
+    show BotHolder, GameSession, HumanHolder, SessionView, TableSnapshot;
 
 import 'app.dart';
 import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
 import 'level_screen.dart';
 import 'look.dart';
+import 'match/card_face.dart';
 import 'match/match_screen.dart';
+import 'match/texts.dart';
 import 'saved_match.dart';
 import 'solo.dart';
 
 /// The first screen: it starts a solo match, and it continues the saved
 /// match when one exists (E01-REQ-38).
 ///
-/// With a saved match "Continue" is the main button, and "New match" asks
-/// before it replaces the saved match. After a stored match that the app
+/// With a saved match "Continue" is the main button and says where the
+/// match stands (E05-REQ-44), and "New match" asks before it replaces the
+/// saved match. After a stored match that the app
 /// could not read, the screen says so in one line (E01-REQ-39).
 ///
 /// "New match" leads to the level screen, where the player chooses a bot
@@ -156,67 +162,155 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   });
 
+  /// "Round 4, 240 : 160": where the saved match stands, the own team
+  /// first.
+  Widget _standing(AppLocalizations l10n, TableSnapshot snapshot) {
+    final state = snapshot.state;
+    final own = snapshot.holders.indexWhere((h) => h is HumanHolder) % 2;
+    final (ours, theirs) = (state.totals[own], state.totals[1 - own]);
+    final round = l10n.roundNumber(state.roundIndex + 1);
+    return Text(
+      '$round, ${l10n.scoreTotals(pointsText(ours), pointsText(theirs))}',
+      key: const Key('saved-standing'),
+      semanticsLabel: '$round, ${l10n.scoreTotalsLabel(ours, theirs)}',
+      style: Theme.of(context).textTheme.bodyLarge,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Scaffold(
-      body: Wood(
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              child: ListenableBuilder(
-                listenable: widget.savedMatch,
-                builder: (context, _) {
-                  final store = widget.savedMatch;
-                  final hasSavedMatch = store.snapshot != null;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(l10n.appTitle, style: theme.textTheme.displayMedium),
-                      const SizedBox(height: 4),
-                      Text(l10n.homeSubtitle, style: theme.textTheme.bodyLarge),
-                      const SizedBox(height: 24),
-                      if (store.unreadable) ...[
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Text(
-                            l10n.saveUnreadable,
-                            key: const Key('save-unreadable'),
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.error,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (hasSavedMatch) ...[
-                        FilledButton(
-                          key: const Key('continue-match'),
-                          onPressed: _continue,
-                          child: Text(l10n.continueMatch),
-                        ),
-                        const SizedBox(height: 8),
-                        OutlinedButton(
-                          key: const Key('new-match'),
-                          onPressed: _newMatch,
-                          child: Text(l10n.newMatch),
-                        ),
-                      ] else
-                        FilledButton(
-                          key: const Key('new-match'),
-                          onPressed: _newMatch,
-                          child: Text(l10n.newMatch),
-                        ),
-                    ],
-                  );
-                },
-              ),
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: Scaffold(
+        body: Wood(
+          child: SafeArea(
+            child: Row(
+              children: [
+                const Expanded(
+                  flex: 62,
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: _Fan()),
+                  ),
+                ),
+                Expanded(
+                  flex: 38,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: ListenableBuilder(
+                        listenable: widget.savedMatch,
+                        builder: (context, _) => _menu(l10n, theme.textTheme),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _menu(AppLocalizations l10n, TextTheme theme) {
+    final store = widget.savedMatch;
+    final snapshot = store.snapshot;
+    const width = 184.0;
+    const height = 44.0;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SizedBox(
+        width: width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                l10n.appTitle,
+                style: theme.displayMedium?.copyWith(fontSize: 64, height: 1.2),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (store.unreadable) ...[
+              Text(
+                l10n.saveUnreadable,
+                key: const Key('save-unreadable'),
+                style: theme.bodyMedium?.copyWith(color: Look.wish),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (snapshot != null) ...[
+              SizedBox(
+                height: height,
+                child: FilledButton(
+                  key: const Key('continue-match'),
+                  onPressed: _continue,
+                  child: Text(l10n.continueMatch),
+                ),
+              ),
+              const SizedBox(height: 6),
+              _standing(l10n, snapshot),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: height,
+                child: OutlinedButton(
+                  key: const Key('new-match'),
+                  onPressed: _newMatch,
+                  child: Text(l10n.newMatch),
+                ),
+              ),
+            ] else
+              SizedBox(
+                height: height,
+                child: FilledButton(
+                  key: const Key('new-match'),
+                  onPressed: _newMatch,
+                  child: Text(l10n.newMatch),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The 4 special cards of the deck in a fan: the picture of the home
+/// screen.
+class _Fan extends StatelessWidget {
+  const _Fan();
+
+  static const double _card = 124;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: 392,
+      height: 236,
+      child: Stack(
+        children: [
+          for (final (card, degrees, x, y) in [
+            (Card.dog, -15.0, -116.0, 14.0),
+            (Card.phoenix, -5.0, -42.0, -4.0),
+            (Card.dragon, 5.0, 34.0, -4.0),
+            (Card.mahJong, 15.0, 108.0, 14.0),
+          ])
+            Positioned(
+              left: 196 + x - _card / 2,
+              top: (236 - CardFace.heightFor(_card)) / 2 + y,
+              child: Transform.rotate(
+                angle: degrees * math.pi / 180,
+                child: CardFace(card: card, width: _card),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }

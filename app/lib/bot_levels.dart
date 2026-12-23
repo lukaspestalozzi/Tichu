@@ -42,7 +42,7 @@ final class BotLevel {
   /// The bot of the level, see `createBot`.
   final String botId;
 
-  /// One sentence on how the level plays, in the language of the phone
+  /// One line on how the level plays, in the language of the phone
   /// (E02-REQ-08).
   final String Function(AppLocalizations l10n) plays;
 

@@ -32,6 +32,8 @@ Future<Starts> pumpHome(
   List<BotLevel> levels = appBotLevels,
   Key? key,
 }) async {
+  // The table is as wide as on a phone only with the font of a phone.
+  await tester.runAsync(loadPhoneFont);
   tester.view.physicalSize = phoneSize;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -62,22 +64,6 @@ Future<void> tapNewMatch(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// True when the card of the bot level [level] has the marked look.
-bool isMarked(WidgetTester tester, int level) {
-  final card = byKey('level-$level');
-  final scheme = Theme.of(tester.element(card)).colorScheme;
-  final material = tester.widget<Material>(card);
-  final border = (material.shape! as RoundedRectangleBorder).side;
-  final marked = material.color == scheme.primaryContainer;
-  expect(
-    material.color,
-    marked ? scheme.primaryContainer : scheme.surfaceContainerLow,
-  );
-  expect(border.color, marked ? scheme.primary : scheme.outlineVariant);
-  expect(border.width, marked ? 2 : 1);
-  return marked;
-}
-
 void main() {
   group('E02-REQ-20 target points', () {
     testWidgets('the level screen shows the target points, 1000 at the '
@@ -103,6 +89,15 @@ void main() {
           findsOneWidget,
         );
       }
+      // The present value has a tick, and no other one.
+      expect(
+        find.descendant(
+          of: byKey('level-target-1000'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.check), findsOneWidget);
       await tester.tap(byKey('level-target-500'));
       await tester.pumpAndSettle();
       expect(byKey('level-target-500'), findsNothing);
@@ -158,9 +153,9 @@ void main() {
   });
 
   group('E02-REQ-07 level choice', () {
-    testWidgets('"New match" shows the level screen: one card for each '
-        'level, in each card the rows "Left", "Partner" and "Right", and '
-        'all 3 seats are chosen in "Rules"', (tester) async {
+    testWidgets('"New match" shows the level screen: one row for each '
+        'level, the columns "Left", "Partner" and "Right", and all 3 seats '
+        'are chosen in "Rules"', (tester) async {
       final starts = await pumpHome(tester);
       await tapNewMatch(tester);
 
@@ -173,37 +168,30 @@ void main() {
       expect(textOf(tester, 'level-1-name'), 'Rules');
       expect(textOf(tester, 'level-2-name'), 'Search');
       expect(textOf(tester, 'level-3-name'), 'Search, strong');
-      // E02-REQ-16: 4 cards. They lie side by side, the weakest level on
-      // the left.
+      // E02-REQ-16, E05-REQ-44: 4 rows, the weakest level at the top.
       expect(byKey('level-4'), findsNothing);
       for (final level in [1, 2, 3]) {
         final before = tester.getRect(byKey('level-${level - 1}'));
-        final card = tester.getRect(byKey('level-$level'));
-        expect(before.right, lessThan(card.left));
-        expect(before.top, card.top);
-        expect(before.size, card.size);
+        final row = tester.getRect(byKey('level-$level'));
+        expect(before.bottom, lessThanOrEqualTo(row.top));
+        expect(before.left, row.left);
+        expect(before.width, row.width);
       }
-      for (final level in [0, 1, 2, 3]) {
-        // The rows from top to bottom: left, partner, right.
-        final rows = [
-          for (final place in [3, 2, 1]) byKey('level-$level-seat-$place'),
-        ];
-        final texts = ['Left', 'Partner', 'Right'];
-        for (var i = 0; i < rows.length; i++) {
+      // The columns from left to right: left, partner, right. The choice of
+      // each row lies under the name of its seat.
+      var x = 0.0;
+      for (final (place, name) in [(3, 'Left'), (2, 'Partner'), (1, 'Right')]) {
+        expect(textOf(tester, 'level-seat-$place'), name);
+        final head = tester.getRect(byKey('level-seat-$place'));
+        expect(head.center.dx, greaterThan(x));
+        x = head.center.dx;
+        for (final level in [0, 1, 2, 3]) {
+          final choice = byKey('level-$level-seat-$place');
+          expect(tester.getRect(choice).center.dx, closeTo(x, 0.5));
           expect(
-            find.descendant(of: rows[i], matching: find.text(texts[i])),
+            find.descendant(of: byKey('level-$level'), matching: choice),
             findsOneWidget,
           );
-          expect(
-            find.descendant(of: byKey('level-$level'), matching: rows[i]),
-            findsOneWidget,
-          );
-          if (i > 0) {
-            expect(
-              tester.getRect(rows[i]).top,
-              greaterThanOrEqualTo(tester.getRect(rows[i - 1]).bottom),
-            );
-          }
         }
       }
       expect(
@@ -217,30 +205,24 @@ void main() {
         ),
         findsOneWidget,
       );
-      final cards = tester.getRect(byKey('level-0'));
+      final last = tester.getRect(byKey('level-3'));
       expect(
         tester.getRect(byKey('level-back')).top,
-        greaterThanOrEqualTo(cards.bottom),
+        greaterThanOrEqualTo(last.bottom),
       );
       expect(
         tester.getRect(byKey('level-start')).top,
-        greaterThanOrEqualTo(cards.bottom),
+        greaterThanOrEqualTo(last.bottom),
       );
 
-      // The default: every seat in "Rules", and only that card is marked.
+      // The default: every seat in "Rules".
       for (final place in [3, 2, 1]) {
         expect(chosenLevel(tester, place), 1);
       }
-      expect(isMarked(tester, 0), isFalse);
-      expect(isMarked(tester, 1), isTrue);
-      expect(isMarked(tester, 2), isFalse);
-      expect(isMarked(tester, 3), isFalse);
     });
 
-    testWidgets('a tap on the row of a seat chooses the seat in this card '
-        'and in no other card, and a card with a chosen seat is marked', (
-      tester,
-    ) async {
+    testWidgets('a tap where a row and a column meet chooses this level for '
+        'the seat, and no other level', (tester) async {
       await pumpHome(tester);
       await tapNewMatch(tester);
 
@@ -251,10 +233,8 @@ void main() {
         ],
         [0, 1, 1],
       );
-      expect(isMarked(tester, 0), isTrue);
-      expect(isMarked(tester, 1), isTrue);
 
-      // A tap on the chosen row changes nothing: a seat always has a level.
+      // A tap on the chosen level changes nothing: a seat always has a level.
       await chooseLevel(tester, 0, 3);
       expect(chosenLevel(tester, 3), 0);
 
@@ -266,8 +246,6 @@ void main() {
         ],
         [0, 0, 0],
       );
-      expect(isMarked(tester, 0), isTrue);
-      expect(isMarked(tester, 1), isFalse);
 
       await chooseLevel(tester, 1, 2);
       expect(
@@ -276,7 +254,6 @@ void main() {
         ],
         [0, 1, 0],
       );
-      expect(isMarked(tester, 1), isTrue);
     });
 
     testWidgets('"Start match" with Left "Random", Partner "Rules", Right '
@@ -312,10 +289,6 @@ void main() {
         ],
         [2, 3, 1],
       );
-      for (final level in [1, 2, 3]) {
-        expect(isMarked(tester, level), isTrue);
-      }
-      expect(isMarked(tester, 0), isFalse);
       await startMatch(tester);
       expect(find.byType(MatchScreen), findsOneWidget);
       expect(starts.bots, [
@@ -518,8 +491,8 @@ void main() {
       expect(starts.bots, hasLength(1));
     });
 
-    testWidgets('a screen reader reads each row with its level and its '
-        'seat, and it can choose the row', (tester) async {
+    testWidgets('a screen reader reads each choice with its level and its '
+        'seat, and it can choose it', (tester) async {
       await pumpHome(tester);
       await tapNewMatch(tester);
       final handle = tester.ensureSemantics();
@@ -555,12 +528,12 @@ void main() {
         title: 'Who sits where?',
         names: ['Random', 'Rules', 'Search', 'Search, strong'],
         plays: [
-          'Plays any move that the rules allow.',
-          'Plays by fixed rules of thumb.',
-          'Tries out how the cards could lie.',
-          'As "Search".',
+          'Plays any move the rules allow',
+          'Plays by fixed rules of thumb',
+          'Tries out how the cards could lie',
+          'Like Search, with more time',
         ],
-        limits: ['Deals', 'Time'],
+        limits: 'Deals, time',
         menus: ['Deals per move, at most', 'Time per move, at most'],
         seats: ['Left', 'Partner', 'Right'],
         information: 'All bots see only what a player in their seat sees.',
@@ -571,12 +544,12 @@ void main() {
         title: 'Wer sitzt wo?',
         names: ['Zufall', 'Regeln', 'Suche', 'Suche, stark'],
         plays: [
-          'Spielt irgendeinen erlaubten Zug.',
-          'Spielt nach festen Faustregeln.',
-          'Simuliert mögliche Verteilungen.',
-          'Wie «Suche».',
+          'Spielt irgendeinen erlaubten Zug',
+          'Spielt nach festen Faustregeln',
+          'Simuliert mögliche Verteilungen',
+          'Wie «Suche», mit mehr Zeit',
         ],
-        limits: ['Anzahl', 'Zeit'],
+        limits: 'Anzahl, Zeit',
         menus: ['Verteilungen pro Zug, höchstens', 'Zeit pro Zug, höchstens'],
         seats: ['Links', 'Partner', 'Rechts'],
         information:
@@ -587,7 +560,7 @@ void main() {
     };
 
     for (final MapEntry(key: locale, value: text) in texts.entries) {
-      testWidgets('each card names its level and says how it plays, and '
+      testWidgets('each row names its level and says how it plays, and '
           'one line says what all bots see ($locale)', (tester) async {
         await pumpHome(tester, locale: Locale(locale));
         await tapNewMatch(tester);
@@ -595,22 +568,12 @@ void main() {
         for (final level in [0, 1, 2, 3]) {
           expect(textOf(tester, 'level-$level-name'), text.names[level]);
           expect(textOf(tester, 'level-$level-plays'), text.plays[level]);
-          // One line for all levels: no card repeats it.
+          // One line for all levels: no row repeats it.
           expect(byKey('level-$level-information'), findsNothing);
-          if (level >= 2) {
-            expect(textOf(tester, 'level-$level-deals-label'), text.limits[0]);
-            expect(textOf(tester, 'level-$level-time-label'), text.limits[1]);
-          }
-          final places = [3, 2, 1];
-          for (var i = 0; i < places.length; i++) {
-            expect(
-              find.descendant(
-                of: byKey('level-$level-seat-${places[i]}'),
-                matching: find.text(text.seats[i]),
-              ),
-              findsOneWidget,
-            );
-          }
+        }
+        expect(textOf(tester, 'level-limits'), text.limits);
+        for (final (index, place) in [3, 2, 1].indexed) {
+          expect(textOf(tester, 'level-seat-$place'), text.seats[index]);
         }
         expect(textOf(tester, 'level-information'), text.information);
         expect(find.text(text.back), findsOneWidget);
@@ -628,8 +591,8 @@ void main() {
       });
     }
 
-    testWidgets('E02-REQ-22: the cards of the 2 search levels show their '
-        'limits, 40 deals and 1 s, 200 deals and 4 s, and the other cards '
+    testWidgets('E02-REQ-22: the rows of the 2 search levels show their '
+        'limits, 40 deals and 1 s, 200 deals and 4 s, and the other rows '
         'show none; a tap on a limit offers the choices; the new match gets '
         'the level with the chosen limits', (tester) async {
       final starts = await pumpHome(tester);
@@ -638,9 +601,7 @@ void main() {
         expect(byKey('level-$level-deals'), findsNothing);
         expect(byKey('level-$level-time'), findsNothing);
       }
-      expect(textOf(tester, 'level-2-deals-label'), 'Deals');
       expect(textOf(tester, 'level-2-deals-value'), '40');
-      expect(textOf(tester, 'level-2-time-label'), 'Time');
       expect(textOf(tester, 'level-2-time-value'), '1 s');
       expect(textOf(tester, 'level-3-deals-value'), '200');
       expect(textOf(tester, 'level-3-time-value'), '4 s');
@@ -661,6 +622,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(byKey('level-2-deals-80'), findsNothing);
       expect(textOf(tester, 'level-2-deals-value'), '80');
+      // The menu now has its tick at the new value, for a screen reader
+      // too. The limit says its level.
+      final handle = tester.ensureSemantics();
+      expect(find.byTooltip('Search, Deals per move, at most'), findsOneWidget);
+      await tester.tap(byKey('level-2-deals'));
+      await tester.pumpAndSettle();
+      for (final deals in searchDealsChoices) {
+        final entry = byKey('level-2-deals-$deals');
+        expect(
+          find.descendant(of: entry, matching: find.byIcon(Icons.check)),
+          deals == 80 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          tester.getSemantics(
+            find.descendant(of: entry, matching: find.text('$deals')),
+          ),
+          isSemantics(isSelected: deals == 80),
+        );
+      }
+      handle.dispose();
+      await tester.tap(byKey('level-2-deals-80'));
+      await tester.pumpAndSettle();
 
       await tester.tap(byKey('level-2-time'));
       await tester.pumpAndSettle();
@@ -854,7 +837,7 @@ void main() {
 
     testWidgets('the screen has a row for each level of its list and a '
         'seat of a level that the list does not hold starts in the last '
-        'card', (tester) async {
+        'row', (tester) async {
       // 2 levels that are not the levels of the app. "Rules", the level of
       // each seat at the start, is not in the list.
       final levels = [
