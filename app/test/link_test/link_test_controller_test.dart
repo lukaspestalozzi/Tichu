@@ -579,6 +579,29 @@ void main() {
       expect(host.linesWith('seat 1: the stand-in bot'), isEmpty);
     });
 
+    test('a link that breaks again before the rejoin: the time of the '
+        'rejoin counts from the first break', () async {
+      await openTable([phone1]);
+      await startMatch();
+      radio.breakConnection(phone1.central);
+      await pumpEventQueue();
+      // The link comes back and breaks again before the host has
+      // answered.
+      var again = true;
+      phone1.controller.addListener(() {
+        if (again && phone1.controller.linked) {
+          again = false;
+          radio.breakConnection(phone1.central);
+        }
+      });
+      await time.elapse(second);
+      expect(again, isFalse);
+      expect(phone1.linesWith('rejoined'), isEmpty);
+      expect(phone1.linesWith('link to the host lost'), hasLength(2));
+      await time.elapse(second);
+      expect(phone1.line('rejoined'), startsWith('rejoined after 2000 ms'));
+    });
+
     test('a drop before the match: the link comes back, and the first '
         'table snapshot of the match is no rejoin', () async {
       await openTable([phone1]);
@@ -589,6 +612,51 @@ void main() {
       await startMatch();
       expect(phone1.linesWith('rejoined'), isEmpty);
       expect(phone1.controller.canReconnect, isTrue);
+    });
+
+    test('the short log: no line of a single snapshot, and the line about '
+        'all snapshots so far at its end', () async {
+      final single = RegExp(r'^\S+ snapshot \d');
+      await openTable([phone1]);
+      await startMatch();
+      final log = host.controller.log;
+      final short = host.controller.shortLog;
+      expect(log.where(single.hasMatch), isNotEmpty);
+      expect(short.sublist(0, short.length - 1), [
+        for (final line in log)
+          if (!single.hasMatch(line)) line,
+      ]);
+      expect(
+        short.last,
+        matches(
+          RegExp(
+            r'^\d\d:\d\d:\d\d\.\d\d\d snapshots sent: \d+, largest \d+ B, '
+            r'longest delay \d+ ms$',
+          ),
+        ),
+      );
+      expect(phone1.controller.shortLog.last, contains('snapshots received: '));
+      // "Leave" writes that line to the log.
+      await host.controller.leave();
+      expect(
+        host.controller.shortLog.where((line) => line.contains('sent: ')),
+        hasLength(1),
+      );
+    });
+
+    test('an uncaught error is a log line, with the top of its stack', () {
+      host.controller.logError(
+        StateError('boom'),
+        StackTrace.fromString(
+          [for (var i = 0; i < 20; i++) '#$i f$i'].join('\n'),
+        ),
+      );
+      expect(host.lines, [
+        'uncaught error: Bad state: boom',
+        for (var i = 0; i < 8; i++) '  #$i f$i',
+      ]);
+      host.controller.logError('no stack', null);
+      expect(host.lines.last, 'uncaught error: no stack');
     });
 
     test('the log keeps its lines when the phone leaves', () async {
@@ -729,6 +797,33 @@ void main() {
       expect(phone1.screenOn, [true]);
       await phone1.controller.leave();
       expect(phone1.screenOn, [true, false]);
+    });
+
+    test('"Leave" and a new role at once: the new role waits until the '
+        'old one has closed, so the wake lock stays on and the table is '
+        'advertised', () async {
+      await openTable([phone1]);
+      final gone = phone1.controller.leave();
+      expect(phone1.controller.role, LinkTestRole.leaving);
+      // A tap while the old role still closes does nothing.
+      await phone1.controller.findTables();
+      expect(phone1.controller.role, LinkTestRole.leaving);
+      await phone1.controller.leave();
+      await gone;
+      expect(phone1.controller.role, LinkTestRole.none);
+      expect(phone1.screenOn, [true, false]);
+
+      final left = host.controller.leave();
+      expect(host.controller.role, LinkTestRole.leaving);
+      await host.controller.hostTable();
+      expect(host.controller.role, LinkTestRole.leaving);
+      await left;
+      expect(host.controller.role, LinkTestRole.none);
+      await host.controller.hostTable();
+      expect(host.controller.role, LinkTestRole.host);
+      expect(host.screenOn, [true, false, true]);
+      expect(host.peripheral.advertising, isNotNull);
+      await host.controller.leave();
     });
 
     test('a phone whose wake lock fails still runs the link test, with a '

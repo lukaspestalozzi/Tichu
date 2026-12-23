@@ -25,8 +25,8 @@ import 'framing.dart';
 /// [PeerDisconnected] and each new connection with a [PeerConnected].
 ///
 /// A message travels as frames, see `framing.dart`. A frame of the host
-/// that does not fit, the close frame of the host and a write that the
-/// radio fails end the connection like a break.
+/// that does not fit, the close frame of the host, a write that the radio
+/// fails and Bluetooth that goes off end the connection like a break.
 final class BleJoinerLink implements Link {
   /// A joiner end on [port] with no table yet. It calls [createTimer] for
   /// the pause and the scan time, so a test passes a function with fake
@@ -71,6 +71,9 @@ final class BleJoinerLink implements Link {
   Timer? _timer;
   Completer<void>? _waiting;
 
+  /// Listens to the state of Bluetooth of this phone, from [connect] on.
+  StreamSubscription<bool>? _radio;
+
   bool _closed = false;
 
   /// Connects to [table], and from now on keeps the connection alive until
@@ -82,7 +85,17 @@ final class BleJoinerLink implements Link {
     if (_deviceId != null) throw StateError('the end has its table');
     _deviceId = table.deviceId;
     _name = table.name;
+    _radio = _port.radioOn.listen(_onRadio);
     unawaited(_reconnect(pause: false));
+  }
+
+  /// Bluetooth of this phone went off or on. Off ends the connection: not
+  /// every phone reports that end in another way.
+  void _onRadio(bool on) {
+    final connection = _connection;
+    if (on || connection == null) return;
+    _log?.call('link to the host closed: Bluetooth is off');
+    unawaited(_break(connection, disconnect: true));
   }
 
   /// Breaks the connection on purpose, for the link test (E03-REQ-38): the
@@ -128,6 +141,7 @@ final class BleJoinerLink implements Link {
     if (_closed) return;
     _closed = true;
     _stopWaiting();
+    await _radio?.cancel();
     final connection = _connection;
     _connection = null;
     if (connection != null) {

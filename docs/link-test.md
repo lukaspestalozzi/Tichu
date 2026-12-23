@@ -5,7 +5,7 @@ The link test is a screen of the Tichu app. A phone hosts or joins a table over 
 ## State
 
 - Checked on 2026-12-23 in the cloud session with Flutter 3.50.3: `flutter analyze` reports no issues and the tests of the app pass. The tests run the Bluetooth code on a fake radio.
-- Not checked: the Bluetooth link has never run on a phone. The Android build and the iOS compile of this version have not run yet; CI runs them after the push. Expect to fix things on the first run.
+- Not checked: the Bluetooth link has never run on a phone. Every number and every behaviour of a phone in this file is an expectation, from the tests on the fake radio or from the source of the Bluetooth plugin. Expect to fix things on the first run.
 
 ## What you need
 
@@ -38,25 +38,29 @@ iPhone (needs the Mac, Xcode and Flutter 3.50 or newer):
 
 ## The screen
 
-On the home screen, tap "Link test". The controls are on the left and the log is on the right.
+On the home screen, tap "Link test" ("Verbindungstest" on a German phone). The controls are on the left and the log is on the right. This file uses the English texts; the table has the German ones. The lines of the log are English on every phone.
 
-| Button | What it does |
-|---|---|
-| Host a table | Opens a table and advertises it. The phone has seat 0. |
-| Join a table | Lists the tables nearby. Tap a table to join it. |
-| Start: 250 points | Host only. Starts a short match of a few rounds. A round takes about a minute. |
-| Start: 5000 points | Host only. Starts a long match. In a test with no radio it took 57 minutes. |
-| Reconnect 20 times | Joiner only, after the match has started. Breaks the link 20 times and measures each rejoin. |
-| Leave | Ends the role. A host closes its table. |
-| Copy log | Copies the whole log to the clipboard. |
+| Button | On a German phone | What it does |
+|---|---|---|
+| Host a table | Tisch eröffnen | Opens a table and advertises it. The phone has seat 0. |
+| Join a table | Tisch beitreten | Lists the tables nearby. Tap a table to join it. |
+| Start: 250 points | Start: 250 Punkte | Host only. Starts a short match of a few rounds. |
+| Start: 5000 points | Start: 5000 Punkte | Host only. Starts a long match. On the fake radio it took 57 minutes. |
+| Reconnect 20 times | 20-mal neu verbinden | Joiner only, after the match has started. Breaks the link 20 times and measures each rejoin. |
+| Leave | Verlassen | Ends the role. A host closes its table. |
+| Copy short log | Kurzes Protokoll kopieren | Copies the log without the lines of single table snapshots. Its last line sums them up. |
+| Copy log | Protokoll kopieren | Copies the whole log. |
 
 Good to know:
 
 - Each phone has a name such as `Phone 3fa2`. The list of tables shows the first 8 characters of the name of the host.
-- Allow the Bluetooth prompts at the first tap on "Host a table" or "Join a table".
-- The screen stays on while a phone hosts or has joined.
-- The log stays after "Leave". The arrow at the top left closes the link test and drops the log, so copy the log first.
+- Allow the Bluetooth prompts at the first tap on "Host a table" or "Join a table". If the first tap on an iPhone ends with "Bluetooth did not work", tap again after the prompt.
+- The app asks the phone to keep the screen on while it hosts or has joined.
+- While a phone hosts or has joined, the arrow at the top left and the back gesture do nothing. Tap "Leave" first.
+- The log stays after "Leave". It is gone when you close the link test, so copy it before that.
+- After a copy the screen says "Copied: ... lines". If it says "Not copied", the log was too long for the clipboard of the phone: use "Copy short log".
 - One table plays one match. For a second match, tap "Leave" on the host and start again.
+- After "Leave" the buttons come back when the radio has closed. That can take a moment.
 
 ## Tests
 
@@ -69,8 +73,9 @@ Run each test once with each phone as host.
 3. Phone A: tap "Start: 250 points".
 4. Phone B: tap "Reconnect 20 times". Wait until the button shows this text again.
 5. Wait until both phones show "The match has ended."
-6. Copy the log on both phones (see "What to paste").
-7. Tap "Leave" on both phones. Swap the roles and repeat.
+6. Tap "Leave" on phone A. Phone B then shows "The host closed the table."
+7. Tap "Copy log" on both phones and paste each log (see "What to paste").
+8. Swap the roles and repeat.
 
 Pass:
 
@@ -81,10 +86,10 @@ Pass:
 
 No new run. Read the log of the joiner of H1:
 
-- `seat 1 after ... ms`: the time from the tap on the table to the seat.
+- `seat 1 after ... ms`: the time from the tap on the table to the seat. Each run gives this number once.
 - `reconnects: ... median ... ms`: the median of the 20 rejoins.
 
-Pass: the median is under 10000 ms. Write the first number into the thread too.
+Pass: the first number is under 10000 ms in each direction. The second number has no pass mark of its own; it shows how long a rejoin takes.
 
 ### H3: one hour, 2 joiners, 3 phones
 
@@ -93,7 +98,7 @@ Pass: the median is under 10000 ms. Write the first number into the thread too.
 3. Phone A: tap "Start: 5000 points". Note the time.
 4. Leave the phones on the table for 60 minutes. If the match ends earlier, note the time, tap "Leave" on phone A and repeat the steps 1 to 3 for the rest of the hour.
 5. After 60 minutes, tap "Leave" on phone A. The other phones show "The host closed the table."
-6. Copy the log on every phone.
+6. Tap "Copy short log" on every phone and paste each log.
 7. Repeat with each phone as host.
 
 Pass:
@@ -101,18 +106,24 @@ Pass:
 - No phone shows "The table is lost".
 - In the logs of the joiners, each line `link to the host lost` is followed by a line `rejoined after ... ms` with less than 15000 ms.
 
-Also read the line `snapshots sent: ..., longest delay ... ms` near the end of the log of the host. It has no pass mark. A delay above 1000 ms is a finding for the thread.
+Also read the line `snapshots sent: ..., longest delay ... ms` at the end of the log of the host. It has no pass mark. A delay above 1000 ms is a finding for the thread; I may then ask for the whole log.
 
 ### H4: drop and return, 2 phones
 
 1. Host on phone A, join from phone B, tap "Start: 5000 points" on phone A.
 2. Phone B: turn Bluetooth off. Wait 10 s. Turn Bluetooth on and note the time of the phone clock with seconds.
 3. Wait for the line `rejoined after ... ms` in the log of phone B.
-4. Carry phone B out of range until its screen shows "No link to the host". Come back and note the time when you are next to phone A again.
+4. Carry phone B out of range until its screen shows "No link to the host". Come back within 40 s and note the time when you are next to phone A again.
 5. Wait for the next line `rejoined after ... ms`.
-6. Copy the log on both phones.
+6. Tap "Leave" on phone A, then "Copy log" on both phones.
 
-Pass: each `rejoined` line has a time stamp at most 15 s after the time that you noted. The number in the line counts from the loss of the link, so it also holds the time with Bluetooth off or out of range.
+Pass: each `rejoined` line has a time stamp at most 15 s after the time that you noted. The number in the line counts from the first loss of the link, so it also holds the time with Bluetooth off or out of range.
+
+Notes:
+
+- A joiner gives the table up after 60 s with no link. It then shows "The table is lost: ..." and its role ends. Keep each break shorter than that.
+- On Android, turn Bluetooth off in the quick settings, so the app stays open.
+- On an iPhone, use the Settings app and come back to Tichu at once. As far as I know, the Bluetooth button of the Control Centre only cuts accessories off and leaves Bluetooth on. The way through Settings puts the app in the background for a moment, which is the case of H5. Say in the thread which way you used.
 
 ### H5: background, 2 phones
 
@@ -120,7 +131,7 @@ Pass: each `rejoined` line has a time stamp at most 15 s after the time that you
 2. Phone B: lock the screen with the power button for 30 s, then unlock.
 3. Phone A: the same.
 4. Phone B: switch to another app for 30 s, then come back.
-5. Copy the log on both phones.
+5. Tap "Leave" on phone A, then "Copy log" on both phones.
 
 No pass mark. The logs show what happened.
 
@@ -130,20 +141,22 @@ As H3, with 3 joiners.
 
 ## What to paste into the project thread
 
-After each test, tap "Copy log" on every phone and paste each log into the thread. Add:
+After each test, copy the log on every phone and paste each log into the thread. Add:
 
 - the test (H1 to H6) and which phone was the host,
 - the model and the system version of each phone,
 - for H4, the times that you noted.
 
-The log of a host after one hour has about 4,000 lines and 300 kB. If the thread does not take it, paste it into a text file and attach the file.
+Use "Copy short log" after the long matches of H3 and H6. On the fake radio the whole log of a host had about 4,000 lines and 390 kB after one hour, and the short one a small part of that. If the thread does not take a log, paste it into a text file and attach the file.
 
 ## Things to watch for
 
-- A table that never appears in the list of the other phone.
+- A table that never appears in the list of the other phone. An Android phone can refuse a scan when the app started several in half a minute, and the app does not learn of it. Tap "Leave", wait 30 s and try again before you report it.
+- "Bluetooth did not work." after "Host a table" on an Android phone, with `Data too large` in the log. The phone then had a long Bluetooth name when the app set the short one. Tap "Host a table" again and say in the thread whether the second try worked.
+- A line `uncaught error:` with lines of a stack below it. That is a bug in the app; paste the log.
 - A table with "no name" in the list. The joiner then finds it after a drop only while the host keeps its Bluetooth address.
 - Lines `connect to ... failed` and `the scan found the table with the new device id`: the address of the host changed, or the system forgot the device.
 - A line `frames of 20 bytes to ...` in the log of a host: the host does not know the packet size of that joiner, and its snapshots are slow.
-- A line `advertising failed` in the log of a host.
-- Lines `move rejected`. One now and then is normal. Many in a row are a finding.
+- A line `advertising failed` in the log of a host. With `the advertising ended by itself` the phone stopped the table, for example because its Bluetooth went off. An Android host does not come back from that: tap "Leave" and host again.
+- Lines `move rejected`. The tests on the fake radio have none, so each one is worth a word in the thread.
 - An Android host sets the Bluetooth name of the phone to the advertised name while it hosts. If the phone keeps that name after "Leave", say so in the thread.

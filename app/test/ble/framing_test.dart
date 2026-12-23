@@ -139,6 +139,58 @@ void main() {
     List<Uint8List> framesOf(int length, int id) =>
         splitIntoFrames(bytes(length, id), messageId: id, maxFrameLength: 20);
 
+    test('a message that is longer than the longest one: the stream is '
+        'broken before the reassembler holds more bytes', () {
+      // Frames of 512 bytes that name 65,535 frames: anyone in range can
+      // write them.
+      final frames = [
+        for (var index = 0; index < 200; index++)
+          Uint8List(largestFrameLength)
+            ..buffer.asByteData().setUint16(2, index)
+            ..buffer.asByteData().setUint16(4, 0xffff),
+      ];
+      final reassembler = Reassembler();
+      var taken = 0;
+      FrameResult? last;
+      for (final frame in frames) {
+        last = reassembler.add(frame);
+        if (last is! FrameTaken) break;
+        taken++;
+      }
+      expect(last, isA<BrokenStream>());
+      expect(
+        taken * (largestFrameLength - frameHeaderLength),
+        lessThanOrEqualTo(maxMessageLength),
+      );
+      expect(
+        (last! as BrokenStream).reason,
+        'message 0 has more than $maxMessageLength bytes',
+      );
+    });
+
+    test('a message of the longest length passes, and split refuses a '
+        'longer one', () {
+      final longest = Uint8List(maxMessageLength);
+      final reassembler = Reassembler();
+      FrameResult? last;
+      for (final frame in splitIntoFrames(
+        longest,
+        messageId: 0,
+        maxFrameLength: largestFrameLength,
+      )) {
+        last = reassembler.add(frame);
+      }
+      expect((last! as WholeMessage).message, hasLength(maxMessageLength));
+      expect(
+        () => splitIntoFrames(
+          Uint8List(maxMessageLength + 1),
+          messageId: 0,
+          maxFrameLength: largestFrameLength,
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('a frame that is shorter than its header', () {
       expect(results(Reassembler(), [Uint8List(5)]), ['broken']);
       expect(results(Reassembler(), [Uint8List(0)]), ['broken']);

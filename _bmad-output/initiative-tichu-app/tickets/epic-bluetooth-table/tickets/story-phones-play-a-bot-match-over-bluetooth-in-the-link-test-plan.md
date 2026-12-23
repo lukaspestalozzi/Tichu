@@ -3,21 +3,21 @@ title: 'Phones play a bot match over Bluetooth in the link test'
 type: feature
 ticket: '3'
 created: '2026-12-23'
-status: ready-for-dev
+status: built
 baseline_revision: '2a5d14d2817f958a6d66104a47b2782154ff42af'
 route: full
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md
   - _bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/epic-bluetooth-table.md
   - _bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-phones-play-a-bot-match-over-bluetooth-in-the-link-test.md
   - _bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md
-  - prototypes/ble_link/README.md
+  - docs/link-test.md
   - _bmad-output/initiative-tichu-app/deferred-work.md
 ---
 
@@ -174,9 +174,46 @@ Written by the implementer on 2026-12-23. Nothing here ran on a phone.
 - A bug that stops the match of the host has a log line of the table and no text of its own on the screen.
 - The location permissions of the prototype for Android 11 and older are in the manifest (`ACCESS_COARSE_LOCATION` to API 28, `ACCESS_FINE_LOCATION` to API 30): the plugin demands one for a scan there. Such a phone shows a location prompt.
 
+**After the move onto the master with E05 and after the review** (2026-12-23, by the main session; the Review Triage Log has the findings):
+
+- The story was built on the master before E05. It now sits on the master with the new look. The entry "Link test" is a text button below the buttons of the home menu; `main.dart` keeps `registerFontLicences()`. The link-test screen takes the colours of the new theme and is otherwise as plain as before.
+- Note 3 above changed: `BlePeripheralPort.start` completes when the phone advertises, and with an exception when the radio refuses. The real port waits for the first state of the plugin (10 s at most).
+- New in the ports: `BleCentralPort.radioOn`. The joiner end ends its connection when Bluetooth of the phone goes off.
+- New in the controller: the role `leaving` between a role and the start, `shortLog`, `logError`, `note`. New on the screen: "Copy short log", a line that says what a copy did, no way back while a role runs, uncaught errors in the log.
+- `maxMessageLength` (64 kB) in `framing.dart`: `splitIntoFrames` refuses a longer message, and the reassembler breaks the stream of one.
+- The test "leaving the screen ends the role" (written in this story) is replaced by 2 tests: no way back while a role runs, and a screen that goes away with a role ends it.
+- Checks after the patches are in the hand-over of the main session.
+
 ## Plan Change Log
 
+- 2026-12-23, review, no loopback. Design Notes, "Ports": the central port has a stream of the Bluetooth state of the phone, and the start of the peripheral port waits for the advertising. KEEP: the real ports hold as little as they can; every decision that a test can reach is in the link ends.
+- 2026-12-23, review, no loopback. Design Notes, "Framing": a message has at most 64 kB. KEEP: a frame that does not fit breaks the stream, and no message is dropped silently.
+- 2026-12-23, review, no loopback. Design Notes, "Link test": a role that ends is `leaving` until its radio and its wake lock are done, and the screen has a short log. KEEP: one table plays one match; the log keeps its lines when a role ends.
+- 2026-12-23, review. The plan pins one quick review. The diff has 7,000 lines and an adapter that no test runs, so 2 reviewers of the same lens ran with split scopes: transport, plugin adapter and platform files; link test, wiring, instructions and the verification table.
+
 ## Review Triage Log
+
+Pass 1, 2026-12-23, lens `quick`, 2 reviewers (A: transport, plugin adapter, platform files; B: link test, wiring, instructions): 17 findings. high 3, medium 6, low 8, false 0. Patches by the main session. A test was written first and seen to fail where the row says "red first".
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---------|---------|-------|----------|
+| A1 | A joiner whose Bluetooth goes off may never notice the break: the plugin reports no end of the connection then (read in the plugin source), and the fake radio always did | high | patch | Red first: a fake phone that switches Bluetooth off with no connection event kept its peer. `BleCentralPort.radioOn` is new, and the joiner end ends the connection on "off". The second half (a connect by a stale address after Bluetooth is back may take 15 s) is inferred and stays for H4; entry in `deferred-work.md`. |
+| A2 | An Android phone with a long Bluetooth name may fail to advertise at the first try, and the failure came on a stream only, so the host showed an open table | high if true | patch + deferred | The cause is inferred from the Android source, not seen. Patched what is certain: the start of the real port waits for "advertising" or "error" and fails loudly (no test: the adapter has none). `docs/link-test.md` tells Q to tap again and report. The scan-response layout is in `deferred-work.md` until a phone shows the fault. |
+| B1 | "Leave" and a new role at once: the old role's wake lock "off" and radio stop landed after the new role's start | high | patch | Red first (role was `none` at once). The role is `leaving` until the close is done, and no role starts or leaves in that time. |
+| A3 | Bluetooth off and on at an Android host closes the service for good, with no log line | medium | patch + deferred | The real port reports an advertising that ends without `stop()` as a failure, so the log has `advertising failed: the advertising ended by itself` (no test). A host that starts again is story 5: the host drop ends the table in v1. Entry in `deferred-work.md`. |
+| A4 | The list of tables used the plugin's `name`, which drops every character that is not ASCII | medium | patch | Read in the plugin source. The real port reads `rawName` (no test). The names of the link test are ASCII; story 4 brings real names. |
+| B2 | The log only grows, "Copy log" says nothing, and a clipboard that refuses a long text loses the hour | medium | patch | "Copy short log" leaves out the lines of single snapshots and ends with the line about all of them (controller test red first). The screen says how many lines went out, and a refusal of the clipboard is a text and a log line (screen tests written with the code, not seen red). The clipboard limit of Android is inferred. |
+| B3 | A link that breaks again before the rejoin restarts the clock of `rejoined after` | medium | patch | Red first (1000 ms instead of 2000 ms). The clock starts at the first break since the last rejoin. |
+| B4 | An uncaught error on a phone reaches no log | medium | patch | `logError` (controller test red first), and the screen routes `PlatformDispatcher.onError` to it while it is open and puts the old handler back (screen test written with the code). Errors of the widget tree (`FlutterError.onError`) are not routed: the test binding owns that handler. |
+| B5 | `docs/link-test.md` against the code: English labels only, the summary line came after the copy step, the pass mark of H2 on the wrong number, nothing on the 60 s limit and on how to switch Bluetooth off, the back gesture drops the log, expectations written as facts | medium | patch | The file is rewritten on these points. The back arrow and the back gesture do nothing while a role runs (`PopScope`; screen test written with the code). |
+| A5 | A send that fails after `disconnect` dropped the peer a second time: a wrong log line and 2 close frames | low | patch | Red first (2 lines `no close frame`). `_sendFailed` leaves a central alone that the caller has ended. |
+| A6 | The reassembler had no size limit: any device in range could make the host hold 33 MB per peer | low | patch | Red first, 2 tests. `maxMessageLength` is 64 kB on both sides. |
+| A7 | Frames that arrive before `subscribe()` completes are dropped silently | low | rejected | Not reachable: the host speaks only after the hello of the joiner, which comes after the subscription. No change. |
+| A8 | The message id is used up before `splitIntoFrames` can throw | low | rejected | Only for a message that the split refuses, which is a bug of the caller and ends the program path anyway. No change. |
+| A9 | A scan that Android refuses is logged natively only | low | patch | A line in `docs/link-test.md`. The adapter cannot see it. |
+| B6 | Verification rows weaker than they read: the finder test advertises names that are cut already; the delay lines of the full match are all 0 ms | low | rejected | The cut is proven by the tests of `advertisedName` and by the host test of the controller. Delays above 0 are proven in `measuring_link_test.dart` with scripted receipts. No change. |
+| B7 | A first "Host a table" on an iPhone can fail while the permission prompt is open | low | patch | A line in `docs/link-test.md`. Inferred, for the first device run. |
+| B8 | A device transfer could copy the player id to a second phone | low | deferred | Not with sideloaded test builds. `android:allowBackup` belongs to the app shell (E04); entry in `deferred-work.md`. |
 
 ## Design Notes
 

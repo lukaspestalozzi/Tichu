@@ -228,6 +228,12 @@ final class BleHostLink implements Link {
   /// The radio failed a send to [central]: the peer is ended.
   void _sendFailed(_Central central, Exception error) {
     if (central.stopped) return;
+    // A central that the caller has ended is leaving already: its close
+    // frame is on its way.
+    if (!identical(_centrals[central.id], central)) {
+      central.stopped = true;
+      return;
+    }
     _log?.call('link to ${central.id} closed: $error');
     _drop(central);
   }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -337,8 +338,115 @@ void main() {
     await tap(tester, 'link-leave');
   });
 
-  testWidgets('E03-REQ-34 leaving the screen ends the role: the wake lock '
-      'goes off and the table closes', (tester) async {
+  testWidgets('E03-REQ-36 "Copy log" says how many lines it copied, and '
+      '"Copy short log" leaves out the lines of single snapshots', (
+    tester,
+  ) async {
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpLinkTest(tester);
+    expect(byKey('link-copy-result'), findsNothing);
+    await tap(tester, 'link-host');
+    final other = OtherPhone(radio, 'phone-1', 'bbbb000000000001');
+    await other.join(tester);
+    await tap(tester, 'link-start-250');
+    for (var i = 0; i < 10; i++) {
+      await settle(tester, second);
+    }
+    await tap(tester, 'link-copy-log');
+    final all = clipboard!.split('\n');
+    expect(
+      tester.widget<Text>(byKey('link-copy-result')).data,
+      'Copied: ${all.length} lines',
+    );
+    await tap(tester, 'link-copy-short-log');
+    final short = clipboard!.split('\n');
+    expect(
+      tester.widget<Text>(byKey('link-copy-result')).data,
+      'Copied: ${short.length} lines',
+    );
+    expect(short.length, lessThan(all.length));
+    expect(short.where((line) => line.contains(' snapshot ')), isEmpty);
+    expect(short.last, contains('snapshots sent: '));
+    await tap(tester, 'link-leave');
+  });
+
+  testWidgets('E03-REQ-36 a clipboard that refuses the log: the screen says '
+      'so, and the log has the reason', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          throw PlatformException(code: 'error', message: 'too large');
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpLinkTest(tester);
+    await tap(tester, 'link-copy-log');
+    expect(
+      tester.widget<Text>(byKey('link-copy-result')).data,
+      'Not copied: the phone refused it. Try the short log.',
+    );
+    expect(shownLog(tester).first, contains('log not copied: '));
+    expect(shownLog(tester).first, contains('too large'));
+  });
+
+  testWidgets('an uncaught error while the link test is open goes to its '
+      'log, and the handler of before is back after the screen', (
+    tester,
+  ) async {
+    final old = PlatformDispatcher.instance.onError;
+    final seen = <Object>[];
+    bool before(Object error, StackTrace stack) {
+      seen.add(error);
+      return true;
+    }
+
+    PlatformDispatcher.instance.onError = before;
+    addTearDown(() => PlatformDispatcher.instance.onError = old);
+    await pumpLinkTest(tester);
+    final handled = PlatformDispatcher.instance.onError!(
+      StateError('boom'),
+      StackTrace.fromString('#0 here'),
+    );
+    await tester.pump();
+    // The handler of before still gets the error and decides.
+    expect(handled, isTrue);
+    expect(seen, hasLength(1));
+    expect(
+      shownLog(tester),
+      containsAllInOrder([
+        endsWith('   #0 here'),
+        endsWith(' uncaught error: Bad state: boom'),
+      ]),
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(PlatformDispatcher.instance.onError, same(before));
+  });
+
+  testWidgets('E03-REQ-34 no way back while a role runs: the phone leaves '
+      'the table first, and then the wake lock is off', (tester) async {
     await tester.pumpWidget(
       TichuApp(
         storage: MemoryStorage(),
@@ -351,11 +459,32 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'link-host');
     expect(screenOn, [true]);
+    // Neither the arrow nor the back gesture of the phone leaves the
+    // screen: the table and the log would be gone.
+    expect(
+      tester.widget<IconButton>(byKey('link-test-back')).onPressed,
+      isNull,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(byKey('link-leave'), findsOneWidget);
     expect(peripheral.advertising, isNotNull);
+    await tap(tester, 'link-leave');
+    expect(screenOn, [true, false]);
+    expect(peripheral.advertising, isNull);
     await tester.tap(byKey('link-test-back'));
     await tester.pumpAndSettle();
-    await settle(tester);
     expect(byKey('new-match'), findsOneWidget);
+  });
+
+  testWidgets('E03-REQ-34 a screen that goes away with a role ends the '
+      'role: the wake lock goes off and the table closes', (tester) async {
+    await pumpLinkTest(tester);
+    await tap(tester, 'link-host');
+    expect(screenOn, [true]);
+    expect(peripheral.advertising, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
     expect(screenOn, [true, false]);
     expect(peripheral.advertising, isNull);
   });

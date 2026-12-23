@@ -300,6 +300,34 @@ void main() {
       expect(end.messages, [bytes(4)]);
     });
 
+    test('Bluetooth of the phone goes off, and the radio reports no end of '
+        'the connection: PeerDisconnected with a log line, and the end '
+        'connects again when Bluetooth is back', () async {
+      await end.connect();
+      end.port.switchBluetooth(on: false);
+      await pumpEventQueue();
+      expect(end.events, ['PeerConnected(host)', 'PeerDisconnected(host)']);
+      expect(end.link.peers, isEmpty);
+      expect(end.log.last, 'link to the host closed: Bluetooth is off');
+      end.port.switchBluetooth(on: true);
+      await end.time.elapse(BleJoinerLink.retryPause);
+      expect(end.events, [
+        'PeerConnected(host)',
+        'PeerDisconnected(host)',
+        'PeerConnected(host)',
+      ]);
+      // Off with no connection changes nothing.
+      end.radio.breakConnection(end.port);
+      await pumpEventQueue();
+      end.port.switchBluetooth(on: false);
+      await pumpEventQueue();
+      expect(end.events, hasLength(4));
+      await end.link.close();
+      end.port.switchBluetooth(on: true);
+      await pumpEventQueue();
+      expect(end.events, hasLength(4));
+    });
+
     test('one scan lasts 7 s, also when the table is found at '
         'once', () async {
       expect(BleJoinerLink.scanTime, const Duration(seconds: 7));

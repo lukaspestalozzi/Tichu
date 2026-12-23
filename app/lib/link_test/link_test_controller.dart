@@ -27,6 +27,10 @@ enum LinkTestRole {
 
   /// It has joined a table, or it tries to.
   joiner,
+
+  /// It has ended a role, and the radio still closes. No role starts until
+  /// that is done.
+  leaving,
 }
 
 /// Why a role of the link test ended or did not start. The screen turns it
@@ -140,8 +144,8 @@ class LinkTestController extends ChangeNotifier {
   /// rejoin.
   bool _dropped = false;
 
-  /// A joiner: the time of the tap on the table, and then of the last end
-  /// of the link.
+  /// A joiner: the time of the tap on the table, and then of the end of
+  /// the link that took the seat: the first one since the last rejoin.
   DateTime _since = DateTime(0);
 
   /// The round of "Reconnect 20 times" that runs, and its wait for the
@@ -159,6 +163,35 @@ class LinkTestController extends ChangeNotifier {
   /// The lines of the log, oldest first. Each line starts with its time of
   /// day. The log keeps its lines when a role ends.
   List<String> get log => UnmodifiableListView(_lines);
+
+  /// The log with no line about a single table snapshot: those are most
+  /// of the lines of a long match. While a role runs, the last line is the
+  /// one about all snapshots so far, which the log gets at the end of the
+  /// role.
+  List<String> get shortLog => [
+    for (final line in _lines)
+      if (!_singleSnapshot.hasMatch(line)) line,
+    if (_measuring?.summary case final summary?) _stamped(summary),
+  ];
+
+  /// A log line about one table snapshot, behind the time of the line.
+  static final RegExp _singleSnapshot = RegExp(r'^\S+ snapshot \d');
+
+  /// How many lines of a stack an uncaught error brings to the log.
+  static const int _stackLines = 8;
+
+  /// Writes [line] to the log: something that the screen has to say.
+  void note(String line) => _log(line);
+
+  /// Writes an error that no code caught to the log, with the top of
+  /// [stack]: the log is the one thing that leaves a phone.
+  void logError(Object error, StackTrace? stack) {
+    _log('uncaught error: $error');
+    if (stack == null) return;
+    for (final frame in '$stack'.trimRight().split('\n').take(_stackLines)) {
+      _log('  $frame');
+    }
+  }
 
   /// The tables nearby, while the phone looks for them (E03-REQ-32).
   List<FoundTable> get tables => _finder?.tables ?? const [];
@@ -404,8 +437,10 @@ class LinkTestController extends ChangeNotifier {
     if (joiner.connected != _linked) {
       _linked = joiner.connected;
       if (!_linked) {
+        // A link that breaks again before the rejoin: the time counts
+        // from the first break.
+        if (!_dropped) _since = _clock();
         _dropped = true;
-        _since = _clock();
         _log('link to the host lost');
       } else {
         _log('link to the host ${_wasLinked ? 'back ' : ''}after ${_waited()}');
@@ -506,7 +541,7 @@ class LinkTestController extends ChangeNotifier {
   /// joiner leaves its table, and the search for tables ends. The log
   /// stays.
   Future<void> leave() async {
-    if (_role == LinkTestRole.none) return;
+    if (!_hasRole) return;
     _log('left the table');
     await _stop();
   }
@@ -514,9 +549,13 @@ class LinkTestController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    if (_role != LinkTestRole.none) unawaited(_stop());
+    if (_hasRole) unawaited(_stop());
     super.dispose();
   }
+
+  /// True while the phone hosts, looks for tables or has joined one.
+  bool get _hasRole =>
+      _role != LinkTestRole.none && _role != LinkTestRole.leaving;
 
   /// Starts [role]: the screen stays on from here (E03-REQ-34). Returns
   /// the number of the run.
@@ -559,13 +598,17 @@ class LinkTestController extends ChangeNotifier {
     final paused = _paused;
     _paused = null;
     if (paused != null && !paused.isCompleted) paused.complete();
-    _role = LinkTestRole.none;
+    // The next role must not start before the radio and the wake lock of
+    // this one are done: its start would come before their end.
+    _role = LinkTestRole.leaving;
     _problem = problem;
     _notify();
     if (finder != null) await _stopFinder(finder);
     await joiner?.close();
     await host?.close();
     await _screen(false);
+    _role = LinkTestRole.none;
+    _notify();
   }
 
   Future<void> _stopFinder(TableFinder finder) async {
@@ -623,13 +666,16 @@ class LinkTestController extends ChangeNotifier {
   }
 
   void _log(String line) {
+    _lines.add(_stamped(line));
+    _notify();
+  }
+
+  /// [line] behind the time of now.
+  String _stamped(String line) {
     final now = _clock();
     String digits(int value, int count) => '$value'.padLeft(count, '0');
-    _lines.add(
-      '${digits(now.hour, 2)}:${digits(now.minute, 2)}:'
-      '${digits(now.second, 2)}.${digits(now.millisecond, 3)} $line',
-    );
-    _notify();
+    return '${digits(now.hour, 2)}:${digits(now.minute, 2)}:'
+        '${digits(now.second, 2)}.${digits(now.millisecond, 3)} $line';
   }
 
   void _notify() {

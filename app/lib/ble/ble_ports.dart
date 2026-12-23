@@ -50,8 +50,9 @@ abstract interface class BlePeripheralPort {
 
   /// Offers the service [serviceId] with a characteristic that a central
   /// writes and one that notifies, and advertises it with the name
-  /// [localName]. A failure of the advertising can also come later, see
-  /// [advertisingFailures].
+  /// [localName]. Completes when the phone advertises, and with an
+  /// [Exception] when it does not. A failure of the advertising can also
+  /// come later, see [advertisingFailures].
   Future<void> start({
     required String serviceId,
     required String toHostCharacteristicId,
@@ -95,6 +96,11 @@ abstract interface class BleCentralPort {
   /// Asks the player for the Bluetooth permissions when the app does not
   /// have them. Completes with an [Exception] when the player says no.
   Future<void> requestPermissions();
+
+  /// False each time Bluetooth of this phone stops being on, and true each
+  /// time it is on again. Not every platform reports the end of a
+  /// connection in [connectionState] when Bluetooth goes off.
+  Stream<bool> get radioOn;
 
   /// Starts a scan for the devices that advertise [serviceId]. The results
   /// come in [scanResults].

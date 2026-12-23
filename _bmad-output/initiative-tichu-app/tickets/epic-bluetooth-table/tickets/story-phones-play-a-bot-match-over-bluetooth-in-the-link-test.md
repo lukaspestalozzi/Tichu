@@ -6,7 +6,7 @@ parent: epic-bluetooth-table
 covers: [E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-35, E03-REQ-36, E03-REQ-37, E03-REQ-38]
 okrs: [OKR-5, OKR-6]
 invariants: [INV-3, INV-4]
-context: [_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md, _bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md, prototypes/ble_link/README.md, _bmad-output/initiative-tichu-app/deferred-work.md]
+context: [_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md, _bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md, docs/link-test.md, _bmad-output/initiative-tichu-app/deferred-work.md]
 after: [2]
 refined: true
 hitl: true
@@ -71,7 +71,7 @@ Verify: Q installs the build on an iPhone and an Android phone, runs the link te
 - parent — _bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/epic-bluetooth-table.md, section Requirements
 - architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-8, AD-9; Assumptions, BLE link and Snapshot size)
 - device tests — _bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md, section Spike and verification (H1 to H6)
-- prototype — prototypes/ble_link/README.md, sections Tests and Code map
+- device test instructions — docs/link-test.md (replaces the README of the prototype, which this story removed)
 - deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, entries on the size of a table snapshot and on the drop gate
 
 ## Notes

@@ -17,6 +17,9 @@ const int smallestFrameLength = 20;
 /// whatever the MTU is.
 const int largestFrameLength = 512;
 
+/// The most bytes of one message. A table snapshot has a few kB.
+const int maxMessageLength = 64 * 1024;
+
 /// The frame length of a connection whose radio carries [packetLength]
 /// bytes in one packet: that length, and not less than
 /// [smallestFrameLength] nor more than [largestFrameLength]. Null stands
@@ -28,8 +31,9 @@ int frameLengthFor(int? packetLength) => (packetLength ?? smallestFrameLength)
 /// [maxFrameLength] bytes. A message with no bytes is one frame with no
 /// payload.
 ///
-/// Throws an [ArgumentError] when [maxFrameLength] leaves no payload, and
-/// when the message needs more than 65,535 frames.
+/// Throws an [ArgumentError] when [maxFrameLength] leaves no payload, when
+/// the message has more than [maxMessageLength] bytes, and when it needs
+/// more than 65,535 frames.
 List<Uint8List> splitIntoFrames(
   Uint8List message, {
   required int messageId,
@@ -41,6 +45,13 @@ List<Uint8List> splitIntoFrames(
       maxFrameLength,
       'maxFrameLength',
       'leaves no payload',
+    );
+  }
+  if (message.length > maxMessageLength) {
+    throw ArgumentError.value(
+      message.length,
+      'message',
+      'has more than $maxMessageLength bytes',
     );
   }
   final count = message.isEmpty ? 1 : (message.length / payloadLength).ceil();
@@ -104,8 +115,8 @@ final class WholeMessage extends FrameResult {
   final Uint8List message;
 }
 
-/// The frame does not fit: a frame or a message is missing, came 2 times or
-/// is cut. The stream of the peer is broken, and no later frame gives a
+/// The frame does not fit: a frame or a message is missing, came 2 times,
+/// is cut, or the message is longer than [maxMessageLength]. The stream of the peer is broken, and no later frame gives a
 /// message. The transport ends the connection; [reason] is for its log.
 final class BrokenStream extends FrameResult {
   const BrokenStream(this.reason);
@@ -152,6 +163,11 @@ final class Reassembler {
         'frame $index of message $messageId names $count frames'
         '${index > 0 ? ', the message has $_count' : ''}',
       );
+    }
+    // The frames come from outside: a peer must not fill the memory.
+    if (_payloads.length + frame.length - frameHeaderLength >
+        maxMessageLength) {
+      return _break('message $messageId has more than $maxMessageLength bytes');
     }
     _payloads.add(Uint8List.sublistView(frame, frameHeaderLength));
     _count = count;

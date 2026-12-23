@@ -108,8 +108,10 @@ class FakeConnection {
   /// The frames that the central sent on this connection.
   final List<Uint8List> written = [];
 
-  /// Ends the connection and tells both ends in a later microtask.
-  void _end() {
+  /// Ends the connection and tells both ends in a later microtask. With
+  /// [tellCentral] false the central gets no event, like a phone whose
+  /// Bluetooth went off.
+  void _end({bool tellCentral = true}) {
     if (!open) return;
     open = false;
     final wasSubscribed = subscribed;
@@ -117,7 +119,11 @@ class FakeConnection {
     final radio = central._radio;
     final host = peripheral.deviceId;
     final phone = central.deviceId;
-    radio._later(() => central._states.add((deviceId: host, connected: false)));
+    if (tellCentral) {
+      radio._later(
+        () => central._states.add((deviceId: host, connected: false)),
+      );
+    }
     if (wasSubscribed && peripheral.reportsUnsubscribe) {
       radio._later(
         () =>
@@ -291,6 +297,18 @@ class FakeCentralPort implements BleCentralPort {
   /// The service of the running scan, or null.
   String? scanning;
 
+  /// False while Bluetooth of this phone is off: no connect works.
+  bool bluetoothOn = true;
+
+  /// Switches Bluetooth of this phone off or on. Off ends its connection
+  /// with no event for it in [connectionState], as an iPhone does: the
+  /// one sign is [radioOn].
+  void switchBluetooth({required bool on}) {
+    bluetoothOn = on;
+    if (!on) _radio.connectionOf(deviceId)?._end(tellCentral: false);
+    _radio._later(() => _radioOn.add(on));
+  }
+
   /// The calls of this port, oldest first, as `connect <id>`,
   /// `discoverServices`, `requestMtu`, `subscribe`, `disconnect <id>`,
   /// `startScan` and `stopScan`. No write is in the list.
@@ -302,6 +320,10 @@ class FakeCentralPort implements BleCentralPort {
       StreamController<({String deviceId, bool connected})>.broadcast(
         sync: true,
       );
+  final _radioOn = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<bool> get radioOn => _radioOn.stream;
 
   @override
   Future<void> requestPermissions() async {
@@ -344,7 +366,8 @@ class FakeCentralPort implements BleCentralPort {
     // The answer of a radio comes later.
     await _radio._later(() {});
     final peripheral = _radio._find(deviceId);
-    if (peripheral == null ||
+    if (!bluetoothOn ||
+        peripheral == null ||
         !peripheral.reachable ||
         peripheral.advertising == null) {
       throw FakeBleFailure('no connection to $deviceId');

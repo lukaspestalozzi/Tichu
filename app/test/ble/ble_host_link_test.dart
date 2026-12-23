@@ -313,6 +313,27 @@ void main() {
       );
     });
 
+    test('a send that fails after disconnect: the peer was ended by the '
+        'caller, so no event and one close frame', () async {
+      await host.link.start('Q');
+      host.listen();
+      await host.phone('phone-1');
+      await pumpEventQueue();
+      final events = host.events.length;
+      host.port.failNotify = true;
+      final sent = host.link.send('phone-1', bytes(100));
+      final left = host.link.disconnect('phone-1');
+      await expectLater(sent, throwsStateError);
+      await left;
+      await pumpEventQueue();
+      expect(host.events, hasLength(events));
+      expect(
+        host.log.where((line) => line.contains('no close frame')),
+        hasLength(1),
+      );
+      expect(host.log.where((line) => line.contains('closed')), isEmpty);
+    });
+
     test('the log names the frame length of a peer when it changes', () async {
       await host.phone('phone-1', mtu: 23);
       await host.link.send('phone-1', bytes(5));

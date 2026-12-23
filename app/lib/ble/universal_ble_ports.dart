@@ -1,7 +1,7 @@
 /// The 2 Bluetooth ports on the plugin `universal_ble`: each member is one
 /// call or one stream of the plugin, with its values in plain Dart types.
-/// No test runs this file, so it holds no decision: a wrong line here
-/// shows only on a phone.
+/// No test runs this file, so it holds as little as it can: a wrong line
+/// here shows only on a phone.
 ///
 /// A call of the plugin fails with an [Exception] (`UniversalBleException`,
 /// `PlatformException` or `TimeoutException`), as the ports promise.
@@ -20,6 +20,13 @@ final class UniversalBlePeripheralPort implements BlePeripheralPort {
 
   /// The notify characteristic of the last [start].
   String _toJoinerCharacteristicId = toJoinerCharacteristicId;
+
+  /// How long the radio may take to say that it advertises.
+  static const Duration _startTimeout = Duration(seconds: 10);
+
+  /// True from a [start] that worked until [stop]: an advertising that
+  /// ends in that time ended by itself.
+  bool _advertising = false;
 
   @override
   Future<HostingState> hostingState() async =>
@@ -67,14 +74,36 @@ final class UniversalBlePeripheralPort implements BlePeripheralPort {
         ],
       ),
     );
-    await UniversalBlePeripheral.startAdvertising(
-      services: [serviceId],
-      localName: localName,
-    );
+    // The call returns before the radio advertises, and a radio that
+    // refuses says so on the stream only.
+    final started = Completer<BlePeripheralAdvertisingStateChanged>();
+    final states = UniversalBlePeripheral.advertisingStateStream.listen((
+      change,
+    ) {
+      if (!started.isCompleted &&
+          (change.state == PeripheralAdvertisingState.advertising ||
+              change.state == PeripheralAdvertisingState.error)) {
+        started.complete(change);
+      }
+    });
+    try {
+      await UniversalBlePeripheral.startAdvertising(
+        services: [serviceId],
+        localName: localName,
+      );
+      final change = await started.future.timeout(_startTimeout);
+      if (change.state == PeripheralAdvertisingState.error) {
+        throw Exception('advertising failed: ${change.error}');
+      }
+    } finally {
+      await states.cancel();
+    }
+    _advertising = true;
   }
 
   @override
   Future<void> stop() async {
+    _advertising = false;
     UniversalBlePeripheral.setWriteRequestHandlers(null);
     await UniversalBlePeripheral.stopAdvertising();
     await UniversalBlePeripheral.clearServices();
@@ -93,11 +122,23 @@ final class UniversalBlePeripheralPort implements BlePeripheralPort {
       .where((change) => !change.connected)
       .map((change) => change.deviceId);
 
+  /// An error of the radio, and an advertising that ends with no [stop]:
+  /// an Android phone whose Bluetooth goes off closes its service too and
+  /// does not start again.
   @override
   Stream<String> get advertisingFailures => UniversalBlePeripheral
       .advertisingStateStream
-      .where((change) => change.state == PeripheralAdvertisingState.error)
-      .map((change) => change.error ?? 'no reason given');
+      .where(
+        (change) =>
+            change.state == PeripheralAdvertisingState.error ||
+            (change.state == PeripheralAdvertisingState.idle && _advertising),
+      )
+      .map(
+        (change) => change.state == PeripheralAdvertisingState.error
+            ? change.error ?? 'no reason given'
+            : 'the advertising ended by itself'
+                  '${change.error == null ? '' : ': ${change.error}'}',
+      );
 
   @override
   Stream<CentralWrite> get writes => _writes.stream;
@@ -124,12 +165,18 @@ final class UniversalBleCentralPort implements BleCentralPort {
   Future<void> requestPermissions() => UniversalBle.requestPermissions();
 
   @override
+  Stream<bool> get radioOn => UniversalBle.availabilityStream.map(
+    (state) => state == AvailabilityState.poweredOn,
+  );
+
+  @override
   Future<void> startScan(String serviceId) =>
       UniversalBle.startScan(scanFilter: ScanFilter(withServices: [serviceId]));
 
   @override
   Stream<FoundTable> get scanResults => UniversalBle.scanStream.map(
-    (device) => (deviceId: device.deviceId, name: device.name ?? ''),
+    // `name` of the plugin drops every character that is not ASCII.
+    (device) => (deviceId: device.deviceId, name: device.rawName ?? ''),
   );
 
   @override

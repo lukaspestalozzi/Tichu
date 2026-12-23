@@ -48,3 +48,15 @@
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-a-bot-holds-the-seat-of-a-dropped-player-until-the-player-rejoins-plan.md`
   summary: A joiner that the host refused keeps the reason and its link end until the app closes it. A transport that connects again by itself would say hello again after each refusal.
   evidence: `packages/tichu_table/lib/src/table_joiner.dart` (`_connected` says hello at every `PeerConnected`). Story 4 of E03 closes the table joiner when the screen shows the refusal.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-phones-play-a-bot-match-over-bluetooth-in-the-link-test-plan.md`
+  summary: An Android host may fail to advertise at its first try when the phone has a long Bluetooth name: the plugin sets the short name and starts the advertising in the same step, and Android may still count the old name. Inferred from source, never seen.
+  evidence: `app/lib/ble/universal_ble_ports.dart` (`start` now fails loudly). If the device test shows `Data too large`: pass `PeripheralPlatformConfig(android: PeripheralAndroidOptions(addServicesInScanResponse: true))`, or try the start a second time. Check then that an iPhone still finds the table by its service id.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-phones-play-a-bot-match-over-bluetooth-in-the-link-test-plan.md`
+  summary: A host whose Bluetooth goes off and on does not open its table again on Android (iOS starts the advertising again by itself). The log says `advertising failed: the advertising ended by itself`, and the joiners cannot come back.
+  evidence: plugin `UniversalBlePeripheralPlugin.kt` (the GATT server is closed on "off"). Story 5 of E03 decides with the screens: start the service and the advertising again, or end the table with a reason. In v1 the drop of the host ends the table.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-phones-play-a-bot-match-over-bluetooth-in-the-link-test-plan.md`
+  summary: After Bluetooth comes back at a joiner, the first connect goes to the known device id. If that address is stale, the attempt may take the connect timeout of 15 s before the scan starts, which is more than the pass mark of H4.
+  evidence: `app/lib/ble/ble_joiner_link.dart` (`_reconnect`). Inferred. If H4 shows it: scan first after a "Bluetooth off", or shorten the connect timeout.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-phones-play-a-bot-match-over-bluetooth-in-the-link-test-plan.md`
+  summary: The player id is stored with `shared_preferences`, and the manifest sets no `android:allowBackup`. A backup that is restored on a second phone would give 2 phones one player id.
+  evidence: `app/android/app/src/main/AndroidManifest.xml`, `app/lib/storage.dart` (`playerIdKey`). For the app shell (E04), with the app ids and the signing key.

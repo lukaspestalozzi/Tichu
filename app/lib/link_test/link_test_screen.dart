@@ -1,3 +1,5 @@
+import 'dart:ui' show ErrorCallback, PlatformDispatcher;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu_engine/tichu_engine.dart' show Phase, seatCount;
@@ -41,8 +43,13 @@ String linkTestProblemText(AppLocalizations l10n, LinkTestProblem problem) =>
 /// on the right. The lines of the log are English in every language: they
 /// go into the project thread.
 ///
-/// The screen owns its [LinkTestController]. Leaving the screen ends the
-/// role of the phone.
+/// The screen owns its [LinkTestController]. While the phone has a role,
+/// no arrow and no back gesture leaves the screen: the player taps "Leave"
+/// first, so the table and the log do not go by accident. A screen that
+/// goes away with a role ends the role.
+///
+/// While the screen is open, an error that no code caught goes to the log
+/// too: the log is the one thing that leaves a phone.
 class LinkTestScreen extends StatefulWidget {
   const LinkTestScreen({super.key, required this.parts, required this.storage});
 
@@ -63,35 +70,68 @@ class _LinkTestScreenState extends State<LinkTestScreen> {
     keepScreenOn: widget.parts.keepScreenOn,
   );
 
+  /// The handler of uncaught errors that the screen found and put back
+  /// at its end.
+  ErrorCallback? _onErrorBefore;
+
+  /// What the last "Copy log" did, for the screen.
+  String? _copyResult;
+
+  @override
+  void initState() {
+    super.initState();
+    final before = _onErrorBefore = PlatformDispatcher.instance.onError;
+    PlatformDispatcher.instance.onError = (error, stack) {
+      _controller.logError(error, stack);
+      return before?.call(error, stack) ?? false;
+    };
+  }
+
   @override
   void dispose() {
+    PlatformDispatcher.instance.onError = _onErrorBefore;
     _controller.dispose();
     super.dispose();
   }
 
-  /// "Copy log": every line of the log goes to the clipboard.
-  Future<void> _copyLog() =>
-      Clipboard.setData(ClipboardData(text: _controller.log.join('\n')));
+  /// "Copy log" and "Copy short log": [lines] go to the clipboard, and the
+  /// screen says what happened.
+  Future<void> _copy(List<String> lines) async {
+    final l10n = AppLocalizations.of(context);
+    String result;
+    try {
+      await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+      result = l10n.linkTestCopied(lines.length);
+    } on PlatformException catch (error) {
+      // The clipboard belongs to the phone: it can refuse a long text.
+      _controller.note('log not copied: $error');
+      result = l10n.linkTestNotCopied;
+    }
+    if (mounted) setState(() => _copyResult = result);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: _controller,
-          builder: (context, _) => Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 270,
-                child: ListView(
-                  padding: const EdgeInsets.all(8),
-                  children: _controls(context),
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => PopScope(
+        canPop: _controller.role == LinkTestRole.none,
+        child: Scaffold(
+          body: SafeArea(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 270,
+                  child: ListView(
+                    padding: const EdgeInsets.all(8),
+                    children: _controls(context),
+                  ),
                 ),
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: _log(context)),
-            ],
+                const VerticalDivider(width: 1),
+                Expanded(child: _log(context)),
+              ],
+            ),
           ),
         ),
       ),
@@ -115,7 +155,9 @@ class _LinkTestScreenState extends State<LinkTestScreen> {
           IconButton(
             key: const Key('link-test-back'),
             tooltip: l10n.linkTestBack,
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: role == LinkTestRole.none
+                ? () => Navigator.of(context).pop()
+                : null,
             icon: const Icon(Icons.arrow_back),
           ),
           Expanded(
@@ -222,7 +264,7 @@ class _LinkTestScreenState extends State<LinkTestScreen> {
           ),
         ),
       ],
-      if (role != LinkTestRole.none) ...[
+      if (role != LinkTestRole.none && role != LinkTestRole.leaving) ...[
         gap,
         OutlinedButton(
           key: const Key('link-leave'),
@@ -233,8 +275,8 @@ class _LinkTestScreenState extends State<LinkTestScreen> {
     ];
   }
 
-  /// The right side: "Copy log" and the log with its newest line at the
-  /// bottom.
+  /// The right side: the 2 copy buttons and the log with its newest line
+  /// at the bottom.
   Widget _log(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final lines = _controller.log;
@@ -243,10 +285,24 @@ class _LinkTestScreenState extends State<LinkTestScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-          child: OutlinedButton(
-            key: const Key('link-copy-log'),
-            onPressed: _copyLog,
-            child: Text(l10n.linkTestCopyLog),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              if (_copyResult case final result?)
+                Text(result, key: const Key('link-copy-result')),
+              OutlinedButton(
+                key: const Key('link-copy-short-log'),
+                onPressed: () => _copy(_controller.shortLog),
+                child: Text(l10n.linkTestCopyShortLog),
+              ),
+              OutlinedButton(
+                key: const Key('link-copy-log'),
+                onPressed: () => _copy(_controller.log),
+                child: Text(l10n.linkTestCopyLog),
+              ),
+            ],
           ),
         ),
         Expanded(
