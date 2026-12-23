@@ -128,6 +128,9 @@ void main() {
       expect(state.setup, const MatchSetup(seed: 5, targetPoints: 300));
       // The result of the last round stays until the next score.
       expect(state.result, result);
+      // So do the finished rounds.
+      expect(state.rounds.single.score, [15, 10]);
+      expect(viewFor(state, 3).rounds, state.rounds);
       // All else is as in a new round.
       expect([for (final hand in state.hands) hand.length], [8, 8, 8, 8]);
       expect(allCards(state).toSet(), hasLength(32));

@@ -83,82 +83,76 @@ Future<void> showBotReport(
         ],
       );
 
-  // A dialog is outside the match screen: it limits the font of the
-  // phone itself, as the screen does.
-  return MediaQuery.withClampedTextScaling(
-    maxScaleFactor: 1.15,
-    child: AlertDialog(
-      key: const Key('bot-report-dialog'),
-      // A phone in landscape is low: the dialog uses most of its height.
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      title: Text(l10n.botReport),
-      content: SizedBox(
-        width: 360,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Table(
-                columnWidths: const {0: FlexColumnWidth(1.6)},
-                defaultColumnWidth: const FlexColumnWidth(),
-                children: [
-                  TableRow(
-                    children: [
-                      const SizedBox.shrink(),
-                      for (final seat in seats)
-                        cell(
-                          Text(
-                            seat.place,
-                            style: smallText,
-                            textAlign: TextAlign.end,
-                          ),
+  return AlertDialog(
+    key: const Key('bot-report-dialog'),
+    // A phone in landscape is low: the dialog uses most of its height.
+    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+    title: Text(l10n.botReport),
+    content: SizedBox(
+      width: 360,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Table(
+              columnWidths: const {0: FlexColumnWidth(1.6)},
+              defaultColumnWidth: const FlexColumnWidth(),
+              children: [
+                TableRow(
+                  children: [
+                    const SizedBox.shrink(),
+                    for (final seat in seats)
+                      cell(
+                        Text(
+                          seat.place,
+                          style: smallText,
+                          textAlign: TextAlign.end,
                         ),
-                    ],
-                  ),
-                  row('level', l10n.botReportLevel, (seat) => seat.level),
-                  row(
-                    'longest',
-                    l10n.botReportLongest,
-                    (seat) => thinkingTimeText(
-                      l10n,
-                      report.seats[seat.seat]!.longestThinkingTime,
-                    ),
-                  ),
-                  row(
-                    'faults',
-                    l10n.botReportFaults,
-                    (seat) => '${report.seats[seat.seat]!.faults}',
-                  ),
-                  if (withDeals)
-                    row(
-                      'deals',
-                      l10n.botReportDeals,
-                      (seat) =>
-                          '${report.seats[seat.seat]!.fewestDeals ?? '–'}',
-                    ),
-                ],
-              ),
-              if (report.resumed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    l10n.botReportResumed,
-                    key: const Key('bot-report-resumed'),
-                    style: smallText,
+                      ),
+                  ],
+                ),
+                row('level', l10n.botReportLevel, (seat) => seat.level),
+                row(
+                  'longest',
+                  l10n.botReportLongest,
+                  (seat) => thinkingTimeText(
+                    l10n,
+                    report.seats[seat.seat]!.longestThinkingTime,
                   ),
                 ),
-            ],
-          ),
+                row(
+                  'faults',
+                  l10n.botReportFaults,
+                  (seat) => '${report.seats[seat.seat]!.faults}',
+                ),
+                if (withDeals)
+                  row(
+                    'deals',
+                    l10n.botReportDeals,
+                    (seat) => '${report.seats[seat.seat]!.fewestDeals ?? '–'}',
+                  ),
+              ],
+            ),
+            if (report.resumed)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  l10n.botReportResumed,
+                  key: const Key('bot-report-resumed'),
+                  style: smallText,
+                ),
+              ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          key: const Key('bot-report-close'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.botReportClose),
-        ),
-      ],
     ),
+    actions: [
+      TextButton(
+        key: const Key('bot-report-close'),
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(l10n.close),
+      ),
+    ],
   );
 });

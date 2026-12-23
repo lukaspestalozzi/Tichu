@@ -138,6 +138,7 @@ SeatView seatView({
   List<int> finishOrder = const [],
   RoundResult? result,
   List<int> totals = const [0, 0],
+  List<FinishedRound> rounds = const [],
   int roundIndex = 0,
   int targetPoints = 1000,
   List<bool> readyForNextRound = const [false, false, false, false],
@@ -167,6 +168,7 @@ SeatView seatView({
     targetPoints: targetPoints,
     roundIndex: roundIndex,
     totals: totals,
+    rounds: rounds,
     phase: phase,
     hand: cards,
     cardCounts: cardCounts ?? [cards.length, 14, 14, 14],
@@ -364,6 +366,24 @@ List<PilePlay> pilePlays(WidgetTester tester) => tester
 List<String>? playAtSeat(WidgetTester tester, int seat) {
   final play = pilePlays(tester).where((play) => play.seat == seat).lastOrNull;
   return play == null ? null : [for (final card in play.cards) '$card'];
+}
+
+/// Opens the scores, reads the text of the target points and closes them.
+Future<String> targetText(WidgetTester tester) async {
+  await tester.tap(byKey('scores-button'));
+  await tester.pumpAndSettle();
+  final text = textOf(tester, 'score-target');
+  await tester.tap(byKey('scores-close'));
+  await tester.pumpAndSettle();
+  return text;
+}
+
+/// Leaves the match with the menu.
+Future<void> leaveMatch(WidgetTester tester) async {
+  await tester.tap(byKey('menu-button'));
+  await tester.pumpAndSettle();
+  await tester.tap(byKey('leave'));
+  await tester.pumpAndSettle();
 }
 
 /// Waits until a finished trick has gone to the seat that takes it.

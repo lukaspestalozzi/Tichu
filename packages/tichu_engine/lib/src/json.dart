@@ -5,8 +5,8 @@ import 'card.dart';
 /// [schemaVersionKey] when it stands alone. A decoder accepts this value
 /// only.
 ///
-/// Version 2: the game state holds the finished tricks of the round.
-const int engineSchemaVersion = 2;
+/// Version 3: the game state holds the finished rounds of the match.
+const int engineSchemaVersion = 3;
 
 /// The key of the schema version in a JSON form.
 const String schemaVersionKey = 'schemaVersion';

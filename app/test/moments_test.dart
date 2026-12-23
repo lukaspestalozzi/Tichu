@@ -136,8 +136,7 @@ void main() {
       expect(textOf(tester, 'call-moment'), 'Grand Tichu');
       expect(textOf(tester, 'call-moment-seat'), 'called by Partner');
 
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
       await pumpMatch(tester, deal(decided: true));
       expect(byKey('call-moment'), findsNothing);
     });
@@ -194,8 +193,7 @@ void main() {
               );
               await tester.pump(Moments.duration);
               expect(byKey('bomb-moment'), findsNothing);
-              await tester.tap(byKey('leave'));
-              await tester.pumpAndSettle();
+              await leaveMatch(tester);
             }
           }
         });

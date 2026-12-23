@@ -74,7 +74,7 @@ void main() {
         expect(end.phase, Phase.roundEnd);
         expect(end.tricks, isNotEmpty, reason: 'seed $seed');
 
-        // The result view reads the last play of the round from here.
+        // The app shows the last trick of the round from here.
         expect(end.tricks.last.plays, isNotEmpty);
         expect(end.finishOrder, contains(end.tricks.last.wonBy));
 

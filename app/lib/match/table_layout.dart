@@ -68,7 +68,7 @@ final class TableLayout {
   static const double dragonWidth = 112;
 
   /// Half the width of the partner.
-  double get partnerHalf => narrow ? 127 : 160;
+  double get partnerHalf => narrow ? 117 : 160;
 
   /// The room for the beaten plays of the player, between the place of
   /// "Tichu" and the points or "Pass".

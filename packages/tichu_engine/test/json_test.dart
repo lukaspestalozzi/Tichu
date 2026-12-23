@@ -170,38 +170,38 @@ void main() {
     });
 
     test('the form is plain: a type name, card ids, the schema version', () {
-      expect(const Pass().toJson(), {'schemaVersion': 2, 'type': 'pass'});
+      expect(const Pass().toJson(), {'schemaVersion': 3, 'type': 'pass'});
       expect(const CallTichu().toJson()['type'], 'callTichu');
       expect(const StartNextRound().toJson()['type'], 'startNextRound');
       expect(const GrandTichuDecision(true).toJson(), {
-        'schemaVersion': 2,
+        'schemaVersion': 3,
         'type': 'grandTichuDecision',
         'call': true,
       });
       expect(const GiveDragonTrick(3).toJson(), {
-        'schemaVersion': 2,
+        'schemaVersion': 3,
         'type': 'giveDragonTrick',
         'toSeat': 3,
       });
       expect(ExchangeCards(cs('2j Ks Dra')).toJson(), {
-        'schemaVersion': 2,
+        'schemaVersion': 3,
         'type': 'exchangeCards',
         'cards': [0, 45, 55],
       });
       expect(play('Mah 2j 3j 4j 5j', wish: 9).toJson(), {
-        'schemaVersion': 2,
+        'schemaVersion': 3,
         'type': 'playCards',
         'cards': [0, 4, 8, 12, 52],
         'phoenixAs': null,
         'wish': 9,
       });
-      expect(engineSchemaVersion, 2);
+      expect(engineSchemaVersion, 3);
     });
 
     test('an unknown schema version is a FormatException', () {
       for (final move in moves) {
-        // 1 is the schema version before: no decoder reads it.
-        for (final version in [0, 1, 3, '2', null, 2.5, 2.0]) {
+        // 2 is the schema version before: no decoder reads it.
+        for (final version in [0, 1, 2, 4, '3', null, 3.5, 3.0]) {
           final json = {...move.toJson(), 'schemaVersion': version};
           expect(() => Move.fromJson(throughText(json)), throwsFormat);
         }
@@ -212,16 +212,16 @@ void main() {
 
     test('malformed input is a FormatException', () {
       Map<String, Object?> json(String type, [Map<String, Object?>? fields]) =>
-          {'schemaVersion': 2, 'type': type, ...?fields};
+          {'schemaVersion': 3, 'type': type, ...?fields};
       final bad = <Object?>[
         null,
         'pass',
         7,
         <Object?>[],
         <String, Object?>{},
-        {'schemaVersion': 2},
+        {'schemaVersion': 3},
         json('fold'),
-        {'schemaVersion': 2, 'type': 7},
+        {'schemaVersion': 3, 'type': 7},
         json('grandTichuDecision'),
         json('grandTichuDecision', {'call': 'yes'}),
         json('grandTichuDecision', {'call': 1}),
@@ -305,7 +305,7 @@ void main() {
         expect(MatchSetup.fromJson(throughText(setup.toJson())), setup);
       }
       expect(const MatchSetup(seed: 7).toJson(), {
-        'schemaVersion': 2,
+        'schemaVersion': 3,
         'seed': 7,
         'targetPoints': 1000,
       });
@@ -319,16 +319,16 @@ void main() {
         <Object?>[],
         <String, Object?>{},
         {'seed': 7, 'targetPoints': 1000},
-        {'schemaVersion': 3, 'seed': 7, 'targetPoints': 1000},
+        {'schemaVersion': 4, 'seed': 7, 'targetPoints': 1000},
         // The schema version before.
-        {'schemaVersion': 1, 'seed': 7, 'targetPoints': 1000},
+        {'schemaVersion': 2, 'seed': 7, 'targetPoints': 1000},
         {'schemaVersion': 0, 'seed': 7, 'targetPoints': 1000},
-        {'schemaVersion': '2', 'seed': 7, 'targetPoints': 1000},
-        {'schemaVersion': 2, 'targetPoints': 1000},
-        {'schemaVersion': 2, 'seed': 7},
-        {'schemaVersion': 2, 'seed': '7', 'targetPoints': 1000},
-        {'schemaVersion': 2, 'seed': 7.5, 'targetPoints': 1000},
-        {'schemaVersion': 2, 'seed': 7, 'targetPoints': null},
+        {'schemaVersion': '3', 'seed': 7, 'targetPoints': 1000},
+        {'schemaVersion': 3, 'targetPoints': 1000},
+        {'schemaVersion': 3, 'seed': 7},
+        {'schemaVersion': 3, 'seed': '7', 'targetPoints': 1000},
+        {'schemaVersion': 3, 'seed': 7.5, 'targetPoints': 1000},
+        {'schemaVersion': 3, 'seed': 7, 'targetPoints': null},
       ];
       for (final value in bad) {
         expect(
@@ -338,6 +338,67 @@ void main() {
         );
       }
       sweep(const MatchSetup(seed: 7).toJson(), MatchSetup.fromJson);
+    });
+  });
+
+  group('AD-8 JSON form of a finished round', () {
+    const round = FinishedRound(
+      score: [160, -60],
+      calls: [
+        TichuCall.tichu,
+        TichuCall.grandTichu,
+        TichuCall.none,
+        TichuCall.none,
+      ],
+      first: 0,
+    );
+
+    test('E05-REQ-41: the totals are the sum of the finished rounds in every '
+        'state of a match', () {
+      var most = 0;
+      for (var seed = 0; seed < 5; seed++) {
+        for (final state in playRandomMatch(seed).states) {
+          final ended =
+              state.phase == Phase.roundEnd || state.phase == Phase.matchEnd;
+          expect(state.rounds, hasLength(state.roundIndex + (ended ? 1 : 0)));
+          for (final team in [0, 1]) {
+            expect(
+              state.rounds.fold(0, (sum, round) => sum + round.score[team]),
+              state.totals[team],
+            );
+          }
+          if (ended) {
+            expect(state.rounds.last.score, state.result!.score);
+            expect(state.rounds.last.calls, state.calls);
+            expect(state.rounds.last.first, state.finishOrder.first);
+          }
+          if (state.rounds.length > most) most = state.rounds.length;
+        }
+      }
+      expect(most, greaterThan(1));
+    });
+
+    test('it comes back equal, and bad input is a FormatException', () {
+      final json = round.toJson();
+      expect(json, {
+        'score': [160, -60],
+        'calls': ['tichu', 'grandTichu', 'none', 'none'],
+        'first': 0,
+      });
+      expect(FinishedRound.fromJson(throughText(json)), round);
+      for (final change in <String, Object?>{
+        'score': [160],
+        'calls': ['tichu'],
+        'first': -1,
+      }.entries) {
+        expect(
+          () => FinishedRound.fromJson(
+            throughText({...json, change.key: change.value}),
+          ),
+          throwsFormat,
+        );
+      }
+      expect(sweep(json, FinishedRound.fromJson), greaterThan(5));
     });
   });
 
@@ -746,6 +807,7 @@ void main() {
         'setup',
         'roundIndex',
         'totals',
+        'rounds',
         'phase',
         'hands',
         'grandTichuDecided',
@@ -761,8 +823,9 @@ void main() {
         'result',
         'readyForNextRound',
       ]);
-      expect(json['schemaVersion'], 2);
+      expect(json['schemaVersion'], 3);
       expect(json['tricks'], isEmpty);
+      expect(json['rounds'], isEmpty);
       // The setup inside a game state carries no version of its own.
       expect(json['setup'], {'seed': 9, 'targetPoints': 1000});
       expect(json['phase'], 'grandTichu');
@@ -773,7 +836,7 @@ void main() {
 
     test('an unknown schema version is a FormatException', () {
       final json = newGame(const MatchSetup(seed: 9)).toJson();
-      for (final version in [0, 1, 3, 99, '2', null, 2.5, 2.0]) {
+      for (final version in [0, 1, 2, 4, 99, '3', null, 3.5, 3.0]) {
         expect(
           () => GameState.fromJson(
             throughText({...json, 'schemaVersion': version}),
@@ -790,32 +853,32 @@ void main() {
     });
 
     test('the schema version before is a FormatException: a game state of '
-        'version 1 has no finished tricks, and no decoder migrates it', () {
+        'version 2 has no finished rounds, and no decoder migrates it', () {
       final state = playRandomMatch(1).states.firstWhere(
-        (state) => state.tricks.length > 1 && state.trick.isNotEmpty,
+        (state) => state.rounds.isNotEmpty && state.trick.isNotEmpty,
       );
       final json = state.toJson();
       expect(GameState.fromJson(throughText(json)), state);
       // The form that the engine wrote before this version.
-      final before = {...json, 'schemaVersion': 1}..remove('tricks');
+      final before = {...json, 'schemaVersion': 2}..remove('rounds');
       expect(() => GameState.fromJson(throughText(before)), throwsFormat);
       // Also with the new field, and also the new version without it.
       expect(
-        () => GameState.fromJson(throughText({...json, 'schemaVersion': 1})),
+        () => GameState.fromJson(throughText({...json, 'schemaVersion': 2})),
         throwsFormat,
       );
       expect(
-        () => GameState.fromJson(throughText({...json}..remove('tricks'))),
+        () => GameState.fromJson(throughText({...json}..remove('rounds'))),
         throwsFormat,
       );
-      // A move and a match setup of version 1 are unreadable too.
+      // A move and a match setup of version 2 are unreadable too.
       expect(
-        () => Move.fromJson(const {'schemaVersion': 1, 'type': 'pass'}),
+        () => Move.fromJson(const {'schemaVersion': 2, 'type': 'pass'}),
         throwsFormat,
       );
       expect(
         () => MatchSetup.fromJson(const {
-          'schemaVersion': 1,
+          'schemaVersion': 2,
           'seed': 7,
           'targetPoints': 1000,
         }),
@@ -828,6 +891,7 @@ void main() {
         (state) =>
             state.trick.length > 1 &&
             state.result != null &&
+            state.rounds.isNotEmpty &&
             state.tricks.isNotEmpty,
       );
       final json = state.toJson();
@@ -912,6 +976,13 @@ void main() {
         'setup': {'seed': 0},
         'tricks': [
           {'plays': <Object?>[], 'takenBy': 0},
+        ],
+        'rounds': [
+          {
+            'score': [60, 40],
+            'calls': ['none', 'none', 'none', 'none'],
+            'first': 4,
+          },
         ],
       };
       expect(changes.keys.toSet().difference(json.keys.toSet()), isEmpty);

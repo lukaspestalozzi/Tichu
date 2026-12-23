@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
-import 'package:tichu_table/tichu_table.dart' show GameSession;
+import 'package:tichu_table/tichu_table.dart' show GameSession, SessionView;
 
 import '../l10n/app_localizations.dart';
 import '../look.dart';
@@ -13,6 +13,7 @@ import 'match_controller.dart';
 import 'memory_helper.dart';
 import 'moments.dart';
 import 'result_view.dart';
+import 'scores_sheet.dart';
 import 'seat_panel.dart';
 import 'styles.dart';
 import 'table_layout.dart';
@@ -29,9 +30,17 @@ import 'trick_pile.dart';
 /// to it (AD-6). It never calls `apply` of the rules engine. The screen
 /// owns the session and disposes it.
 class MatchScreen extends StatefulWidget {
-  const MatchScreen({super.key, required this.session});
+  const MatchScreen({
+    super.key,
+    required this.session,
+    required this.onPlayAgain,
+  });
 
   final GameSession session;
+
+  /// Called at "Play again" with the last view of the ended match
+  /// (E05-REQ-43).
+  final void Function(SessionView ended) onPlayAgain;
 
   @override
   State<MatchScreen> createState() => _MatchScreenState();
@@ -79,6 +88,29 @@ class _MatchScreenState extends State<MatchScreen> {
   /// back button of the phone does the same. The screen leaves the tree
   /// and disposes the session.
   void _leave() => Navigator.of(context).pop();
+
+  /// The menu: a sheet with "Continue" and "Leave the match".
+  Future<void> _menu() async {
+    final leave = await showPaper<bool>(context, (context) {
+      final l10n = AppLocalizations.of(context);
+      return AlertDialog(
+        title: Text(l10n.menuButton),
+        actions: [
+          OutlinedButton(
+            key: const Key('leave'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.leaveMatch),
+          ),
+          FilledButton(
+            key: const Key('menu-continue'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.menuContinue),
+          ),
+        ],
+      );
+    });
+    if ((leave ?? false) && mounted) _leave();
+  }
 
   /// Plays the selected cards. Asks first for what the legal moves leave
   /// open: the reading of the Phoenix and the wish.
@@ -227,20 +259,25 @@ class _MatchScreenState extends State<MatchScreen> {
                     children: [
                       if (ended)
                         Positioned.fill(
-                          top: 36,
+                          top: 8,
+                          bottom: 8,
+                          left: TableLayout.margin,
+                          right: TableLayout.margin,
                           child: ResultView(
                             controller: _controller,
                             onHome: _leave,
+                            onPlayAgain: () =>
+                                widget.onPlayAgain(_controller.sessionView),
                           ),
                         )
-                      else
+                      else ...[
                         ..._table(layout),
-                      _TopLine(
-                        controller: _controller,
-                        layout: layout,
-                        ended: ended,
-                        onLeave: _leave,
-                      ),
+                        _TopLine(
+                          controller: _controller,
+                          layout: layout,
+                          onMenu: _menu,
+                        ),
+                      ],
                     ],
                   );
                 },
@@ -255,26 +292,20 @@ class _MatchScreenState extends State<MatchScreen> {
   List<Widget> _table(TableLayout layout) => [
     // The word for a bomb of the seat on the left needs this place.
     if (_moments.bombPosition != 3)
-      Positioned(
-        left: TableLayout.margin,
-        top: 36,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_controller.view.wish case final wish?)
-              Text(
-                AppLocalizations.of(context)
-                    .openWish(rankText(AppLocalizations.of(context), wish)),
-                key: const Key('score-wish'),
-                style: tableText.copyWith(
-                  color: Look.wish,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            _Target(controller: _controller),
-          ],
+      if (_controller.view.wish case final wish?)
+        Positioned(
+          left: TableLayout.margin,
+          top: 36,
+          child: Text(
+            AppLocalizations.of(context)
+                .openWish(rankText(AppLocalizations.of(context), wish)),
+            key: const Key('score-wish'),
+            style: tableText.copyWith(
+              color: Look.wish,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
-      ),
     for (final position in const [3, 2, 1])
       Positioned(
         left: switch (position) {
@@ -711,44 +742,51 @@ class _EmptySlotPainter extends CustomPainter {
 }
 
 /// The line at the top: the score with the own team first and the round on
-/// the left; the tricks and the way out on the right.
+/// the left; the tricks, the scores and the menu on the right.
 class _TopLine extends StatelessWidget {
   const _TopLine({
     required this.controller,
     required this.layout,
-    required this.ended,
-    required this.onLeave,
+    required this.onMenu,
   });
 
   final MatchController controller;
   final TableLayout layout;
-
-  /// The result of the round is on the screen, not the table.
-  final bool ended;
-  final VoidCallback onLeave;
+  final VoidCallback onMenu;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final view = controller.view;
     final own = controller.ownTeam;
-    final totals = (view.totals[own], view.totals[1 - own]);
+    var totals = (view.totals[own], view.totals[1 - own]);
+    if (view.phase == Phase.roundEnd || view.phase == Phase.matchEnd) {
+      // The last trick still lies on the table: the points of the round
+      // show with the result.
+      final score = view.result!.score;
+      totals = (totals.$1 - score[own], totals.$2 - score[1 - own]);
+    }
+    final narrow = layout.narrow;
     // The partner has the middle of the line.
-    final side = ended
-        ? layout.size.width / 2
-        : layout.size.width / 2 - layout.partnerHalf - TableLayout.margin - 4;
-    final style = TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      minimumSize: const Size(44, 36),
-      textStyle: const TextStyle(
-        fontFamily: Look.font,
-        fontSize: 17,
-        fontWeight: FontWeight.w500,
-      ),
-    );
+    final side = layout.size.width / 2 - layout.partnerHalf - 14;
+    Widget button(String key, String text, VoidCallback onPressed) =>
+        TextButton(
+          key: Key(key),
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.symmetric(horizontal: narrow ? 4 : 9),
+            minimumSize: const Size(44, 36),
+            textStyle: TextStyle(
+              fontFamily: Look.font,
+              fontSize: narrow ? 15 : 17,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          onPressed: onPressed,
+          child: Text(text),
+        );
     return Positioned(
       left: TableLayout.margin,
-      right: TableLayout.margin - 8,
+      right: TableLayout.margin - (narrow ? 4 : 9),
       top: 2,
       height: 36,
       child: Row(
@@ -763,13 +801,15 @@ class _TopLine extends StatelessWidget {
                 spacing: 10,
                 children: [
                   Text(
-                    l10n.scoreTotals(totals.$1, totals.$2),
+                    l10n.scoreTotals(
+                      pointsText(totals.$1),
+                      pointsText(totals.$2),
+                    ),
                     key: const Key('score-totals'),
                     semanticsLabel: l10n.scoreTotalsLabel(totals.$1, totals.$2),
                     style: scoreStyle,
                   ),
                   Text(l10n.roundNumber(view.roundIndex + 1), style: tableText),
-                  if (ended) _Target(controller: controller),
                 ],
               ),
             ),
@@ -779,37 +819,21 @@ class _TopLine extends StatelessWidget {
             children: [
               // The memory helper is always on: the switch for it comes with
               // the settings screen (E04).
-              TextButton(
-                key: const Key('tricks-button'),
-                style: style,
-                onPressed: () => showMemoryHelper(context, controller),
-                child: Text(l10n.tricksButton),
+              button(
+                'tricks-button',
+                l10n.tricksButton,
+                () => showMemoryHelper(context, controller),
               ),
-              TextButton(
-                key: const Key('leave'),
-                style: style,
-                onPressed: onLeave,
-                child: Text(l10n.leave),
+              button(
+                'scores-button',
+                l10n.scoresButton,
+                () => showScores(context, controller),
               ),
+              button('menu-button', l10n.menuButton, onMenu),
             ],
           ),
         ],
       ),
     );
   }
-}
-
-/// The target points of the match. They move to the scores of the rounds
-/// with story 5 of E05.
-class _Target extends StatelessWidget {
-  const _Target({required this.controller});
-
-  final MatchController controller;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    AppLocalizations.of(context).scoreTarget(controller.view.targetPoints),
-    key: const Key('score-target'),
-    style: tableText.copyWith(fontSize: 14, height: 1.2),
-  );
 }

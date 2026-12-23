@@ -637,9 +637,9 @@ void main() {
     'seat-2-count',
     'seat-3-count',
     'score-totals',
-    'score-target',
     'tricks-button',
-    'leave',
+    'scores-button',
+    'menu-button',
     'hand',
   ];
 
@@ -684,8 +684,7 @@ void main() {
                 'pass',
                 'play',
               ], '$trick from seat $first');
-              await tester.tap(byKey('leave'));
-              await tester.pumpAndSettle();
+              await leaveMatch(tester);
             }
           }
         });
@@ -757,8 +756,7 @@ void main() {
             'dragon-1',
             'dragon-3',
           ], '$cards');
-          await tester.tap(byKey('leave'));
-          await tester.pumpAndSettle();
+          await leaveMatch(tester);
         }
       });
 
@@ -844,43 +842,45 @@ void main() {
           expect(rect.width, greaterThanOrEqualTo(16), reason: '$card');
         }
 
-        // Part 2: the list is beside the overview and shows the newest
-        // trick first; the older ones come with scrolling.
-        final list = tester.getRect(byKey('tricks-list'));
+        // Part 2: the trick is beside the overview, and the buttons are in
+        // reach for each trick.
         final overview = tester.getRect(byKey('overview'));
-        expect(list.overlaps(overview), isFalse);
-        expect(panel.expandToInclude(list), panel, reason: '$list');
-        expect(panel.expandToInclude(overview), panel, reason: '$overview');
-        expect(byKey('trick-row-23-taken').hitTestable(), findsOneWidget);
-        await tester.dragUntilVisible(
-          byKey('trick-row-1'),
-          byKey('tricks-list'),
-          const Offset(0, 120),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        // The trick with 6 plays of 14 cards: each play inside the list.
+        for (var number = 23; number >= 1; number--) {
+          final trick = 'trick $number';
+          final title = tester.getRect(byKey('look-title'));
+          expect(title.overlaps(overview), isFalse, reason: trick);
+          final taken = tester.getRect(byKey('look-taken'));
+          expect(panel.expandToInclude(taken), panel, reason: trick);
+          expect(taken.right, lessThanOrEqualTo(overview.left), reason: trick);
+          final plays = number == 1 ? 6 : (number == 2 ? 1 : 2);
+          for (var play = 1; play <= plays; play++) {
+            final rect = tester.getRect(byKey('look-play-$play'));
+            expect(rect.left, greaterThanOrEqualTo(panel.left), reason: trick);
+            expect(rect.right, lessThanOrEqualTo(overview.left), reason: trick);
+          }
+          if (number < 23) {
+            expect(byKey('look-forward').hitTestable(), findsOneWidget);
+          }
+          if (number == 1) break;
+          expect(byKey('look-back').hitTestable(), findsOneWidget);
+          await tester.tap(byKey('look-back'));
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: trick);
+        }
+        // The trick with 6 plays of 14 cards.
+        expect(byKey('look-back'), findsNothing);
         for (var play = 1; play <= 6; play++) {
-          final rect = tester.getRect(byKey('trick-row-1-play-$play'));
-          expect(rect.left, greaterThanOrEqualTo(list.left), reason: '$play');
-          expect(rect.right, lessThanOrEqualTo(list.right), reason: '$play');
           expect(
             find.descendant(
-              of: byKey('trick-row-1-play-$play'),
+              of: byKey('look-play-$play'),
               matching: find.byType(CardFace),
             ),
             findsNWidgets(14),
           );
         }
-        for (final key in ['trick-row-1-taken', 'trick-row-3-taken']) {
-          await tester.dragUntilVisible(
-            byKey(key).hitTestable(),
-            byKey('tricks-list'),
-            const Offset(0, -40),
-          );
-          final text = tester.renderObject<RenderParagraph>(byKey(key));
-          expect(text.didExceedMaxLines, isFalse, reason: key);
-        }
+        await tester.ensureVisible(byKey('look-play-6'));
+        await tester.pump();
+        expect(byKey('look-play-6').hitTestable(), findsOneWidget);
 
         // The way back is in reach.
         expect(byKey('tricks-close').hitTestable(), findsOneWidget);
@@ -919,8 +919,7 @@ void main() {
       for (final card in ['Mah', '2j', '3s', '4p', 'Phx']) {
         await tapHandCard(tester, card);
       }
-      await tester.tap(find.byKey(const Key('leave')));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
       expect(tester.takeException(), isNull);
     }
   });
@@ -939,8 +938,7 @@ void main() {
         expect(find.byType(CardFace), findsNWidgets(13));
         expect(tester.takeException(), isNull);
       }
-      await tester.tap(find.byKey(const Key('leave')));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
     }
     // The name of a card is its label for a screen reader.
     await pumpMatch(tester, seatView(hand: 'Dog 7j Kr Dra', turn: 1));

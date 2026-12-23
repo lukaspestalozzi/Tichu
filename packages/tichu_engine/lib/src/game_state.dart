@@ -297,6 +297,65 @@ final class RoundResult {
       'doubleVictory: $doubleVictory)';
 }
 
+/// One finished round of the match, for the table of the scores. Immutable.
+final class FinishedRound {
+  const FinishedRound({
+    required this.score,
+    required this.calls,
+    required this.first,
+  });
+
+  /// Reads the JSON form that [toJson] writes.
+  ///
+  /// Throws a [FormatException] for malformed input.
+  factory FinishedRound.fromJson(Object? json) {
+    const what = 'finished round';
+    final object = JsonObject(json, what);
+    return FinishedRound(
+      score: _teamPoints(object, 'score'),
+      calls: jsonListOf(
+        object.value('calls'),
+        '$what.calls',
+        (json, what) => jsonEnum(json, TichuCall.values, what),
+        length: seatCount,
+      ),
+      first: object.integer('first', min: 0, max: seatCount - 1),
+    );
+  }
+
+  /// What the round added to the total of each team.
+  final List<int> score;
+
+  /// The call of each seat.
+  final List<TichuCall> calls;
+
+  /// The seat that finished first: its call was made, every other call
+  /// failed.
+  final int first;
+
+  /// The JSON form of the round.
+  Map<String, Object?> toJson() => {
+    'score': [...score],
+    'calls': [for (final call in calls) call.name],
+    'first': first,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FinishedRound &&
+      other.first == first &&
+      listEquals(other.score, score) &&
+      listEquals(other.calls, calls);
+
+  @override
+  int get hashCode => Object.hash(first, listHash(score), listHash(calls));
+
+  @override
+  String toString() =>
+      'FinishedRound($score, calls: ${calls.map((c) => c.name).toList()}, '
+      'first: seat $first)';
+}
+
 /// The complete state of a match at one moment. Immutable.
 ///
 /// Only `apply` makes a next state in a match. The constructor and
@@ -310,6 +369,7 @@ final class GameState {
     required this.hands,
     this.roundIndex = 0,
     this.totals = const [0, 0],
+    this.rounds = const [],
     this.grandTichuDecided = const [false, false, false, false],
     this.calls = const [
       TichuCall.none,
@@ -349,6 +409,11 @@ final class GameState {
       setup: MatchSetup._read(JsonObject(object.value('setup'), '$what.setup')),
       roundIndex: object.integer('roundIndex', min: 0),
       totals: _teamPoints(object, 'totals'),
+      rounds: jsonListOf(
+        object.value('rounds'),
+        '$what.rounds',
+        (json, _) => FinishedRound.fromJson(json),
+      ),
       phase: object.enumValue('phase', Phase.values),
       hands: seats('hands', cardsFromJson),
       grandTichuDecided: seats('grandTichuDecided', jsonBoolean),
@@ -385,6 +450,10 @@ final class GameState {
   /// The match total of each team. At [Phase.roundEnd] and [Phase.matchEnd]
   /// the total includes the score of the round.
   final List<int> totals;
+
+  /// The finished rounds of the match, oldest first. At [Phase.roundEnd]
+  /// and [Phase.matchEnd] the last one is the round that has just ended.
+  final List<FinishedRound> rounds;
 
   final Phase phase;
 
@@ -441,6 +510,7 @@ final class GameState {
     'setup': setup._fields(),
     'roundIndex': roundIndex,
     'totals': [...totals],
+    'rounds': [for (final round in rounds) round.toJson()],
     'phase': phase.name,
     'hands': [for (final hand in hands) cardsToJson(hand)],
     'grandTichuDecided': [...grandTichuDecided],
@@ -472,6 +542,7 @@ final class GameState {
     MatchSetup? setup,
     int? roundIndex,
     List<int>? totals,
+    List<FinishedRound>? rounds,
     Phase? phase,
     List<List<Card>>? hands,
     List<bool>? grandTichuDecided,
@@ -490,6 +561,7 @@ final class GameState {
     setup: setup ?? this.setup,
     roundIndex: roundIndex ?? this.roundIndex,
     totals: totals ?? this.totals,
+    rounds: rounds ?? this.rounds,
     phase: phase ?? this.phase,
     hands: hands ?? this.hands,
     grandTichuDecided: grandTichuDecided ?? this.grandTichuDecided,
@@ -516,6 +588,7 @@ final class GameState {
       other.wish == wish &&
       other.result == result &&
       listEquals(other.totals, totals) &&
+      listEquals(other.rounds, rounds) &&
       listEquals(other.grandTichuDecided, grandTichuDecided) &&
       listEquals(other.calls, calls) &&
       listEquals(other.trick, trick) &&
@@ -536,6 +609,7 @@ final class GameState {
     wish,
     result,
     listHash(totals),
+    listHash(rounds),
     listHash(grandTichuDecided),
     listHash(calls),
     listHash(trick),
@@ -555,7 +629,8 @@ final class GameState {
       'tricks: $tricks, '
       'wish: $wish, calls: ${calls.map((c) => c.name).toList()}, '
       'grandTichuDecided: $grandTichuDecided, exchanges: $exchanges, '
-      'finishOrder: $finishOrder, totals: $totals, result: $result, '
+      'finishOrder: $finishOrder, totals: $totals, rounds: $rounds, '
+      'result: $result, '
       'readyForNextRound: $readyForNextRound, $setup)';
 }
 

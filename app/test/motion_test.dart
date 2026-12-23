@@ -72,7 +72,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: MatchScreen(session: FakeGameSession(sessionView(beaten))),
+        home: MatchScreen(
+          session: FakeGameSession(sessionView(beaten)),
+          onPlayAgain: (_) {},
+        ),
       ),
     );
     await tester.pump();

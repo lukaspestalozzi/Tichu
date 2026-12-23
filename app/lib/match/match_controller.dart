@@ -171,10 +171,6 @@ class MatchController extends ChangeNotifier {
     return {for (var i = 0; i < received.length; i++) received[i]: i + 1};
   }
 
-  /// The last finished trick of the round, or null. Its last play is the
-  /// last play of the round when the round is over.
-  FinishedTrick? get lastTrick => view.tricks.isEmpty ? null : view.tricks.last;
-
   /// Every card that a seat has played in this round: the cards of the
   /// finished tricks and of the open trick. All of them lay face up.
   Set<Card> get playedCards => {

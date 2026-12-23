@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 
@@ -6,12 +8,14 @@ import '../look.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
 import 'seat_panel.dart';
+import 'sheet.dart';
 import 'styles.dart';
+import 'table_layout.dart';
 import 'texts.dart';
 
 /// Opens the memory helper (E01-REQ-43): all 56 cards with the played ones
-/// marked, and the finished tricks of the round. The player closes it and
-/// is back at the table.
+/// marked, and one finished trick of the round. The player closes it and is
+/// back at the table.
 ///
 /// The helper shows what every player at a real table saw: the cards that
 /// were played face up. It reads them from the view of the game session.
@@ -33,8 +37,8 @@ enum OverviewStatus {
   own,
 }
 
-/// The panel of the memory helper: the overview of all cards on the left,
-/// the finished tricks of the round on the right.
+/// The sheet of the memory helper: one finished trick of the round on the
+/// left, "What is still out?" on the right (E05-REQ-39).
 class MemoryHelper extends StatelessWidget {
   const MemoryHelper({super.key, required this.controller});
 
@@ -43,82 +47,72 @@ class MemoryHelper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.15,
-      child: Dialog(
-        key: const Key('tricks-panel'),
-        // A phone in landscape is low: the panel uses most of the screen.
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820, maxHeight: 440),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 6, 8),
-            // The panel follows the match while it is open.
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (context, _) => Column(
+    return ShowSheet(
+      key: const Key('tricks-panel'),
+      closeKey: const Key('tricks-close'),
+      maxWidth: 700,
+      // The sheet follows the match while it is open.
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, constraints) {
+            final overview = (constraints.maxWidth * 0.55).clamp(270.0, 380.0);
+            return SizedBox(
+              height: 300,
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 18,
                 children: [
+                  Expanded(child: _TrickLook(controller: controller)),
                   SizedBox(
-                    height: 34,
-                    child: Row(
+                    width: overview,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 6,
                       children: [
-                        Expanded(
-                          child: Text(
-                            l10n.tricksTitle,
-                            style: strongText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            right: ShowSheet.cross,
                           ),
+                          child: _Title(l10n.overviewTitle),
                         ),
-                        TextButton(
-                          key: const Key('tricks-close'),
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: Text(l10n.tricksClose),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            child: CardOverview(
+                              controller: controller,
+                              width: overview,
+                            ),
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final overview = (constraints.maxWidth * 0.52).clamp(
-                          270.0,
-                          400.0,
-                        );
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: overview,
-                              child: SingleChildScrollView(
-                                child: CardOverview(
-                                  controller: controller,
-                                  width: overview,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(child: _TrickList(controller: controller)),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
                 ],
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
+class _Title extends StatelessWidget {
+  const _Title(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: Text(text, style: Theme.of(context).textTheme.titleLarge),
+  );
+}
+
 /// All 56 cards in a fixed order: one row for each suit from 2 to Ace, and
-/// a row with the 4 special cards. A played card is struck through and
-/// grey; a card in the hand of the player has a coloured frame; every
-/// other card is plain.
+/// a row with the 4 special cards. A played card is pale; a card in the
+/// hand of the player lies on yellow; every other card is plain.
 class CardOverview extends StatelessWidget {
   const CardOverview({
     super.key,
@@ -192,8 +186,9 @@ class CardOverview extends StatelessWidget {
         Row(
           children: [
             const SizedBox(width: _labelWidth),
-            for (final card in _specialCards)
-              cell(card, (width - _labelWidth) / _specialCards.length),
+            // "Mah Jong" is the longest name.
+            for (final (index, card) in _specialCards.indexed)
+              cell(card, (width - _labelWidth) * (index == 0 ? 0.31 : 0.23)),
           ],
         ),
         const SizedBox(height: 6),
@@ -215,7 +210,7 @@ class CardOverview extends StatelessWidget {
   }
 }
 
-/// One mark of the overview with its meaning.
+/// One mark of the overview with its meaning, drawn in the mark.
 class _Legend extends StatelessWidget {
   const _Legend({required this.status, required this.text});
 
@@ -223,21 +218,27 @@ class _Legend extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      ExcludeSemantics(
-        child: SizedBox(
-          width: 20,
-          height: 20,
-          child: OverviewCard(card: const Card(0), status: status),
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: _ground(status),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        text,
+        style: smallText.copyWith(
+          color: status == OverviewStatus.played ? _pale(Look.ink) : Look.ink,
         ),
       ),
-      const SizedBox(width: 4),
-      Text(text, style: smallText),
-    ],
+    ),
   );
 }
+
+BoxDecoration _ground(OverviewStatus status) => BoxDecoration(
+  color: status == OverviewStatus.own ? Look.ownHand : null,
+  borderRadius: const BorderRadius.all(Radius.circular(3)),
+);
+
+Color _pale(Color colour) =>
+    Color.lerp(Look.paper, colour, colour == Look.ink ? 0.5 : 0.3)!;
 
 /// One card of the overview: its rank in the colour of its suit, or the
 /// name of a special card, with the mark of its [status].
@@ -250,16 +251,9 @@ class OverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
     final suit = card.suit;
     final name = cardName(l10n, card);
-    final played = status == OverviewStatus.played;
-    final own = status == OverviewStatus.own;
-    final colour = played
-        ? Look.edgeDark
-        : suit == null
-        ? Look.ink
-        : suitColor(suit);
+    final colour = suit == null ? Look.ink : suitColor(suit);
     return Semantics(
       label: switch (status) {
         OverviewStatus.plain => name,
@@ -268,22 +262,7 @@ class OverviewCard extends StatelessWidget {
       },
       excludeSemantics: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: played
-              ? Look.paper
-              : own
-              ? colors.primaryContainer
-              : Look.paper,
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(
-            color: own
-                ? colors.primary
-                : played
-                ? Look.line
-                : Look.edgeDark,
-            width: own ? 2 : 1,
-          ),
-        ),
+        decoration: _ground(status),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 1),
           child: FittedBox(
@@ -293,14 +272,10 @@ class OverviewCard extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               style: TextStyle(
-                fontFamily: Look.font,
-                fontSize: 14,
+                fontFamily: suit == null ? Look.font : Look.brush,
+                fontSize: suit == null ? 16 : 18,
                 height: 1.1,
-                fontWeight: FontWeight.w700,
-                color: colour,
-                decoration: played ? TextDecoration.lineThrough : null,
-                decorationColor: Look.edgeDark,
-                decorationThickness: 2,
+                color: status == OverviewStatus.played ? _pale(colour) : colour,
               ),
             ),
           ),
@@ -310,117 +285,131 @@ class OverviewCard extends StatelessWidget {
   }
 }
 
-/// The finished tricks of the round, oldest first: each play with its seat
-/// and its cards, and the seat that took the trick. The list starts at its
-/// end, with the newest trick in sight.
-class _TrickList extends StatefulWidget {
-  const _TrickList({required this.controller});
+/// One finished trick of the round: each play with its cards and its seat,
+/// the oldest first, and who took the trick. It opens with the last
+/// finished trick; the buttons go one trick back and forward.
+class _TrickLook extends StatefulWidget {
+  const _TrickLook({required this.controller});
 
   final MatchController controller;
 
   @override
-  State<_TrickList> createState() => _TrickListState();
+  State<_TrickLook> createState() => _TrickLookState();
 }
 
-class _TrickListState extends State<_TrickList> {
-  final ScrollController _scroll = ScrollController();
-
-  /// The number of tricks that the list showed at its last jump to the end.
-  int _shown = -1;
-
-  /// Brings the newest trick into sight: when the helper opens, and when a
-  /// trick ends while it is open.
-  void _followTricks(int count) {
-    if (count == _shown) return;
-    _shown = count;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
+class _TrickLookState extends State<_TrickLook> {
+  /// The index of the trick that the player went back to, or null for the
+  /// last finished trick.
+  int? _index;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final controller = widget.controller;
     final tricks = controller.view.tricks;
-    _followTricks(tricks.length);
     if (tricks.isEmpty) {
       return Center(
         child: Text(
           l10n.tricksEmpty,
           key: const Key('tricks-empty'),
-          style: smallText,
+          style: sheetText,
           textAlign: TextAlign.center,
         ),
       );
     }
-    String seat(int seat) => seatText(l10n, controller.positionOf(seat));
+    final last = tricks.length - 1;
+    final index = math.min(_index ?? last, last);
+    final trick = tricks[index];
+    final points = trick.cards.fold(0, (sum, card) => sum + card.points);
+
+    Widget step(String key, String text, int to) => Flexible(
+      child: SizedBox(
+        height: TableLayout.buttonHeight,
+        child: OutlinedButton(
+          key: Key(key),
+          onPressed: () => setState(() => _index = to == last ? null : to),
+          child: FittedBox(fit: BoxFit.scaleDown, child: Text(text)),
+        ),
+      ),
+    );
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = constraints.maxWidth >= 330 ? 26.0 : 22.0;
-        return Scrollbar(
-          controller: _scroll,
-          thumbVisibility: true,
-          child: SingleChildScrollView(
-            key: const Key('tricks-list'),
-            controller: _scroll,
-            padding: const EdgeInsets.only(right: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var i = 0; i < tricks.length; i++)
-                  Padding(
-                    key: Key('trick-row-${i + 1}'),
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            Text(l10n.trickNumber(i + 1), style: strongText),
-                            Text(
-                              l10n.trickTakenBy(seat(tricks[i].takenBy)),
-                              key: Key('trick-row-${i + 1}-taken'),
-                              style: smallText,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 3,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            for (final (j, play) in tricks[i].plays.indexed)
-                              Row(
-                                key: Key('trick-row-${i + 1}-play-${j + 1}'),
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(seat(play.seat), style: smallText),
-                                  const SizedBox(width: 3),
-                                  CardFan(
-                                    cards: cardsInPlayOrder(play.combination),
-                                    cardWidth: cardWidth,
-                                    // The name of the seat keeps its room.
-                                    maxWidth: constraints.maxWidth - 70,
+        final cardWidth = constraints.maxWidth >= 260 ? 46.0 : 38.0;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            _Title(l10n.trickNumber(index + 1), key: const Key('look-title')),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Flexible(
+                    child: SingleChildScrollView(
+                      // Each trick starts at its first play.
+                      key: ValueKey('look-$index'),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final (i, play) in trick.plays.indexed)
+                            Column(
+                              key: Key('look-play-${i + 1}'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CardFan(
+                                  cards: cardsInPlayOrder(play.combination),
+                                  cardWidth: cardWidth,
+                                  maxWidth: constraints.maxWidth,
+                                ),
+                                Text(
+                                  seatText(
+                                    l10n,
+                                    controller.positionOf(play.seat),
                                   ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      ],
+                                  style: smallText,
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
+                  ),
+                  Text(
+                    l10n.lookedTrick(
+                      trickText(l10n, trick, controller.positionOf),
+                      l10n.trickPoints(points),
+                    ),
+                    key: const Key('look-taken'),
+                    style: resultText,
+                  ),
+                ],
+              ),
+            ),
+            // Each button has its own end: a tap after the first trick does
+            // not go forward again.
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (index > 0)
+                  step(
+                    'look-back',
+                    '\u2039 ${l10n.trickNumber(index)}',
+                    index - 1,
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (index < last)
+                  step(
+                    'look-forward',
+                    '${l10n.trickNumber(index + 2)} \u203a',
+                    index + 1,
                   ),
               ],
             ),
-          ),
+          ],
         );
       },
     );

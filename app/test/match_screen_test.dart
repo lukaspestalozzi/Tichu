@@ -129,9 +129,9 @@ void main() {
       // Seat 3 passed on the Kings: its own pair still lies in front of it.
       expect(playAtSeat(tester, 3), ['Js', 'Jp']);
 
-      // The score line: both totals, the target and the open wish.
-      expect(textOf(tester, 'score-totals'), '320 : -180');
-      expect(textOf(tester, 'score-target'), 'Target 1000');
+      // The score line: both totals and the open wish; the scores have the target.
+      expect(textOf(tester, 'score-totals'), '320 : \u2212180');
+      expect(await targetText(tester), 'Target 1000');
       expect(textOf(tester, 'score-wish'), 'Wish: Q');
       expect(find.text('Round 4'), findsOneWidget);
 
@@ -170,8 +170,7 @@ void main() {
       expect(anyNamed(), isFalse);
 
       // No name before the cards change hands either.
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
       await pumpMatch(tester, seatView(phase: Phase.exchange, hand: fullHand));
       expect(anyNamed(), isFalse);
     });
@@ -502,8 +501,8 @@ void main() {
       expect(textOf(tester, 'after-trick'), 'Left: played the Dog');
     });
 
-    testWidgets('E01-REQ-34: the last play of a round shows with the '
-        'result, from the finished tricks', (tester) async {
+    testWidgets('E05-REQ-42: the result of a round shows no played card, '
+        'and its button "Tricks" opens the last trick', (tester) async {
       final session = await pumpMatch(
         tester,
         seatView(hand: '2j', turn: 2, trick: [trickPlay(1, '5s 5j')]),
@@ -512,37 +511,6 @@ void main() {
         finishedTrick([trickPlay(3, 'As')]),
         finishedTrick([trickPlay(1, '5s 5j'), trickPlay(2, 'Ks Kp')]),
       ];
-      final end = seatView(
-        phase: Phase.roundEnd,
-        hand: '2j',
-        cardCounts: [1, 0, 0, 0],
-        finishOrder: [1, 3, 2],
-        tricks: tricks,
-        result: const RoundResult(
-          cardPoints: [40, 60],
-          callPoints: [0, 0],
-          doubleVictory: false,
-        ),
-        totals: [40, 60],
-      );
-      session.publish(sessionView(end));
-      await trickGoes(tester);
-      expect(textOf(tester, 'last-play-seat'), 'Last play: Partner');
-      expect(
-        tester
-            .widgetList<CardFace>(
-              find.descendant(
-                of: byKey('last-play'),
-                matching: find.byType(CardFace),
-              ),
-            )
-            .map((face) => '${face.card}'),
-        ['Ks', 'Kp'],
-      );
-      // The line after a trick belongs to the table, not to the result.
-      expect(byKey('after-trick'), findsNothing);
-
-      // The bots are ready for the next round: the play stays in sight.
       session.publish(
         sessionView(
           seatView(
@@ -551,45 +519,36 @@ void main() {
             cardCounts: [1, 0, 0, 0],
             finishOrder: [1, 3, 2],
             tricks: tricks,
-            result: end.result,
+            result: const RoundResult(
+              cardPoints: [40, 60],
+              callPoints: [0, 0],
+              doubleVictory: false,
+            ),
             totals: [40, 60],
-            readyForNextRound: [false, true, false, false],
           ),
         ),
       );
+      // The last trick still lies there: the totals are those before it.
       await tester.pump();
-      expect(textOf(tester, 'last-play-seat'), 'Last play: Partner');
-
-      // A new round: nothing of the old one.
-      session.publish(
-        sessionView(
-          seatView(
-            phase: Phase.grandTichu,
-            hand: '2j 3j',
-            roundIndex: 1,
-            grandTichuDecided: const [false, true, true, true],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(byKey('last-play'), findsNothing);
+      expect(byKey('result'), findsNothing);
+      expect(textOf(tester, 'score-totals'), '0 : 0');
+      await trickGoes(tester);
+      expect(byKey('result'), findsOneWidget);
+      expect(find.byType(CardFace), findsNothing);
+      // The line after a trick belongs to the table, not to the result.
       expect(byKey('after-trick'), findsNothing);
+
+      await tester.tap(byKey('tricks-button'));
+      await tester.pumpAndSettle();
+      expect(
+        textOf(tester, 'look-taken'),
+        'Partner: took the trick, 30 points',
+      );
     });
 
-    testWidgets('E01-REQ-34: the result shows the last play also when the '
-        'screen starts at the end of a round, as after a resume, and at the '
-        'end of a match', (tester) async {
-      const result = RoundResult(
-        cardPoints: [75, 25],
-        callPoints: [0, 0],
-        doubleVictory: false,
-      );
-      // The round ended with a Dragon trick that seat 1 gave to the player.
-      final tricks = [
-        finishedTrick([trickPlay(2, 'Dog')]),
-        finishedTrick([trickPlay(0, 'Qj Qs'), trickPlay(1, '2j 2s 2p 2r')]),
-        finishedTrick([trickPlay(3, 'As'), trickPlay(1, 'Dra')], takenBy: 0),
-      ];
+    testWidgets('E05-REQ-42: no played card also when the screen starts at '
+        'the end of a round, as after a resume, and at the end of a match; '
+        'both lead home', (tester) async {
       for (final phase in [Phase.roundEnd, Phase.matchEnd]) {
         await pumpMatch(
           tester,
@@ -598,27 +557,25 @@ void main() {
             hand: '2j',
             cardCounts: [1, 0, 0, 0],
             finishOrder: [2, 3, 1],
-            tricks: tricks,
-            result: result,
+            tricks: [
+              finishedTrick([
+                trickPlay(3, 'As'),
+                trickPlay(1, 'Dra'),
+              ], takenBy: 0),
+            ],
+            result: const RoundResult(
+              cardPoints: [75, 25],
+              callPoints: [0, 0],
+              doubleVictory: false,
+            ),
             totals: phase == Phase.matchEnd ? [1075, 25] : [75, 25],
           ),
         );
-        expect(textOf(tester, 'last-play-seat'), 'Last play: Right');
-        expect(
-          tester
-              .widget<CardFace>(
-                find.descendant(
-                  of: byKey('last-play'),
-                  matching: find.byType(CardFace),
-                ),
-              )
-              .card,
-          Card.dragon,
-        );
-        await tester.tap(
-          byKey(phase == Phase.matchEnd ? 'back-home' : 'leave'),
-        );
+        expect(byKey('result'), findsOneWidget);
+        expect(find.byType(CardFace), findsNothing);
+        await tester.tap(byKey('back-home'));
         await tester.pumpAndSettle();
+        expect(find.byType(MatchScreen), findsNothing);
       }
     });
   });
@@ -1333,14 +1290,13 @@ void main() {
       expect(textOf(tester, 'winner'), 'Your team wins the match');
       expect(textOf(tester, 'total-own'), '1040');
       expect(textOf(tester, 'total-other'), '615');
-      expect(textOf(tester, 'score-totals'), '1040 : 615');
       // The result of the last round.
       expect(textOf(tester, 'card-points-own'), '200');
       expect(textOf(tester, 'card-points-other'), '0');
       expect(textOf(tester, 'call-points-own'), '100');
-      expect(textOf(tester, 'call-points-other'), '-200');
+      expect(textOf(tester, 'call-points-other'), '\u2212200');
       expect(textOf(tester, 'round-own'), '300');
-      expect(textOf(tester, 'round-other'), '-200');
+      expect(textOf(tester, 'round-other'), '\u2212200');
       expect(textOf(tester, 'double-victory'), 'Double victory for your team');
       expect(textOf(tester, 'call-result-0'), 'You: Tichu made');
       expect(textOf(tester, 'call-result-3'), 'Left: Grand Tichu failed');
@@ -1400,13 +1356,13 @@ void main() {
           roundIndex: 2,
         ),
       );
-      expect(find.text('Result of round 3'), findsOneWidget);
+      expect(find.text('Round 3'), findsOneWidget);
       expect(byKey('winner'), findsNothing);
       expect(textOf(tester, 'card-points-own'), '35');
       expect(textOf(tester, 'card-points-other'), '65');
-      expect(textOf(tester, 'round-own'), '-265');
+      expect(textOf(tester, 'round-own'), '\u2212265');
       expect(textOf(tester, 'round-other'), '165');
-      expect(textOf(tester, 'total-own'), '-265');
+      expect(textOf(tester, 'total-own'), '\u2212265');
       expect(textOf(tester, 'total-other'), '165');
       expect(textOf(tester, 'call-result-0'), 'You: Tichu failed');
       expect(textOf(tester, 'call-result-1'), 'Right: Tichu made');
@@ -1414,7 +1370,7 @@ void main() {
       expect(byKey('call-result-3'), findsNothing);
       expect(byKey('double-victory'), findsNothing);
       expect(byKey('next-round'), findsOneWidget);
-      expect(byKey('back-home'), findsNothing);
+      expect(byKey('play-again'), findsNothing);
     });
 
     testWidgets('a double victory of the other team', (tester) async {
@@ -1466,7 +1422,7 @@ void main() {
       expect(textOf(tester, 'seat-1-call'), 'Grosses Tichu');
       expect(isAtTurn(tester, 0), isTrue);
       expect(textOf(tester, 'score-totals'), '100 : 200');
-      expect(textOf(tester, 'score-target'), 'Ziel 1000');
+      expect(await targetText(tester), 'Ziel 1000');
       // The Jack is "B" (Bube) on a German card.
       expect(textOf(tester, 'score-wish'), 'Wunsch: B');
       expect(find.text('Spielen'), findsOneWidget);
@@ -1553,7 +1509,8 @@ void main() {
       expect(byKey('pass'), findsNothing);
       expect(byKey('play'), findsNothing);
       // The way back to the home screen stays.
-      expect(byKey('leave'), findsOneWidget);
+      await leaveMatch(tester);
+      expect(byKey('new-match'), findsOneWidget);
     });
   });
 
@@ -1564,7 +1521,7 @@ void main() {
         tester,
         seatView(hand: fullHand, turn: 1),
       );
-      await tapButton(tester, 'leave');
+      await leaveMatch(tester);
       // The match is saved, so the app does not ask.
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(MatchScreen), findsNothing);
