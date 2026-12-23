@@ -3,7 +3,7 @@ title: 'The search bot beats the heuristic bot in simulation'
 type: feature
 ticket: '3'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '417455ed555fde974c24110c1dc039cb0fac5b02'
 route: full
 route_source: auto

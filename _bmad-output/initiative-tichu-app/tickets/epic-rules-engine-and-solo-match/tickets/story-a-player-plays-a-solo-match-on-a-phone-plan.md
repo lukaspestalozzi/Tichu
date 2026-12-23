@@ -3,7 +3,7 @@ title: 'A player plays a solo match on a phone'
 type: feature
 ticket: '3'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '4ab35eafabc1ea208183aaf2b201449c6201310b'
 route: full
 route_source: auto

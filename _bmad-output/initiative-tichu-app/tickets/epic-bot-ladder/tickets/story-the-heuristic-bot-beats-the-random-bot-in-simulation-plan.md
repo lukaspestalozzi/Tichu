@@ -3,7 +3,7 @@ title: 'The heuristic bot beats the random bot in simulation'
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: 'd077d05ec5cf642fa6410d87be208a9eab74f9ca'
 route: full
 route_source: auto

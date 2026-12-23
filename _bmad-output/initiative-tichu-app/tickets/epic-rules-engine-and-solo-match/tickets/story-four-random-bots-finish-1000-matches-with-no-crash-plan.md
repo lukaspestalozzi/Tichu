@@ -3,7 +3,7 @@ title: 'Four random bots finish 1,000 matches with no crash'
 type: feature
 ticket: '2'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: 'ec9492752a91fea7e375279758ab35cf159da052'
 route: full
 route_source: auto

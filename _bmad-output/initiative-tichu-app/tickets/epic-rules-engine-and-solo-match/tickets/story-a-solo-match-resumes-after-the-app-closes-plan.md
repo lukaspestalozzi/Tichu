@@ -3,7 +3,7 @@ title: 'A solo match resumes after the app closes'
 type: feature
 ticket: '4'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '7250b1c1d519ab04afca0b528123d8604e667512'
 route: full
 route_source: auto

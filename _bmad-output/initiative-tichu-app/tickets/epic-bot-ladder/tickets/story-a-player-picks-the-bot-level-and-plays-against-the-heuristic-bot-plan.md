@@ -3,7 +3,7 @@ title: 'A player picks the bot level and plays against the heuristic bot'
 type: feature
 ticket: '2'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'fd37bbf414bf2020fa768383d5795cba060c68ee'
 route: full
 route_source: auto

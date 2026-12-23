@@ -3,7 +3,7 @@ title: 'A round of Tichu plays out under the rules'
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '708aee6fce4db395792e22316033659f79ec5a9b'
 route: full
 route_source: auto

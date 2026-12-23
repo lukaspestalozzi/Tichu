@@ -3,7 +3,7 @@ title: 'The search bots play on the phone within their time budget'
 type: feature
 ticket: '4'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '6d07f8232e16ee6e97c5dcd8ebceb1fda80c5d0f'
 route: full
 route_source: auto
