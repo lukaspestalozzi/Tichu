@@ -19,6 +19,22 @@ final class BotLevel {
     this.budget,
   });
 
+  /// The level of the bot with the specification [spec], with its limits.
+  /// [levels] are the levels that the app offers: one of them must have the
+  /// level number and the bot of [spec].
+  factory BotLevel.of(BotSpec spec, List<BotLevel> levels) => BotLevel(
+    level: spec.level,
+    botId: spec.botId,
+    plays: levels
+        .firstWhere(
+          (level) => level.level == spec.level && level.botId == spec.botId,
+        )
+        .plays,
+    information: spec.information,
+    deals: spec.playouts,
+    budget: spec.budget,
+  );
+
   /// The place of the level on the ladder of bot levels: the `level` of the
   /// bot specification that a match seats for it.
   final int level;

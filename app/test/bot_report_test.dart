@@ -179,8 +179,8 @@ void main() {
 
   group('E02-REQ-11 bot report', () {
     for (final (locale, report, home) in [
-      ('en', 'Bot report', 'Back to the home screen'),
-      ('de', 'Bot-Bericht', 'Zurück zum Start'),
+      ('en', 'Bot report', 'Home'),
+      ('de', 'Bot-Bericht', 'Zum Start'),
     ]) {
       testWidgets('the match result has the button "$report" beside '
           '"$home"', (tester) async {

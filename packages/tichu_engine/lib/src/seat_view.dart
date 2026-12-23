@@ -16,6 +16,7 @@ final class SeatView {
     required this.targetPoints,
     required this.roundIndex,
     required this.totals,
+    required this.rounds,
     required this.phase,
     required this.hand,
     required this.cardCounts,
@@ -44,6 +45,10 @@ final class SeatView {
 
   /// The match total of each team.
   final List<int> totals;
+
+  /// The finished rounds of the match, oldest first, with the round that
+  /// has just ended. Every seat gets the same list.
+  final List<FinishedRound> rounds;
 
   final Phase phase;
 
@@ -117,6 +122,7 @@ final class SeatView {
       other.wish == wish &&
       other.result == result &&
       listEquals(other.totals, totals) &&
+      listEquals(other.rounds, rounds) &&
       listEquals(other.hand, hand) &&
       listEquals(other.cardCounts, cardCounts) &&
       listEquals(other.grandTichuDecided, grandTichuDecided) &&
@@ -142,6 +148,7 @@ final class SeatView {
     wish,
     result,
     listHash(totals),
+    listHash(rounds),
     listHash(hand),
     listHash(cardCounts),
     listHash(grandTichuDecided),
@@ -171,6 +178,7 @@ SeatView viewFor(GameState state, int seat) {
     targetPoints: state.setup.targetPoints,
     roundIndex: state.roundIndex,
     totals: state.totals,
+    rounds: state.rounds,
     phase: state.phase,
     hand: state.hands[seat],
     cardCounts: List<int>.unmodifiable([

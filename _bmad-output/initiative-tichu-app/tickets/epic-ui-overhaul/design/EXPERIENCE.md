@@ -55,10 +55,10 @@ A seat shows its name, a small card back with the number of cards, its call, and
 | Before a Tichu call | 4-calls | A sheet with the 100 points to win or lose. |
 | Wish | 4-calls | A sheet with 13 ranks and "No wish". |
 | Phoenix | none | A sheet as for the wish, with the two readings. |
-| Tricks | 5-look-up | Opens with the last trick. A button goes one trick back. Beside it "What is still out?". |
+| Tricks | 5-look-up | Opens with the last trick. One button goes one trick back, one goes forward again. Beside it "What is still out?". |
 | Scores | 5-look-up | One row for each round with both teams and the calls, then the total and the target. |
 | Seat | 5-look-up | A small sheet beside the seat. A tap anywhere closes it. |
-| Round result, match result | 6-results | Points, calls, total. No cards. |
+| Round result, match result | 6-results | Points, calls, total. No cards. Below a round result: Home, Tricks and Next round. Below a match result: Bot report, Home and Play again. |
 | Bot report | 6-results | A sheet over the match result. |
 | Menu | none | A sheet with Continue and Leave the match. |
 

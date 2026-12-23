@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu_table/tichu_table.dart' show GameSession;
+import 'package:tichu_table/tichu_table.dart'
+    show BotHolder, GameSession, SessionView;
 
 import 'app.dart';
 import 'bot_levels.dart';
@@ -60,12 +61,28 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The target points of the last "Start match", kept in the same way.
   int _targetPoints = soloTargetPoints;
 
-  void _open(GameSession session) {
-    Navigator.of(context).push(
+  void _open(GameSession session) =>
+      Navigator.of(context).push(_match(session));
+
+  MaterialPageRoute<void> _match(GameSession session) =>
       MaterialPageRoute<void>(
-        builder: (context) => MatchScreen(session: session),
-      ),
-    );
+        builder: (context) =>
+            MatchScreen(session: session, onPlayAgain: _playAgain),
+      );
+
+  /// A new match with the bots and the target points of the match that has
+  /// [ended] takes the place of its screen (E05-REQ-43). The bots come from
+  /// that match, so it works after "Continue" too.
+  void _playAgain(SessionView ended) {
+    final session = widget.newSession((
+      bots: {
+        for (final (seat, holder) in ended.holders.indexed)
+          if (holder is BotHolder)
+            seat: BotLevel.of(holder.spec, widget.botLevels),
+      },
+      targetPoints: ended.view.targetPoints,
+    ), widget.savedMatch.sink());
+    Navigator.of(context).pushReplacement(_match(session));
   }
 
   void _continue() {

@@ -10,6 +10,17 @@ const TextStyle strongText = TextStyle(
   fontWeight: FontWeight.w700,
 );
 
+/// A row of a table on a sheet, and the row of the total.
+const TextStyle sheetText = TextStyle(fontSize: 16, height: 1.2);
+const TextStyle totalText = TextStyle(
+  fontSize: 19,
+  height: 1.2,
+  fontWeight: FontWeight.w700,
+);
+
+/// What else a result says.
+const TextStyle resultText = TextStyle(fontSize: 15, height: 1.25);
+
 /// A short text on the table, for example "passes".
 const TextStyle tableText = TextStyle(fontSize: 16, height: 1.25);
 

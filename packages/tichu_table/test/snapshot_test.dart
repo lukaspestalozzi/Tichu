@@ -83,7 +83,7 @@ void main() {
       expect(dragonTricksGiven, greaterThan(0));
       // The size of the longest snapshot, for E03 (spine: Assumptions).
       printOnFailure('longest snapshot: $longest characters');
-      expect(longest, lessThan(4096));
+      expect(longest, lessThan(5120));
     });
 
     test('a snapshot after a change of a seat holder comes back '
@@ -145,7 +145,7 @@ void main() {
         'form and of the game state', () async {
       final json = (await botMatch(1))[40].toJson();
       expect(TableSnapshot.fromJson(throughText(json)), isA<TableSnapshot>());
-      // 1 is the schema version before: no decoder reads it.
+      // No decoder reads the schema version before.
       for (final version in [0, 1, 3, 99, '2', null, 2.5, 2.0]) {
         expect(
           () => TableSnapshot.fromJson(
@@ -154,6 +154,8 @@ void main() {
           throwsFormat,
           reason: 'table form: $version',
         );
+      }
+      for (final version in [0, 1, 2, 4, 99, '3', null, 3.5, 3.0]) {
         expect(
           () => TableSnapshot.fromJson(
             throughText(replaced(json, ['state', 'schemaVersion'], version)),

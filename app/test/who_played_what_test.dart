@@ -273,14 +273,8 @@ void main() {
       expect(playAtSeat(tester, 3), ['Qj', 'Qs', 'Qp', 'Kr', 'Phx']);
       // The same order in the memory helper.
       await openHelper(tester);
-      expect(cardsIn(tester, 'trick-row-1-play-2'), ['9j', 'Phx']);
-      expect(cardsIn(tester, 'trick-row-1-play-3'), [
-        'Mah',
-        '2j',
-        '3s',
-        '4p',
-        '5r',
-      ]);
+      expect(cardsIn(tester, 'look-play-2'), ['9j', 'Phx']);
+      expect(cardsIn(tester, 'look-play-3'), ['Mah', '2j', '3s', '4p', '5r']);
       expect(tester.takeException(), isNull);
     });
   });
@@ -309,64 +303,66 @@ void main() {
       cardCounts: [4, 12, 11, 11],
     );
 
-    testWidgets('the button names the number of finished tricks and opens '
-        'the tricks of the round in order, each play with its seat and '
-        'cards and the seat that took the trick', (tester) async {
-      await pumpMatch(tester, withTricks(count: 2));
+    testWidgets('E05-REQ-39: the button opens the last finished trick, each '
+        'play with its seat and cards and the seat that took the trick; the '
+        'buttons go one trick back and forward', (tester) async {
+      await pumpMatch(tester, withTricks());
       expect(tricksButtonText(tester), 'Tricks');
       expect(byKey('tricks-panel'), findsNothing);
       await openHelper(tester);
-      expect(find.text('Memory helper'), findsOneWidget);
-
-      // Both tricks, the older one first.
-      expect(byKey('trick-row-1'), findsOneWidget);
-      expect(byKey('trick-row-2'), findsOneWidget);
-      expect(byKey('trick-row-3'), findsNothing);
+      expect(find.text('What is still out?'), findsOneWidget);
       expect(byKey('tricks-empty'), findsNothing);
-      expect(
-        tester.getRect(byKey('trick-row-1')).bottom,
-        lessThanOrEqualTo(tester.getRect(byKey('trick-row-2')).top),
-      );
-      expect(
-        find.descendant(
-          of: byKey('trick-row-1'),
-          matching: find.text('Trick 1'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: byKey('trick-row-2'),
-          matching: find.text('Trick 2'),
-        ),
-        findsOneWidget,
-      );
 
-      // Trick 1: 3 plays in order, each with its seat and its cards.
-      String seatOf(String key) => tester
+      String seatOf(int play) => tester
           .widget<Text>(
-            find.descendant(of: byKey(key), matching: find.byType(Text)).first,
+            find
+                .descendant(
+                  of: byKey('look-play-$play'),
+                  matching: find.byType(Text),
+                )
+                .last,
           )
           .data!;
-      expect(seatOf('trick-row-1-play-1'), 'Left');
-      expect(cardsIn(tester, 'trick-row-1-play-1'), ['5j', '5s']);
-      expect(seatOf('trick-row-1-play-2'), 'You');
-      expect(cardsIn(tester, 'trick-row-1-play-2'), ['9j', '9s']);
-      expect(seatOf('trick-row-1-play-3'), 'Right');
-      expect(cardsIn(tester, 'trick-row-1-play-3'), ['Dra']);
-      expect(byKey('trick-row-1-play-4'), findsNothing);
-      expect(
-        tester.getRect(byKey('trick-row-1-play-1')).left,
-        lessThan(tester.getRect(byKey('trick-row-1-play-2')).left),
-      );
-      // The Dragon trick went to the player, not to its winner.
-      expect(textOf(tester, 'trick-row-1-taken'), 'taken by: You');
+
+      // Trick 3, the last one: nothing comes after it.
+      expect(find.text('Trick 3'), findsOneWidget);
+      expect(seatOf(3), 'Left');
+      expect(textOf(tester, 'look-taken'), 'Left: took the trick, 0 points');
+      expect(byKey('look-forward'), findsNothing);
 
       // Trick 2: the led Dog.
-      expect(seatOf('trick-row-2-play-1'), 'Partner');
-      expect(cardsIn(tester, 'trick-row-2-play-1'), ['Dog']);
-      expect(byKey('trick-row-2-play-2'), findsNothing);
-      expect(textOf(tester, 'trick-row-2-taken'), 'taken by: Partner');
+      await tester.tap(byKey('look-back'));
+      await tester.pump();
+      expect(find.text('Trick 2'), findsOneWidget);
+      expect(seatOf(1), 'Partner');
+      expect(cardsIn(tester, 'look-play-1'), ['Dog']);
+      expect(byKey('look-play-2'), findsNothing);
+      expect(textOf(tester, 'look-taken'), 'Partner: played the Dog, 0 points');
+
+      // Trick 1: 3 plays in order, each with its seat and its cards.
+      await tester.tap(byKey('look-back'));
+      await tester.pump();
+      expect(byKey('look-back'), findsNothing);
+      expect(seatOf(1), 'Left');
+      expect(cardsIn(tester, 'look-play-1'), ['5j', '5s']);
+      expect(seatOf(2), 'You');
+      expect(cardsIn(tester, 'look-play-2'), ['9j', '9s']);
+      expect(seatOf(3), 'Right');
+      expect(cardsIn(tester, 'look-play-3'), ['Dra']);
+      expect(byKey('look-play-4'), findsNothing);
+      expect(
+        tester.getRect(byKey('look-play-1')).left,
+        lessThan(tester.getRect(byKey('look-play-2')).left),
+      );
+      // The Dragon trick went to the player, not to its winner.
+      expect(
+        textOf(tester, 'look-taken'),
+        'Dragon trick: Right \u2192 You, 35 points',
+      );
+
+      await tester.tap(byKey('look-forward'));
+      await tester.pump();
+      expect(find.text('Trick 2'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -442,7 +438,7 @@ void main() {
         textOf(tester, 'tricks-empty'),
         'No trick is finished in this round yet.',
       );
-      expect(byKey('trick-row-1'), findsNothing);
+      expect(byKey('look-title'), findsNothing);
       expect(overviewCards(tester, OverviewStatus.played), {'Qj', 'Qs'});
       expect(overviewCards(tester, OverviewStatus.own), hasLength(4));
     });
@@ -467,7 +463,7 @@ void main() {
         'the helper follows the match while it is open', (tester) async {
       final session = await pumpMatch(tester, withTricks(count: 2));
       await openHelper(tester);
-      expect(byKey('trick-row-3'), findsNothing);
+      expect(find.text('Trick 2'), findsOneWidget);
       expect(overviewStatus(tester, 'Ar'), OverviewStatus.plain);
 
       // A trick ends while the helper is open.
@@ -482,8 +478,8 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(byKey('trick-row-3'), findsOneWidget);
-      expect(textOf(tester, 'trick-row-3-taken'), 'taken by: Left');
+      expect(find.text('Trick 3'), findsOneWidget);
+      expect(textOf(tester, 'look-taken'), 'Left: took the trick, 0 points');
       expect(overviewStatus(tester, 'Ar'), OverviewStatus.played);
       expect(overviewStatus(tester, '4j'), OverviewStatus.played);
       // The open trick is over: its Queens are not in a finished trick of
@@ -508,32 +504,16 @@ void main() {
       expect(session.disposed, isFalse);
     });
 
-    testWidgets('a trick that ends while the helper is open comes into '
-        'sight, also when the list is longer than the helper', (tester) async {
-      // 9 tricks of one play each do not fit a small phone.
-      const singles = ['2j', '3j', '4j', '5j', '6j', '7j', '8j', '9j', 'Tj'];
-      List<FinishedTrick> many(int count) => [
-        for (var i = 0; i < count; i++)
-          finishedTrick([trickPlay(i % 4, singles[i])]),
-      ];
-      SeatView round(int count) => seatView(
-        hand: 'Kp Phx',
-        turn: 3,
-        tricks: many(count),
-        cardCounts: [2, 10, 10, 10],
-      );
-      final session = await pumpMatch(
-        tester,
-        round(8),
-        size: const Size(568, 320),
-      );
+    testWidgets('a trick that ends while the helper is open does not take '
+        'away the one that the player went back to', (tester) async {
+      final session = await pumpMatch(tester, withTricks(count: 2));
       await openHelper(tester);
-      final list = tester.getRect(byKey('tricks-list'));
-      expect(list, rectContains(tester.getCenter(byKey('trick-row-8'))));
-
-      session.publish(sessionView(round(9)));
+      await tester.tap(byKey('look-back'));
+      await tester.pump();
+      session.publish(sessionView(withTricks()));
       await tester.pumpAndSettle();
-      expect(list, rectContains(tester.getCenter(byKey('trick-row-9'))));
+      expect(cardsIn(tester, 'look-play-3'), ['Dra']);
+      expect(byKey('look-forward'), findsOneWidget);
     });
 
     testWidgets('the first trick of a round ends while the helper is open', (
@@ -559,7 +539,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(byKey('tricks-empty'), findsNothing);
-      expect(byKey('trick-row-1'), findsOneWidget);
+      expect(cardsIn(tester, 'look-play-1'), ['Qj']);
     });
 
     testWidgets('the helper shows the tricks of the round with the result '
@@ -583,9 +563,8 @@ void main() {
       expect(byKey('result'), findsOneWidget);
       expect(tricksButtonText(tester), 'Tricks');
       await openHelper(tester);
-      for (final row in [1, 2, 3]) {
-        expect(byKey('trick-row-$row'), findsOneWidget);
-      }
+      expect(find.text('Trick 3'), findsOneWidget);
+      expect(byKey('look-back'), findsOneWidget);
       expect(overviewStatus(tester, 'Ar'), OverviewStatus.played);
       expect(overviewStatus(tester, '2j'), OverviewStatus.own);
     });
@@ -594,13 +573,12 @@ void main() {
       await pumpMatch(tester, withTricks(), locale: const Locale('de'));
       expect(tricksButtonText(tester), 'Stiche');
       await openHelper(tester);
-      expect(find.text('Merkhilfe'), findsOneWidget);
-      expect(find.text('Schliessen'), findsOneWidget);
-      expect(find.text('Stich 1'), findsOneWidget);
-      expect(textOf(tester, 'trick-row-1-taken'), 'geht an: Du');
-      expect(textOf(tester, 'trick-row-3-taken'), 'geht an: Links');
-      expect(find.text('gespielt'), findsOneWidget);
-      expect(find.text('in deiner Hand'), findsOneWidget);
+      expect(find.text('Was ist noch draussen?'), findsOneWidget);
+      expect(find.byTooltip('Schliessen'), findsOneWidget);
+      expect(find.text('Stich 3'), findsOneWidget);
+      expect(textOf(tester, 'look-taken'), 'Links: Stich gewonnen, 0 Punkte');
+      expect(find.text('blass: gespielt'), findsOneWidget);
+      expect(find.text('gelb: deine Hand'), findsOneWidget);
       final handle = tester.ensureSemantics();
       expect(find.bySemanticsLabel('Drache, gespielt'), findsOneWidget);
       expect(find.bySemanticsLabel('Phönix, in deiner Hand'), findsOneWidget);
@@ -650,8 +628,7 @@ void main() {
       // The full house 9 9 9 J J is the only play.
       await tapHandCard(tester, 'Jj');
       expect(raisedCards(tester), ['9j', '9s', '9p', 'Jj', 'Js']);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
 
       await pump(tester, '2j Kp Kr Ks', '5s 5j');
       await tapHandCard(tester, 'Kp');
@@ -861,8 +838,7 @@ void main() {
       );
       await tester.pump();
       expect(dimCards(tester), isEmpty);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
 
       // The other phases: Grand Tichu and the exchange.
       await pumpMatch(
@@ -875,8 +851,7 @@ void main() {
         ),
       );
       expect(dimCards(tester), isEmpty);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
       await pumpMatch(
         tester,
         seatView(

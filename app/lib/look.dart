@@ -273,11 +273,15 @@ class OnPaper extends StatelessWidget {
   );
 }
 
-/// Shows a dialog on a paper sheet.
+/// Shows a dialog on a paper sheet. A dialog is outside the match screen: it
+/// limits the font of the phone itself, as the screen does.
 Future<T?> showPaper<T>(BuildContext context, WidgetBuilder builder) =>
     showDialog<T>(
       context: context,
-      builder: (context) => OnPaper(child: Builder(builder: builder)),
+      builder: (context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: OnPaper(child: Builder(builder: builder)),
+      ),
     );
 
 /// Adds the licences of the fonts to the licences of the app.

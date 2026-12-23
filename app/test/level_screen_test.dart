@@ -137,8 +137,7 @@ void main() {
       expect(textOf(tester, 'level-target-label'), 'Zielpunkte');
       await chooseTarget(tester, 2000);
       await startMatch(tester);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
 
       await tapNewMatch(tester);
       expect(textOf(tester, 'level-target-value'), '2000');
@@ -294,8 +293,7 @@ void main() {
         {3: randomBotLevel, 2: rulesBotLevel, 1: rulesBotLevel},
       ]);
       // "Leave" goes to the home screen, not back to the level screen.
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
       expect(find.byType(LevelScreen), findsNothing);
       expect(byKey('new-match'), findsOneWidget);
       expect(starts.sessions.single.disposed, isTrue);
@@ -450,8 +448,7 @@ void main() {
       await chooseLevel(tester, 0, 3);
       await chooseLevel(tester, 0, 1);
       await startMatch(tester);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
 
       await tapNewMatch(tester);
       expect(
@@ -720,8 +717,7 @@ void main() {
       await tester.pumpAndSettle();
       await chooseLevel(tester, 3, 2);
       await startMatch(tester);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
+      await leaveMatch(tester);
 
       await tapNewMatch(tester);
       expect(textOf(tester, 'level-3-deals-value'), '800');

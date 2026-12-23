@@ -61,7 +61,7 @@ void main() {
       expect(labelOf(tester, 'seat-$seat-count'), '8 cards');
     }
     expect(handCards(tester), hasLength(8));
-    expect(textOf(tester, 'score-target'), 'Target $soloTargetPoints');
+    expect(await targetText(tester), 'Target $soloTargetPoints');
     expect(textOf(tester, 'prompt'), 'Your first 8 cards. Call Grand Tichu?');
     // The seed of the match is in the log of the app.
     expect(appLog.lines, hasLength(logged + 1));

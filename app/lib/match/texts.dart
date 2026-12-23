@@ -69,10 +69,6 @@ String thinkingTimeText(AppLocalizations l10n, Duration time) {
 /// finished trick of the round. Null while a trick is open, outside the
 /// phase `playing` and before the first finished trick: the table shows
 /// the plays itself then.
-///
-/// The text names the seat that led the Dog, the seat that won a Dragon
-/// trick and the seat that got it, or the seat that took the trick.
-/// [positionOf] gives the place of a seat on the screen.
 String? afterTrickText(
   AppLocalizations l10n,
   SeatView view,
@@ -83,7 +79,17 @@ String? afterTrickText(
       view.tricks.isEmpty) {
     return null;
   }
-  final trick = view.tricks.last;
+  return trickText(l10n, view.tricks.last, positionOf);
+}
+
+/// What happened to a finished trick: the seat that led the Dog, the seat
+/// that won a Dragon trick and the seat that got it, or the seat that took
+/// the trick. [positionOf] gives the place of a seat on the screen.
+String trickText(
+  AppLocalizations l10n,
+  FinishedTrick trick,
+  int Function(int seat) positionOf,
+) {
   final winner = seatText(l10n, positionOf(trick.wonBy));
   if (trick.plays.length == 1 &&
       trick.plays.single.combination.type == CombinationType.dog) {
@@ -97,6 +103,25 @@ String? afterTrickText(
   }
   return l10n.afterTrickTaken(winner);
 }
+
+/// The outcome of each call of a round, by seat: "Left: Tichu made". The
+/// call of the seat [first], which finished first, was made.
+Map<int, String> callResults(
+  AppLocalizations l10n,
+  List<TichuCall> calls,
+  int? first,
+  int Function(int seat) positionOf,
+) => {
+  for (var seat = 0; seat < seatCount; seat++)
+    if (calls[seat] != TichuCall.none)
+      seat: (seat == first ? l10n.callMade : l10n.callFailed)(
+        seatText(l10n, positionOf(seat)),
+        callText(l10n, calls[seat]),
+      ),
+};
+
+/// Points in a table, with a real minus sign.
+String pointsText(int points) => points < 0 ? '\u2212${-points}' : '$points';
 
 /// The name of a seat by its place on the screen: 0 for the player, 1 for
 /// the next seat in play order (on the right), 2 for the partner, 3 for the

@@ -8,11 +8,11 @@ import 'package:tichu_app/app.dart';
 import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/level_screen.dart';
-import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/match/memory_helper.dart';
 import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_app/saved_match.dart';
+import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -65,6 +65,9 @@ class Sessions {
   /// Every snapshot that a session handed to the app, oldest first.
   final snapshots = <TableSnapshot>[];
 
+  /// What the app asked for at each new session.
+  final newMatches = <NewMatch>[];
+
   /// The snapshots that "Continue" started from.
   final resumedFrom = <TableSnapshot>[];
 
@@ -91,7 +94,8 @@ Future<Sessions> pumpApp(
       key: key,
       locale: locale,
       storage: storage,
-      newSession: (_, onSnapshot) {
+      newSession: (match, onSnapshot) {
+        seen.newMatches.add(match);
         final session = LocalGameSession.solo(
           seed: seed,
           onSnapshot: (snapshot) {
@@ -325,7 +329,7 @@ void main() {
     expect(handCards(tester), hand);
     expect(trickOnScreen(tester), trick);
     expect(textOf(tester, 'score-totals'), totals);
-    expect(textOf(tester, 'score-target'), 'Target 1000');
+    expect(await targetText(tester), 'Target 1000');
     expect(isAtTurn(tester, 0), isTrue);
     expect(byKey('passed-seat-3'), findsNothing);
     for (final seat in [1, 2, 3]) {
@@ -431,8 +435,7 @@ void main() {
 
     // "Leave" goes straight to the home screen, which now offers
     // "Continue".
-    await tester.tap(byKey('leave'));
-    await tester.pumpAndSettle();
+    await leaveMatch(tester);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(MatchScreen), findsNothing);
     expect(byKey('continue-match'), findsOneWidget);
@@ -521,8 +524,7 @@ void main() {
     expect(storage.snapshot.holders, holdersOf(26));
 
     // Back on the home screen "Continue" is the new match.
-    await tester.tap(byKey('leave'));
-    await tester.pumpAndSettle();
+    await leaveMatch(tester);
     await tester.tap(byKey('continue-match'));
     await tester.pumpAndSettle();
     expect(sessions.resumedFrom.single.state.setup, const MatchSetup(seed: 26));
@@ -541,7 +543,7 @@ void main() {
       }),
       // AD-8: the match that the app saved before the finished tricks came
       // into the game state. No code migrates it.
-      'the schema version before: version 1 of both forms, with a last '
+      'version 1 of both forms, with a last '
           'move and no finished tricks': jsonEncode({
         'schemaVersion': 1,
         'stateVersion': good['stateVersion'],
@@ -566,6 +568,14 @@ void main() {
               ...good['state']! as Map<String, Object?>,
               'schemaVersion': 1,
             }..remove('tricks'),
+          }),
+      'the game state of the build before: version 2, with no finished rounds':
+          jsonEncode({
+            ...good,
+            'state': {
+              ...good['state']! as Map<String, Object?>,
+              'schemaVersion': 2,
+            }..remove('rounds'),
           }),
       'an unknown schema version of the game state': jsonEncode({
         ...good,
@@ -638,8 +648,7 @@ void main() {
         await startMatch(tester);
         expect(find.byType(MatchScreen), findsOneWidget);
         expect(sessions.last.view.stateVersion, 3);
-        await tester.tap(byKey('leave'));
-        await tester.pumpAndSettle();
+        await leaveMatch(tester);
         expect(byKey('save-unreadable'), findsNothing);
         expect(byKey('continue-match'), findsOneWidget);
       });
@@ -864,8 +873,7 @@ void main() {
     expect(storage.operations, ['write 417']);
 
     // The first snapshot of a new match is what replaces the saved match.
-    await tester.tap(byKey('leave'));
-    await tester.pumpAndSettle();
+    await leaveMatch(tester);
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('replace-confirm'));
@@ -952,7 +960,7 @@ void main() {
     expect(session.view.stateVersion, 417);
     expect(handCards(tester), ['As']);
     expect(textOf(tester, 'score-totals'), '120 : 80');
-    expect(textOf(tester, 'score-target'), 'Target 300');
+    expect(await targetText(tester), 'Target 300');
     expect(find.text('Round 3'), findsOneWidget);
     expect(textOf(tester, 'seat-2-place'), 'Place 1');
     expect(storage.operations, ['write 417']);
@@ -970,20 +978,6 @@ void main() {
     expect(session.view.view.totals, [320, 80]);
     expect(sessions.snapshots.last.state.phase, Phase.matchEnd);
     expect(textOf(tester, 'winner'), 'Your team wins the match');
-    // E01-REQ-34: the last play of the round, from the finished tricks.
-    expect(textOf(tester, 'last-play-seat'), 'Last play: You');
-    expect(
-      tester
-          .widget<CardFace>(
-            find.descendant(
-              of: byKey('last-play'),
-              matching: find.byType(CardFace),
-            ),
-          )
-          .card,
-      Card.parse('As'),
-    );
-
     // The storage holds no saved match.
     expect(storage.saved, isNull);
     expect(storage.operations, ['write 417', 'delete']);
@@ -1007,9 +1001,39 @@ void main() {
     expect(sessions.last.view.stateVersion, 3);
   });
 
+  testWidgets('E05-REQ-43: "Play again" after a match that went on after '
+      '"Continue" starts a match that the app saves', (tester) async {
+    final storage = RecordingStorage({
+      savedSoloMatchKey: textOfSnapshot(lastPlaySnapshot()),
+    });
+    final sessions = await pumpApp(tester, storage);
+    await tester.tap(byKey('continue-match'));
+    await tester.pumpAndSettle();
+    await tapHandCard(tester, 'As');
+    await tester.tap(byKey('play'));
+    await trickGoes(tester);
+    expect(storage.saved, isNull);
+
+    await tester.tap(byKey('play-again'));
+    await tester.pumpAndSettle();
+    expect(sessions.all, hasLength(2));
+    expect(find.byType(MatchScreen), findsOneWidget);
+    expect(sessions.newMatches.single.targetPoints, 300);
+    final old = holdersOf(5);
+    for (final seat in [1, 2, 3]) {
+      final spec = (old[seat] as BotHolder).spec;
+      expect(sessions.newMatches.single.bots[seat]!.spec(spec.seed), spec);
+    }
+    // The storage holds the new match, and the home screen offers it.
+    expect(storage.snapshot, sessions.snapshots.last);
+    expect(storage.snapshot.state.rounds, isEmpty);
+    await leaveMatch(tester);
+    expect(byKey('continue-match'), findsOneWidget);
+  });
+
   testWidgets('E01-REQ-34, E01-REQ-43: a match that resumes at the end of '
-      'a round shows the last play of the round with the result, and the '
-      'memory helper has the tricks of the round', (tester) async {
+      'a round shows the result, and the memory helper has the tricks of the '
+      'round', (tester) async {
     // The round ends with the last card of the player, and the match goes
     // on. The app saved this snapshot, and the phone closed the app.
     final before = lastPlaySnapshot(targetPoints: 1000);
@@ -1030,28 +1054,19 @@ void main() {
     expect(sessions.resumedFrom.single, end);
 
     expect(byKey('result'), findsOneWidget);
-    expect(textOf(tester, 'last-play-seat'), 'Last play: You');
-    expect(
-      tester
-          .widget<CardFace>(
-            find.descendant(
-              of: byKey('last-play'),
-              matching: find.byType(CardFace),
-            ),
-          )
-          .card,
-      Card.parse('As'),
-    );
 
     // The memory helper: the 3 tricks of the round, and their cards
     // marked as played.
     expect(tricksButtonText(tester), 'Tricks');
     await tester.tap(byKey('tricks-button'));
     await tester.pumpAndSettle();
-    for (final row in [1, 2, 3]) {
-      expect(byKey('trick-row-$row'), findsOneWidget);
+    expect(textOf(tester, 'look-taken'), 'You: took the trick, 0 points');
+    for (final number in [3, 2, 1]) {
+      expect(find.text('Trick $number'), findsOneWidget);
+      if (number > 1) await tester.tap(byKey('look-back'));
+      await tester.pump();
     }
-    expect(textOf(tester, 'trick-row-3-taken'), 'taken by: You');
+    expect(byKey('look-back'), findsNothing);
     for (final card in ['Kj', 'Ks', 'Kp', 'As']) {
       expect(overviewStatus(tester, card), OverviewStatus.played);
     }
@@ -1066,7 +1081,6 @@ void main() {
     expect(session.view.view.roundIndex, 3);
     expect(session.view.view.tricks, isEmpty);
     expect(tricksButtonText(tester), 'Tricks');
-    expect(byKey('last-play'), findsNothing);
     expect(session.failure, isNull);
   });
 

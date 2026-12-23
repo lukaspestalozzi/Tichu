@@ -557,6 +557,7 @@ ApplyResult _startNextRound(GameState state, int seat) {
       setup: state.setup,
       roundIndex: roundIndex,
       totals: state.totals,
+      rounds: state.rounds,
       phase: Phase.grandTichu,
       hands: _freeze2([
         for (final hand in _deal(state.setup.seed, roundIndex))
@@ -646,6 +647,14 @@ GameState _scoreRound(GameState state) {
     turn: null,
     result: result,
     totals: totals,
+    rounds: List<FinishedRound>.unmodifiable([
+      ...state.rounds,
+      FinishedRound(
+        score: List<int>.unmodifiable(score),
+        calls: state.calls,
+        first: first,
+      ),
+    ]),
   );
 }
 
