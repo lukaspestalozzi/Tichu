@@ -36,8 +36,8 @@ bool isPaced(Phase phase) =>
     phase == Phase.playing || phase == Phase.dragonGift;
 
 void main() {
-  testWidgets('E01-REQ-28: "New match" starts a solo match on a local game '
-      'session', (tester) async {
+  testWidgets('E01-REQ-28, E02-REQ-07: "New match" starts a solo match on a '
+      'local game session', (tester) async {
     tester.view.physicalSize = phoneSize;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -50,6 +50,7 @@ void main() {
     expect(find.text('Tichu'), findsOneWidget);
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
+    await startMatch(tester);
 
     expect(find.byType(MatchScreen), findsOneWidget);
     expect(textOf(tester, 'seat-0-name'), 'You');
@@ -94,7 +95,7 @@ void main() {
       TichuApp(
         locale: const Locale('en'),
         storage: MemoryStorage(),
-        newSession: (onSnapshot) {
+        newSession: (_, onSnapshot) {
           session = LocalGameSession.solo(
             seed: seed,
             log: log.add,
@@ -108,8 +109,10 @@ void main() {
     );
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
+    await startMatch(tester);
 
-    // E01-REQ-28: seat 0 for the player, a random bot at each other seat.
+    // E01-REQ-28: seat 0 for the player. The session of this test seats a
+    // random bot at each other seat, whatever the level screen says.
     expect(session.seat, 0);
     expect(session.botPace, const Duration(seconds: 1));
     expect(session.view.view.targetPoints, 1000);

@@ -5,9 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/l10n/app_localizations.dart';
+import 'package:tichu_app/level_screen.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/match/memory_helper.dart';
+import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_app/saved_match.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
@@ -87,7 +90,7 @@ Future<Sessions> pumpApp(
       key: key,
       locale: locale,
       storage: storage,
-      newSession: (onSnapshot) {
+      newSession: (_, onSnapshot) {
         final session = LocalGameSession.solo(
           seed: seed,
           onSnapshot: (snapshot) {
@@ -143,7 +146,10 @@ List<SeatHolder> holdersOf(int seed) => [
 /// play gives a double victory, 200 points, and the match ends at the
 /// target of 300. With a higher [targetPoints] the play ends the round
 /// only.
-TableSnapshot lastPlaySnapshot({int targetPoints = 300}) => TableSnapshot(
+TableSnapshot lastPlaySnapshot({
+  int targetPoints = 300,
+  List<SeatHolder>? holders,
+}) => TableSnapshot(
   stateVersion: 417,
   state: GameState(
     setup: MatchSetup(seed: 5, targetPoints: targetPoints),
@@ -172,7 +178,7 @@ TableSnapshot lastPlaySnapshot({int targetPoints = 300}) => TableSnapshot(
       finishedTrick([trickPlay(2, 'Kp')]),
     ],
   ),
-  holders: holdersOf(5),
+  holders: holders ?? holdersOf(5),
 );
 
 String textOfSnapshot(TableSnapshot snapshot) => jsonEncode(snapshot.toJson());
@@ -192,6 +198,7 @@ void main() {
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+    await startMatch(tester);
     expect(find.byType(MatchScreen), findsOneWidget);
     final session = sessions.last;
 
@@ -253,6 +260,7 @@ void main() {
     var sessions = await pumpApp(tester, storage);
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
+    await startMatch(tester);
     await tester.tap(byKey('grand-tichu-no'));
     await tester.pump();
     await tapHandCard(tester, '2s');
@@ -370,6 +378,7 @@ void main() {
     var sessions = await pumpApp(tester, storage);
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
+    await startMatch(tester);
     await tester.tap(byKey('grand-tichu-no'));
     await tester.pump();
     await tapHandCard(tester, '2s');
@@ -409,6 +418,7 @@ void main() {
     final sessions = await pumpApp(tester, storage);
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
+    await startMatch(tester);
     await tester.tap(byKey('grand-tichu-no'));
     await tester.pump();
     final first = sessions.last;
@@ -495,6 +505,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(byKey('replace-confirm'));
     await tester.pumpAndSettle();
+    // The question comes first, then the level screen (E02-REQ-07).
+    expect(find.byType(MatchScreen), findsNothing);
+    expect(storage.saved, saved);
+    await startMatch(tester);
     expect(find.byType(MatchScreen), findsOneWidget);
     expect(sessions.resumedFrom, isEmpty);
     expect(sessions.last.view.stateVersion, 3);
@@ -577,6 +591,17 @@ void main() {
             const BotHolder(BotSpec(botId: RandomBot.id, seed: 1)).toJson(),
         ],
       }),
+      // E02-REQ-09: `createBot` knows no such bot, so "Continue" could not
+      // build the table.
+      'a bot that the app does not know (E02-REQ-09)': jsonEncode({
+        ...good,
+        'holders': [
+          const HumanHolder('').toJson(),
+          const BotHolder(BotSpec(botId: RandomBot.id, seed: 1)).toJson(),
+          const BotHolder(BotSpec(botId: 'later', level: 4, seed: 2)).toJson(),
+          const BotHolder(BotSpec(botId: HeuristicBot.id, seed: 3)).toJson(),
+        ],
+      }),
       'a match that has ended': jsonEncode({
         ...good,
         'state': {
@@ -607,6 +632,7 @@ void main() {
         await tester.tap(byKey('new-match'));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
+        await startMatch(tester);
         expect(find.byType(MatchScreen), findsOneWidget);
         expect(sessions.last.view.stateVersion, 3);
         await tester.tap(byKey('leave'));
@@ -663,6 +689,151 @@ void main() {
         expect(screen.contains(button.bottomRight), isTrue, reason: locale);
       }
     });
+  });
+
+  testWidgets('E02-REQ-09: a saved match with the bots that the app knows '
+      'is readable, and "Continue" goes on with these bots', (tester) async {
+    final holders = <SeatHolder>[
+      const HumanHolder(''),
+      for (final MapEntry(key: botId, value: level) in botLevels.entries)
+        BotHolder(BotSpec(botId: botId, level: level, seed: 7, playouts: 2)),
+    ];
+    expect(holders, hasLength(seatCount));
+    final saved = textOfSnapshot(lastPlaySnapshot(holders: holders));
+    final storage = RecordingStorage({savedSoloMatchKey: saved});
+    final sessions = await pumpApp(tester, storage);
+    expect(tester.takeException(), isNull);
+    expect(byKey('save-unreadable'), findsNothing);
+    expect(storage.saved, saved);
+    await tester.tap(byKey('continue-match'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MatchScreen), findsOneWidget);
+    expect(sessions.last.view.holders, holders);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('E02-REQ-07: "Back" on the level screen leads to the home '
+      'screen with no new session, and the saved match is still there: '
+      'also after "Yes" to the question', (tester) async {
+    final saved = textOfSnapshot(lastPlaySnapshot());
+    final storage = RecordingStorage({savedSoloMatchKey: saved});
+    final sessions = await pumpApp(tester, storage);
+
+    // The question of E01 comes first, then the level screen.
+    await tester.tap(byKey('new-match'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LevelScreen), findsNothing);
+    expect(find.text('Start a new match?'), findsOneWidget);
+    await tester.tap(byKey('replace-confirm'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(LevelScreen), findsOneWidget);
+    // Nothing is replaced yet.
+    expect(sessions.all, isEmpty);
+    expect(storage.saved, saved);
+    expect(storage.operations, isEmpty);
+
+    await tester.tap(byKey('level-back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LevelScreen), findsNothing);
+    expect(find.byType(MatchScreen), findsNothing);
+    expect(sessions.all, isEmpty);
+    expect(storage.saved, saved);
+    expect(storage.operations, isEmpty);
+    expect(tester.widget(byKey('continue-match')), isA<FilledButton>());
+
+    // The back button of the phone does the same.
+    await tester.tap(byKey('new-match'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replace-confirm'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(LevelScreen), findsNothing);
+    expect(sessions.all, isEmpty);
+    expect(storage.saved, saved);
+
+    // "Continue" still goes on with the saved match.
+    await tester.tap(byKey('continue-match'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MatchScreen), findsOneWidget);
+    expect(sessions.resumedFrom.single, lastPlaySnapshot());
+    expect(handCards(tester), ['As']);
+    expect(storage.operations, ['write 417']);
+
+    // The first snapshot of a new match is what replaces the saved match.
+    await tester.tap(byKey('leave'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('new-match'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replace-confirm'));
+    await tester.pumpAndSettle();
+    expect(storage.snapshot.stateVersion, 417);
+    await startMatch(tester);
+    expect(storage.operations, [
+      'write 417',
+      'write 0',
+      'write 1',
+      'write 2',
+      'write 3',
+    ]);
+    expect(storage.snapshot.state.setup, const MatchSetup(seed: 26));
+  });
+
+  testWidgets('E02-REQ-11, E02-REQ-19: a match that went on after '
+      '"Continue" ends with the levels of its bots on the result, and its '
+      'bot report counts from "Continue"', (tester) async {
+    final holders = <SeatHolder>[
+      const HumanHolder(''),
+      const BotHolder(BotSpec(botId: HeuristicBot.id, level: 1, seed: 21)),
+      const BotHolder(BotSpec(botId: RandomBot.id, seed: 22)),
+      const BotHolder(BotSpec(botId: HeuristicBot.id, level: 1, seed: 23)),
+    ];
+    final storage = RecordingStorage({
+      savedSoloMatchKey: textOfSnapshot(lastPlaySnapshot(holders: holders)),
+    });
+    final sessions = await pumpApp(tester, storage);
+    await tester.tap(byKey('continue-match'));
+    await tester.pumpAndSettle();
+    expect(sessions.last.view.holders, holders);
+    // While the match runs there is no button.
+    expect(byKey('bot-report'), findsNothing);
+
+    await tapHandCard(tester, 'As');
+    await tester.tap(byKey('play'));
+    await tester.pump();
+    expect(sessions.last.view.view.phase, Phase.matchEnd);
+    expect(textOf(tester, 'winner'), 'Your team wins the match');
+    expect(
+      textOf(tester, 'bot-levels'),
+      'Bots: Left Rules · Partner Random · Right Rules',
+    );
+
+    // The report of the local game session, read through the session.
+    final report = sessions.last.botReport;
+    expect(report.resumed, isTrue);
+    await tester.ensureVisible(byKey('bot-report'));
+    await tester.tap(byKey('bot-report'));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, 'report-level-3'), 'Rules');
+    expect(textOf(tester, 'report-level-2'), 'Random');
+    expect(textOf(tester, 'report-level-1'), 'Rules');
+    for (final seat in [1, 2, 3]) {
+      expect(
+        textOf(tester, 'report-longest-$seat'),
+        thinkingTimeText(
+          lookupAppLocalizations(const Locale('en')),
+          report.seats[seat]!.longestThinkingTime,
+        ),
+      );
+      expect(textOf(tester, 'report-faults-$seat'), '0');
+    }
+    expect(textOf(tester, 'bot-report-resumed'), 'Counted since "Continue".');
+    await tester.tap(byKey('bot-report-close'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('back-home'));
+    await tester.pumpAndSettle();
+    expect(byKey('new-match'), findsOneWidget);
   });
 
   testWidgets('E01-REQ-40: when the match ends the app deletes the saved '
@@ -729,6 +900,7 @@ void main() {
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+    await startMatch(tester);
     expect(find.byType(MatchScreen), findsOneWidget);
     expect(sessions.last.view.stateVersion, 3);
   });
@@ -816,6 +988,7 @@ void main() {
     // A new match is saved under the one key.
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
+    await startMatch(tester);
     final saved = preferences.getString(savedSoloMatchKey);
     expect(saved, isNotNull);
     expect(TableSnapshot.fromJson(jsonDecode(saved!)).stateVersion, 3);

@@ -1444,7 +1444,7 @@ void main() {
         await tester.pumpWidget(
           TichuApp(
             key: ValueKey(locales),
-            newSession: (_) => throw StateError('not tapped'),
+            newSession: (_, _) => throw StateError('not tapped'),
             storage: MemoryStorage(),
           ),
         );
@@ -1466,7 +1466,7 @@ void main() {
           TichuApp(
             key: ValueKey(locale),
             locale: locale,
-            newSession: (_) => throw StateError('not tapped'),
+            newSession: (_, _) => throw StateError('not tapped'),
             storage: MemoryStorage(),
           ),
         );

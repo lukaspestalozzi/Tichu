@@ -1,7 +1,12 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu_app/app.dart';
+import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/match/card_face.dart';
+import 'package:tichu_app/solo.dart';
+import 'package:tichu_app/storage.dart';
+import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'support.dart';
@@ -106,7 +111,363 @@ final Map<String, SeatView> states = {
   ),
 };
 
+/// The 4 levels of the bot ladder: the 2 levels of the app and the 2
+/// levels of the search bot, which story 4 of E02 adds, with texts as long
+/// as theirs will be.
+final List<BotLevel> ladderLevels = [
+  ...appBotLevels,
+  BotLevel(
+    level: 2,
+    botId: SearchBot.id,
+    plays: (l10n) => l10n.localeName == 'de'
+        ? 'Probiert mögliche Kartenverteilungen durch. Bis 1 s pro Zug.'
+        : 'Tries out how the cards could lie. Up to 1 s per move.',
+  ),
+  BotLevel(
+    level: 3,
+    botId: SearchBot.id,
+    plays: (l10n) => l10n.localeName == 'de'
+        ? 'Wie «Suche», bis 4 s pro Zug.'
+        : 'As "Search", up to 4 s per move.',
+  ),
+];
+
+/// Starts the app with [levels] and opens the level screen.
+Future<void> pumpLevelScreen(
+  WidgetTester tester,
+  List<BotLevel> levels, {
+  required Locale locale,
+  required Size size,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    TichuApp(
+      key: UniqueKey(),
+      newSession: (_, _) => throw StateError('not started'),
+      storage: MemoryStorage(),
+      locale: locale,
+      botLevels: levels,
+    ),
+  );
+  await tester.tap(find.byKey(const Key('new-match')));
+  await tester.pumpAndSettle();
+}
+
+/// The end of a match with a double victory and 2 calls, as on the
+/// mock-up of the match result.
+SeatView matchEndView() => seatView(
+  phase: Phase.matchEnd,
+  cardCounts: [0, 5, 0, 7],
+  finishOrder: [0, 2],
+  calls: [
+    TichuCall.tichu,
+    TichuCall.none,
+    TichuCall.none,
+    TichuCall.grandTichu,
+  ],
+  result: const RoundResult(
+    cardPoints: [200, 0],
+    callPoints: [100, -200],
+    doubleVictory: true,
+  ),
+  totals: [1040, 615],
+  roundIndex: 7,
+);
+
 void main() {
+  // E02-REQ-08: the level screen with the 2 levels of the app and with the
+  // 4 levels of the ladder, with the font of a phone.
+  for (final size in [const Size(568, 320), phoneSize]) {
+    for (final locale in ['en', 'de']) {
+      for (final count in [2, 4]) {
+        testWidgets('E02-REQ-08: the level screen with $count levels fits '
+            '${size.width.toInt()} x ${size.height.toInt()} ($locale)', (
+          tester,
+        ) async {
+          await tester.runAsync(loadPhoneFont);
+          final levels = ladderLevels.sublist(0, count);
+          await pumpLevelScreen(
+            tester,
+            levels,
+            locale: Locale(locale),
+            size: size,
+          );
+          final screen = Offset.zero & size;
+          bool inside(Rect outer, Rect inner) =>
+              outer.expandToInclude(inner) == outer;
+
+          // Once with the default, and once with a seat in each of the
+          // first cards: every card that can be marked is marked.
+          for (final spread in [false, true]) {
+            if (spread) {
+              await chooseLevel(tester, 0, 3);
+              if (count > 2) await chooseLevel(tester, 2, 1);
+            }
+            expect(tester.takeException(), isNull);
+            for (final key in [
+              'level-title',
+              'level-target',
+              'level-information',
+              'level-back',
+              'level-start',
+            ]) {
+              expect(
+                inside(screen, tester.getRect(byKey(key))),
+                isTrue,
+                reason: '$key: ${tester.getRect(byKey(key))}',
+              );
+            }
+            // The whole text of the title and of the line on what the
+            // bots see.
+            for (final key in ['level-title', 'level-information']) {
+              final text = tester.renderObject<RenderParagraph>(byKey(key));
+              expect(text.didExceedMaxLines, isFalse, reason: key);
+              expect(text.size.width, greaterThan(100), reason: key);
+              // In one line, as on the mock-up.
+              expect(text.size.height, lessThan(26), reason: key);
+            }
+            expect(byKey('level-back').hitTestable(), findsOneWidget);
+            expect(byKey('level-start').hitTestable(), findsOneWidget);
+            // E02-REQ-20: the target points lie right of the title, with
+            // room for a finger and with their whole label.
+            final target = tester.getRect(byKey('level-target'));
+            expect(
+              target.left,
+              greaterThanOrEqualTo(tester.getRect(byKey('level-title')).right),
+            );
+            expect(target.height, greaterThanOrEqualTo(28));
+            expect(byKey('level-target').hitTestable(), findsOneWidget);
+            for (final key in ['level-target-label', 'level-target-value']) {
+              final text = tester.renderObject<RenderParagraph>(byKey(key));
+              expect(text.didExceedMaxLines, isFalse, reason: key);
+              expect(text.size.height, lessThan(26), reason: key);
+            }
+
+            if (!spread) {
+              // The menu shows every choice on the screen.
+              await tester.tap(byKey('level-target'));
+              await tester.pumpAndSettle();
+              for (final points in targetPointsChoices) {
+                final key = 'level-target-$points';
+                final rect = tester.getRect(byKey(key));
+                expect(inside(screen, rect), isTrue, reason: '$key: $rect');
+                expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                expect(byKey(key).hitTestable(), findsOneWidget);
+              }
+              await tester.tap(byKey('level-target-$soloTargetPoints'));
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+            }
+
+            Rect? before;
+            for (final level in levels) {
+              final id = 'level-${level.level}';
+              final card = tester.getRect(byKey(id));
+              expect(inside(screen, card), isTrue, reason: '$id: $card');
+              // The cards lie side by side and have the same size.
+              if (before != null) {
+                expect(card.left, greaterThan(before.right), reason: id);
+                expect(card.top, before.top, reason: id);
+                expect(card.size, before.size, reason: id);
+              }
+              before = card;
+              // Nothing in the card needs scrolling.
+              final scrollable = tester.state<ScrollableState>(
+                find.descendant(
+                  of: byKey(id),
+                  matching: find.byType(Scrollable),
+                ),
+              );
+              expect(scrollable.position.maxScrollExtent, 0, reason: id);
+              var bottom = card.top;
+              for (final key in ['$id-name', '$id-plays']) {
+                final rect = tester.getRect(byKey(key));
+                expect(inside(card, rect), isTrue, reason: '$key: $rect');
+                expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
+                bottom = rect.bottom;
+                final text = tester.renderObject<RenderParagraph>(byKey(key));
+                expect(text.didExceedMaxLines, isFalse, reason: key);
+              }
+              for (final place in botSeatPlaces) {
+                final key = '$id-seat-$place';
+                final rect = tester.getRect(byKey(key));
+                expect(inside(card, rect), isTrue, reason: '$key: $rect');
+                expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
+                bottom = rect.bottom;
+                // Room for a finger.
+                expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                expect(rect.width, greaterThanOrEqualTo(100), reason: key);
+                expect(byKey(key).hitTestable(), findsOneWidget);
+                // The whole name of the seat.
+                final label = tester.renderObject<RenderParagraph>(
+                  find
+                      .descendant(
+                        of: byKey(key),
+                        matching: find.byType(RichText),
+                      )
+                      .last,
+                );
+                expect(label.didExceedMaxLines, isFalse, reason: key);
+              }
+            }
+          }
+        });
+      }
+    }
+  }
+
+  testWidgets('the level screen with a large font of the phone throws '
+      'nothing: a card scrolls when it is too low', (tester) async {
+    await tester.runAsync(loadPhoneFont);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final locale in ['en', 'de']) {
+      await pumpLevelScreen(
+        tester,
+        ladderLevels,
+        locale: Locale(locale),
+        size: const Size(568, 320),
+      );
+      expect(tester.takeException(), isNull);
+      // The screen takes at most 1.15 times the size of its texts.
+      final title = tester.renderObject<RenderParagraph>(byKey('level-title'));
+      expect(title.textScaler.scale(10), closeTo(11.5, 0.01));
+      expect(byKey('level-start').hitTestable(), findsOneWidget);
+    }
+  });
+
+  // E02-REQ-11, E02-REQ-19: the match result with the line of the levels
+  // and the button "Bot report", and the bot report, with the font of a
+  // phone and the longest level names.
+  for (final size in [const Size(568, 320), phoneSize]) {
+    for (final locale in ['en', 'de']) {
+      testWidgets('the match result with the bot report fits '
+          '${size.width.toInt()} x ${size.height.toInt()} ($locale)', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPhoneFont);
+        const strong = BotSpec(botId: SearchBot.id, level: 3, seed: 1);
+        await pumpMatch(
+          tester,
+          matchEndView(),
+          locale: Locale(locale),
+          size: size,
+          holders: botHolders(strong, strong, strong),
+          botReport: botReportOf(
+            const [
+              Duration(milliseconds: 3940),
+              Duration(seconds: 10),
+              Duration(milliseconds: 950),
+            ],
+            faults: [0, 12, 3],
+            resumed: true,
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final screen = Offset.zero & size;
+        bool inside(Rect outer, Rect inner) =>
+            outer.expandToInclude(inner) == outer;
+
+        // With no scrolling: the winner, the levels in one line and the 2
+        // buttons side by side.
+        for (final key in ['winner', 'bot-levels', 'bot-report', 'back-home']) {
+          final rect = tester.getRect(byKey(key));
+          expect(inside(screen, rect), isTrue, reason: '$key: $rect');
+        }
+        final levels = tester.renderObject<RenderParagraph>(
+          byKey('bot-levels'),
+        );
+        expect(levels.size.height, lessThan(20));
+        expect(
+          tester.getRect(byKey('bot-report')).center.dy,
+          tester.getRect(byKey('back-home')).center.dy,
+        );
+        expect(byKey('bot-report').hitTestable(), findsOneWidget);
+        expect(byKey('back-home').hitTestable(), findsOneWidget);
+
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final dialog = tester.getRect(byKey('bot-report-dialog'));
+        expect(inside(screen, dialog), isTrue, reason: '$dialog');
+        // Every value, the line about "Continue" and "Close" are in sight
+        // with no scrolling.
+        for (final key in [
+          for (final seat in [3, 2, 1]) ...[
+            'report-level-$seat',
+            'report-longest-$seat',
+            'report-faults-$seat',
+          ],
+          'bot-report-resumed',
+          'bot-report-close',
+        ]) {
+          final rect = tester.getRect(byKey(key));
+          expect(inside(dialog, rect), isTrue, reason: '$key: $rect');
+          expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+        }
+        final scrollable = tester.state<ScrollableState>(
+          find.descendant(
+            of: byKey('bot-report-dialog'),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(scrollable.position.maxScrollExtent, 0);
+        await tester.tap(byKey('bot-report-close'));
+        await tester.pumpAndSettle();
+        expect(byKey('bot-report-dialog'), findsNothing);
+      });
+    }
+  }
+
+  testWidgets('the match result with 4 calls and the last play: the '
+      'buttons are in reach at 568 x 320', (tester) async {
+    await tester.runAsync(loadPhoneFont);
+    for (final locale in ['en', 'de']) {
+      await pumpMatch(
+        tester,
+        seatView(
+          phase: Phase.matchEnd,
+          cardCounts: [0, 5, 0, 7],
+          finishOrder: [0, 2],
+          calls: [
+            TichuCall.tichu,
+            TichuCall.tichu,
+            TichuCall.grandTichu,
+            TichuCall.tichu,
+          ],
+          tricks: [
+            finishedTrick([trickPlay(0, '2s 3j 4s 5p 6r 7j 8j 9j Tr Jj Qj')]),
+          ],
+          result: const RoundResult(
+            cardPoints: [200, 0],
+            callPoints: [-100, -200],
+            doubleVictory: true,
+          ),
+          totals: [1040, 615],
+          roundIndex: 7,
+        ),
+        locale: Locale(locale),
+        size: const Size(568, 320),
+        botReport: botReportOf(const [
+          Duration.zero,
+          Duration.zero,
+          Duration.zero,
+        ]),
+      );
+      expect(tester.takeException(), isNull);
+      for (final key in ['bot-report', 'back-home']) {
+        await tester.ensureVisible(byKey(key));
+        await tester.pump();
+        expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.tap(byKey('back-home'));
+      await tester.pumpAndSettle();
+    }
+  });
+
   // A layout that does not fit throws in a widget test. The font of the
   // tests is wider than the font of a phone, so the check is strict.
   for (final size in [phoneSize, smallPhoneSize, const Size(568, 320)]) {

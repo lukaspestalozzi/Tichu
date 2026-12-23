@@ -49,7 +49,7 @@ Proposed by the PM and agreed by Q on 2026-12-12, with Q's changes to OKR-1, OKR
 | OKR-1 — Crash-free matches | Simulated bot-only matches in a row with no crash | 1,000 | 10,000 | 100,000 | Headless simulation run in CI, read at each release | E01 |
 | OKR-2 — Bot ladder | Match win rate of each difficulty level against the level below (lowest level against random legal play), over 1,000 simulated matches | 55 % | 65 % | 75 % | Headless simulation, read when a bot changes | E02 |
 | OKR-3 — Bot against humans | Matches the strongest bot pair wins against Q and a human partner. The bots see only what a human in the same seat sees. | 4 of 10 | 6 of 10 | 8 of 10 | Q counts 10 matches by hand | E02 |
-| OKR-4 — Bot move time | Longest time a bot takes for one move on a phone | 10 s | 5 s | 2 s | Timing log in a debug build | E02 |
+| OKR-4 — Bot move time | Longest time a bot takes for one move on a phone | 10 s | 5 s | 2 s | Bot report in the app, in the release build (Q, 2026-12-22: a debug build is several times slower) | E02 |
 | OKR-5 — Bluetooth match completion | Matches with 4 phones (iPhone and Android mixed) that finish with no unrecovered drop | 3 of 5 | 5 of 5 | 10 of 10 | Q counts test matches with friends | E03 |
 | OKR-6 — Time to table | Time from "create game" until 4 players are seated | 60 s | 30 s | 15 s | Stopwatch during the same test matches | E03 |
 

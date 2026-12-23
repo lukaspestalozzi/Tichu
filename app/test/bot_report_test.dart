@@ -1,0 +1,417 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu_app/l10n/app_localizations.dart';
+import 'package:tichu_app/match/texts.dart';
+import 'package:tichu_bots/tichu_bots.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart' show SeatHolder;
+
+import 'support.dart';
+
+/// The end of a match that the team of the player wins.
+SeatView matchEnd() => seatView(
+  phase: Phase.matchEnd,
+  cardCounts: [0, 5, 0, 7],
+  finishOrder: [0, 2],
+  calls: [
+    TichuCall.tichu,
+    TichuCall.none,
+    TichuCall.none,
+    TichuCall.grandTichu,
+  ],
+  result: const RoundResult(
+    cardPoints: [200, 0],
+    callPoints: [100, -200],
+    doubleVictory: true,
+  ),
+  totals: [1040, 615],
+  roundIndex: 7,
+);
+
+/// The end of a round that does not end the match.
+SeatView roundEnd() => seatView(
+  phase: Phase.roundEnd,
+  cardCounts: [0, 0, 3, 0],
+  finishOrder: [1, 0, 3],
+  result: const RoundResult(
+    cardPoints: [35, 65],
+    callPoints: [0, 0],
+    doubleVictory: false,
+  ),
+  totals: [35, 65],
+);
+
+/// The heuristic bot on the left, the random bot as the partner and the
+/// search bot at level 3 on the right.
+final List<SeatHolder> mixedHolders = botHolders(
+  const BotSpec(botId: HeuristicBot.id, level: 1, seed: 7),
+  const BotSpec(botId: RandomBot.id, seed: 6),
+  const BotSpec(botId: SearchBot.id, level: 3, seed: 5),
+);
+
+const Duration _short = Duration(microseconds: 400);
+const Duration _six = Duration(milliseconds: 6);
+const Duration _long = Duration(milliseconds: 3900);
+
+void main() {
+  group('E02-REQ-19 levels on the match result', () {
+    for (final (locale, line) in [
+      ('en', 'Bots: Left Rules · Partner Random · Right Search, strong'),
+      ('de', 'Bots: Links Regeln · Partner Zufall · Rechts Suche, stark'),
+    ]) {
+      testWidgets('at the end of a match one line under the winning team '
+          'names the level of each bot seat ($locale)', (tester) async {
+        await pumpMatch(
+          tester,
+          matchEnd(),
+          locale: Locale(locale),
+          holders: mixedHolders,
+        );
+        expect(textOf(tester, 'bot-levels'), line);
+        // Under the winning team and over the points.
+        final levels = tester.getRect(byKey('bot-levels'));
+        expect(
+          levels.top,
+          greaterThanOrEqualTo(tester.getRect(byKey('winner')).bottom),
+        );
+        expect(
+          levels.bottom,
+          lessThanOrEqualTo(tester.getRect(byKey('total-own')).top),
+        );
+      });
+    }
+
+    testWidgets('the line names the level of the holders, also for bots '
+        'of one kind and for the match that the opponents win', (tester) async {
+      // The holders of a match of E01: 3 random bots.
+      final session = await pumpMatch(tester, matchEnd());
+      expect(
+        textOf(tester, 'bot-levels'),
+        'Bots: Left Random · Partner Random · Right Random',
+      );
+      session.publish(
+        sessionView(
+          seatView(
+            phase: Phase.matchEnd,
+            finishOrder: [1, 3],
+            result: const RoundResult(
+              cardPoints: [0, 200],
+              callPoints: [0, 0],
+              doubleVictory: true,
+            ),
+            totals: [300, 1100],
+          ),
+          holders: botHolders(
+            const BotSpec(botId: SearchBot.id, level: 2, seed: 1),
+            const BotSpec(botId: SearchBot.id, level: 3, seed: 2),
+            const BotSpec(botId: HeuristicBot.id, level: 1, seed: 3),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(textOf(tester, 'winner'), 'The opponents win the match');
+      expect(
+        textOf(tester, 'bot-levels'),
+        'Bots: Left Search · Partner Search, strong · Right Rules',
+      );
+    });
+
+    testWidgets('a bot level with no name in the app shows its bot id', (
+      tester,
+    ) async {
+      await pumpMatch(
+        tester,
+        matchEnd(),
+        holders: botHolders(
+          const BotSpec(botId: 'later', level: 4, seed: 1),
+          const BotSpec(botId: RandomBot.id, seed: 2),
+          const BotSpec(botId: 'oracle', level: 9, seed: 3),
+        ),
+      );
+      expect(
+        textOf(tester, 'bot-levels'),
+        'Bots: Left later · Partner Random · Right oracle',
+      );
+    });
+
+    testWidgets('the end of a round that does not end the match has no '
+        'line of the levels and no button "Bot report"', (tester) async {
+      await pumpMatch(
+        tester,
+        roundEnd(),
+        holders: mixedHolders,
+        botReport: botReportOf([_short, _six, _long]),
+      );
+      expect(byKey('result'), findsOneWidget);
+      expect(byKey('next-round'), findsOneWidget);
+      expect(byKey('bot-levels'), findsNothing);
+      expect(byKey('bot-report'), findsNothing);
+      expect(find.text('Bot report'), findsNothing);
+    });
+  });
+
+  group('E02-REQ-11 bot report', () {
+    for (final (locale, report, home) in [
+      ('en', 'Bot report', 'Back to the home screen'),
+      ('de', 'Bot-Bericht', 'Zurück zum Start'),
+    ]) {
+      testWidgets('the match result has the button "$report" beside '
+          '"$home"', (tester) async {
+        // The font of a phone: the test font is far wider, and the 2
+        // buttons then lie one under the other.
+        await tester.runAsync(loadPhoneFont);
+        await pumpMatch(
+          tester,
+          matchEnd(),
+          locale: Locale(locale),
+          holders: mixedHolders,
+          botReport: botReportOf([_short, _six, _long]),
+        );
+        expect(
+          find.descendant(of: byKey('bot-report'), matching: find.text(report)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: byKey('back-home'), matching: find.text(home)),
+          findsOneWidget,
+        );
+        final button = tester.getRect(byKey('bot-report'));
+        final back = tester.getRect(byKey('back-home'));
+        expect(button.center.dy, back.center.dy);
+        expect(button.right, lessThan(back.left));
+        expect(back.left - button.right, lessThan(24));
+        // The report opens on top of the result, not in it.
+        expect(byKey('bot-report-dialog'), findsNothing);
+        expect(find.text('Longest move'), findsNothing);
+      });
+    }
+
+    testWidgets('a session with no bot report gets no button', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        matchEnd(),
+        holders: mixedHolders,
+      );
+      expect(session.botReport, isNull);
+      expect(byKey('bot-report'), findsNothing);
+      expect(byKey('back-home'), findsOneWidget);
+      expect(byKey('bot-levels'), findsOneWidget);
+    });
+
+    for (final (locale, text) in [
+      (
+        'en',
+        (
+          title: 'Bot report',
+          seats: ['Left', 'Partner', 'Right'],
+          rows: ['Level', 'Longest move', 'Faults'],
+          levels: ['Rules', 'Random', 'Search, strong'],
+          close: 'Close',
+        ),
+      ),
+      (
+        'de',
+        (
+          title: 'Bot-Bericht',
+          seats: ['Links', 'Partner', 'Rechts'],
+          rows: ['Stufe', 'Längster Zug', 'Fehler'],
+          levels: ['Regeln', 'Zufall', 'Suche, stark'],
+          close: 'Schliessen',
+        ),
+      ),
+    ]) {
+      testWidgets('a tap on the button opens the report: a column for each '
+          'bot seat with its level, its longest move and its faults '
+          '($locale)', (tester) async {
+        await pumpMatch(
+          tester,
+          matchEnd(),
+          locale: Locale(locale),
+          holders: mixedHolders,
+          botReport: botReportOf([_short, _six, _long], faults: [0, 2, 1]),
+        );
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+
+        final dialog = byKey('bot-report-dialog');
+        expect(dialog, findsOneWidget);
+        Finder inDialog(String text) =>
+            find.descendant(of: dialog, matching: find.text(text));
+        expect(inDialog(text.title), findsOneWidget);
+        // The columns from left to right: left, partner, right. These are
+        // the seats 3, 2 and 1.
+        var x = tester.getRect(inDialog(text.rows.first)).left + 1;
+        for (final seat in text.seats) {
+          expect(inDialog(seat), findsOneWidget);
+          final rect = tester.getRect(inDialog(seat));
+          expect(rect.left, greaterThanOrEqualTo(x), reason: seat);
+          x = rect.right;
+        }
+        // The rows from top to bottom.
+        var y = tester.getRect(inDialog(text.seats.first)).bottom;
+        for (final row in text.rows) {
+          expect(inDialog(row), findsOneWidget);
+          final rect = tester.getRect(inDialog(row));
+          expect(rect.top, greaterThanOrEqualTo(y), reason: row);
+          y = rect.top;
+        }
+        final seats = [3, 2, 1];
+        for (var i = 0; i < seats.length; i++) {
+          final seat = seats[i];
+          expect(textOf(tester, 'report-level-$seat'), text.levels[i]);
+          // Each value lies under the name of its seat.
+          final column = tester.getRect(inDialog(text.seats[i]));
+          for (final row in ['level', 'longest', 'faults']) {
+            expect(
+              tester.getRect(byKey('report-$row-$seat')).right,
+              column.right,
+              reason: '$row $seat',
+            );
+          }
+        }
+        expect(textOf(tester, 'report-longest-3'), '< 1 ms');
+        expect(textOf(tester, 'report-longest-2'), '6 ms');
+        expect(textOf(tester, 'report-longest-1'), '3.9 s');
+        expect(textOf(tester, 'report-faults-3'), '0');
+        expect(textOf(tester, 'report-faults-2'), '2');
+        expect(textOf(tester, 'report-faults-1'), '1');
+        // The session started with the match: no line about "Continue".
+        expect(byKey('bot-report-resumed'), findsNothing);
+
+        expect(
+          find.descendant(
+            of: byKey('bot-report-close'),
+            matching: find.text(text.close),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(byKey('bot-report-close'));
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        // The result is still there.
+        expect(byKey('winner'), findsOneWidget);
+        expect(byKey('back-home'), findsOneWidget);
+      });
+    }
+
+    for (final (locale, line) in [
+      ('en', 'Counted since "Continue".'),
+      ('de', 'Gezählt seit «Weiterspielen».'),
+    ]) {
+      testWidgets('the report of a session that went on from a saved match '
+          'says that it counts from "Continue" ($locale)', (tester) async {
+        await pumpMatch(
+          tester,
+          matchEnd(),
+          locale: Locale(locale),
+          botReport: botReportOf([_six, _six, _six], resumed: true),
+        );
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+        expect(textOf(tester, 'bot-report-resumed'), line);
+        // Under the values.
+        expect(
+          tester.getRect(byKey('bot-report-resumed')).top,
+          greaterThanOrEqualTo(tester.getRect(byKey('report-faults-2')).bottom),
+        );
+      });
+    }
+
+    testWidgets('the report shows what the session says at the tap', (
+      tester,
+    ) async {
+      final session = await pumpMatch(
+        tester,
+        matchEnd(),
+        botReport: botReportOf([_six, _six, _six]),
+      );
+      session.botReport = botReportOf([_long, _short, _six], faults: [3, 0, 0]);
+      await tester.tap(byKey('bot-report'));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'report-longest-3'), '3.9 s');
+      expect(textOf(tester, 'report-longest-2'), '< 1 ms');
+      expect(textOf(tester, 'report-faults-3'), '3');
+    });
+
+    testWidgets('with a large font of the phone the report takes at most '
+        '1.15 times the size of its texts, as the match screen does', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpMatch(
+        tester,
+        matchEnd(),
+        botReport: botReportOf([_short, _six, _long]),
+      );
+      await tester.tap(byKey('bot-report'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final value = tester.renderObject<RenderParagraph>(
+        byKey('report-longest-3'),
+      );
+      expect(value.textScaler.scale(10), closeTo(11.5, 0.01));
+      final close = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: byKey('bot-report-close'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(close.textScaler.scale(10), closeTo(11.5, 0.01));
+    });
+
+    test('a thinking time is "–" for a bot that was not asked, "< 1 ms", '
+        'whole milliseconds, or seconds with one decimal place', () {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        String text(int microseconds) =>
+            thinkingTimeText(l10n, Duration(microseconds: microseconds));
+        // No request, no time.
+        expect(text(0), '–', reason: '$locale');
+        expect(text(1), '< 1 ms');
+        expect(text(400), '< 1 ms');
+        expect(text(999), '< 1 ms');
+        expect(text(1000), '1 ms');
+        expect(text(6000), '6 ms');
+        expect(text(6999), '6 ms');
+        expect(text(950000), '950 ms');
+        expect(text(999999), '999 ms');
+        // From 1 s the text is rounded up: a text at a bound of OKR-4
+        // (2 s, 5 s, 10 s) says that the time is not above the bound.
+        expect(text(1000000), '1.0 s');
+        expect(text(1000001), '1.1 s');
+        expect(text(1960000), '2.0 s');
+        expect(text(2000000), '2.0 s');
+        expect(text(2040000), '2.1 s');
+        expect(text(3900000), '3.9 s');
+        expect(text(3960000), '4.0 s');
+        expect(text(4960000), '5.0 s');
+        expect(text(5040000), '5.1 s');
+        expect(text(10000000), '10.0 s');
+      }
+    });
+
+    test('each level of the ladder has a name in both languages', () {
+      final names = {
+        'en': ['Random', 'Rules', 'Search', 'Search, strong'],
+        'de': ['Zufall', 'Regeln', 'Suche', 'Suche, stark'],
+      };
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        expect([
+          for (var level = 0; level < 4; level++)
+            botLevelName(l10n, level, 'id'),
+        ], names[locale.languageCode]);
+        expect(botLevelName(l10n, 4, 'later'), 'later');
+        // The name comes from the level and not from the bot id.
+        for (final MapEntry(key: botId, value: level) in botLevels.entries) {
+          expect(
+            botLevelName(l10n, level, botId),
+            names[locale.languageCode]![level],
+          );
+        }
+      }
+    });
+  });
+}

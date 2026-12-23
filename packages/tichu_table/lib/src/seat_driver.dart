@@ -81,6 +81,7 @@ final class MoveRequest {
     required this.seat,
     required this.mustAct,
     required this.budget,
+    this.botAnswered,
   });
 
   /// The state version of the table snapshot that the request belongs to.
@@ -103,6 +104,19 @@ final class MoveRequest {
 
   /// The time budget of a bot. A human has no time limit.
   final Duration budget;
+
+  /// Tells the table that the bot of the seat has given its answer. Null in
+  /// the request to a human seat.
+  ///
+  /// The table measures the thinking time of a bot from the request to the
+  /// answer of the driver (OKR-4). A driver that holds the answer of its bot
+  /// back, as the bot pace of a local game session does, calls this in the
+  /// moment when the bot answers: the thinking time of the request then ends
+  /// there, and the wait of the driver is not in it. Only the first call of
+  /// a request counts. The call changes nothing else: the time limit of the
+  /// table runs until the answer of the driver, and the measured time never
+  /// changes a move.
+  final void Function()? botAnswered;
 }
 
 /// The player of one seat, as the table loop sees it: a local human, a

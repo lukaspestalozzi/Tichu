@@ -4,13 +4,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/memory_helper.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show BotHolder, GameSession, HumanHolder, SeatHolder, SessionView;
+    show
+        BotHolder,
+        BotReport,
+        BotSeatReport,
+        GameSession,
+        HumanHolder,
+        SeatHolder,
+        SessionView;
 
 /// A game session with hand-made views. It records each move that the
 /// screen sends, answers it with [answer] and then publishes the view of
@@ -66,6 +74,11 @@ class FakeGameSession implements GameSession {
     if (view != null) publish(view);
     return null;
   }
+
+  /// The bot report of the session. Null for a session with no report, as
+  /// a later remote session.
+  @override
+  BotReport? botReport;
 
   @override
   Object? failure;
@@ -178,11 +191,39 @@ SeatView seatView({
   );
 }
 
+/// The holders of a solo match with the bot of [left], [partner] and
+/// [right] at these places: the seats 3, 2 and 1.
+List<SeatHolder> botHolders(BotSpec left, BotSpec partner, BotSpec right) => [
+  const HumanHolder(''),
+  BotHolder(right),
+  BotHolder(partner),
+  BotHolder(left),
+];
+
+/// A bot report of a solo match with the longest thinking time and the
+/// fault count of the bots at the places left, partner and right.
+BotReport botReportOf(
+  List<Duration> longest, {
+  List<int> faults = const [0, 0, 0],
+  bool resumed = false,
+}) => BotReport(
+  seats: {
+    for (var i = 0; i < botSeatPlaces.length; i++)
+      botSeatPlaces[i]: BotSeatReport(
+        longestThinkingTime: longest[i],
+        faults: faults[i],
+      ),
+  },
+  resumed: resumed,
+);
+
 int _version = 0;
 
 /// The session view of [view] with the legal moves of the engine for it.
-SessionView sessionView(SeatView view) =>
-    SessionView(stateVersion: ++_version, view: view, holders: soloHolders);
+SessionView sessionView(
+  SeatView view, {
+  List<SeatHolder> holders = soloHolders,
+}) => SessionView(stateVersion: ++_version, view: view, holders: holders);
 
 /// The size of a phone in landscape, in logical pixels.
 const Size phoneSize = Size(800, 360);
@@ -191,27 +232,79 @@ const Size phoneSize = Size(800, 360);
 const Size smallPhoneSize = Size(640, 360);
 
 /// Starts the app with a session that shows [view], taps "New match" and
-/// returns the session.
+/// then "Start match" on the level screen, and returns the session. The
+/// session has [holders] and [botReport].
 Future<FakeGameSession> pumpMatch(
   WidgetTester tester,
   SeatView view, {
   Locale locale = const Locale('en'),
   Size size = phoneSize,
+  List<SeatHolder> holders = soloHolders,
+  BotReport? botReport,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final session = FakeGameSession(sessionView(view));
+  final session = FakeGameSession(sessionView(view, holders: holders))
+    ..botReport = botReport;
   await tester.pumpWidget(
     TichuApp(
-      newSession: (_) => session,
+      newSession: (_, _) => session,
       storage: MemoryStorage(),
       locale: locale,
     ),
   );
   await tester.tap(find.byKey(const Key('new-match')));
   await tester.pumpAndSettle();
+  await startMatch(tester);
   return session;
+}
+
+/// Taps "Start match" on the level screen: the match starts with the
+/// levels that are chosen there.
+Future<void> startMatch(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('level-start')));
+  await tester.pumpAndSettle();
+}
+
+/// Taps the row of the seat at [place] (3 left, 2 partner, 1 right) in the
+/// card of the bot level [level] on the level screen.
+Future<void> chooseLevel(WidgetTester tester, int level, int place) async {
+  await tester.tap(find.byKey(Key('level-$level-seat-$place')));
+  await tester.pump();
+}
+
+/// The bot level in whose card the seat at [place] is chosen on the level
+/// screen, for the levels with the numbers [levels]. Each seat is chosen
+/// in exactly one card.
+int chosenLevel(
+  WidgetTester tester,
+  int place, {
+  List<int> levels = const [0, 1],
+}) {
+  final chosen = [
+    for (final level in levels)
+      if (find
+          .descendant(
+            of: find.byKey(Key('level-$level-seat-$place')),
+            matching: find.byIcon(Icons.radio_button_checked),
+          )
+          .evaluate()
+          .isNotEmpty)
+        level,
+  ];
+  expect(chosen, hasLength(1), reason: 'place $place');
+  // Every other card shows the seat as not chosen.
+  for (final level in levels) {
+    expect(
+      find.descendant(
+        of: find.byKey(Key('level-$level-seat-$place')),
+        matching: find.byIcon(Icons.radio_button_unchecked),
+      ),
+      level == chosen.single ? findsNothing : findsOneWidget,
+    );
+  }
+  return chosen.single;
 }
 
 /// The cards in the hand row of the player, from left to right, in the

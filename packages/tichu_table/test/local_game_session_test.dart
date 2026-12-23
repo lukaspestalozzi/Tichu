@@ -142,6 +142,63 @@ void main() {
       expect(view.mustAct, isTrue);
     });
 
+    test('a solo session seats the bot that the caller names at each bot '
+        'seat, with the seed and the level of the seat (E02-REQ-07)', () async {
+      final session = LocalGameSession.solo(
+        seed: 5,
+        targetPoints: 200,
+        botIds: {3: RandomBot.id, 2: HeuristicBot.id, 1: HeuristicBot.id},
+        botPace: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      expect(session.view.holders, const [
+        HumanHolder(''),
+        BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 21)),
+        BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 22)),
+        BotHolder(BotSpec(botId: 'random', seed: 23)),
+      ]);
+
+      // The match plays to its end against these bots, with no bot fault.
+      ScriptedPlayer(session);
+      final last = await session.done;
+      expect(last.phase, Phase.matchEnd);
+      expect(session.botReport.seats.values.map((seat) => seat.faults), [
+        0,
+        0,
+        0,
+      ]);
+
+      // A seat with no name gets the random bot.
+      final mixed = LocalGameSession.solo(
+        seed: 5,
+        botIds: {2: HeuristicBot.id},
+        botPace: Duration.zero,
+      );
+      addTearDown(mixed.dispose);
+      expect(mixed.view.holders, [
+        const HumanHolder(''),
+        BotHolder(randomSpec(5, 1)),
+        const BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 22)),
+        BotHolder(randomSpec(5, 3)),
+      ]);
+    });
+
+    test('a solo session takes no bot for the seat of the player, for a '
+        'seat that does not exist, and no unknown bot', () {
+      for (final botIds in [
+        {0: RandomBot.id},
+        {4: RandomBot.id},
+        {-1: RandomBot.id},
+        {2: 'nobody'},
+      ]) {
+        expect(
+          () => LocalGameSession.solo(seed: 1, botIds: botIds),
+          throwsArgumentError,
+          reason: '$botIds',
+        );
+      }
+    });
+
     test('the constructor checks its arguments', () {
       const setup = MatchSetup(seed: 1);
       BotSpec spec(int seat) => randomSpec(1, seat);
@@ -655,6 +712,165 @@ void main() {
       expect(log, hasLength(1));
     });
   });
+  group('bot report (E02-REQ-10)', () {
+    test('with a bot pace of 1 s and bots that answer at once, the longest '
+        'thinking time of each bot seat is far below 1 s (OKR-4)', () async {
+      const pace = Duration(seconds: 1);
+      final session = LocalGameSession.solo(
+        seed: 12,
+        botIds: {1: HeuristicBot.id, 2: RandomBot.id, 3: HeuristicBot.id},
+        botPace: pace,
+      );
+      addTearDown(session.dispose);
+      // A new session: nothing is measured yet.
+      final first = session.botReport;
+      expect(first.resumed, isFalse);
+      expect(first.seats.keys, [1, 2, 3]);
+      for (final seat in first.seats.values) {
+        expect(seat.faults, 0);
+      }
+
+      final player = ScriptedPlayer(session);
+      var paced = 0;
+      final watch = Stopwatch()..start();
+      session.addListener(() {
+        final views = player.views;
+        if (views.length > 1 &&
+            isPaced(views[views.length - 2].view.phase) &&
+            moverOf(views[views.length - 2].view, views.last.view) != 0) {
+          paced++;
+        }
+      });
+      while (paced < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      // The session held 2 bot moves back for the pace.
+      expect(watch.elapsed, greaterThanOrEqualTo(pace));
+
+      final report = session.botReport;
+      expect(report.resumed, isFalse);
+      expect(report.seats.keys, [1, 2, 3]);
+      for (final MapEntry(key: seat, value: bot) in report.seats.entries) {
+        expect(
+          bot.longestThinkingTime,
+          lessThan(const Duration(milliseconds: 500)),
+          reason: 'seat $seat',
+        );
+        expect(bot.faults, 0, reason: 'seat $seat');
+      }
+      // Each bot was asked: a time was measured.
+      expect(
+        report.seats.values.every(
+          (bot) => bot.longestThinkingTime > Duration.zero,
+        ),
+        isTrue,
+      );
+      expect(() => report.seats[1] = report.seats[2]!, throwsUnsupportedError);
+    });
+
+    test('a bot that does not answer in time: the fault is counted, and '
+        'the time limit counts as its thinking time (INV-6)', () async {
+      const limit = Duration(milliseconds: 150);
+      // The bot of seat 1 never answers its first request. The bot of
+      // seat 2 answers its first request after 250 ms: later than the time
+      // limit and before the limit of the table, 150 ms plus the pace.
+      final session = LocalGameSession(
+        setup: const MatchSetup(seed: 9, targetPoints: 100),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(9, seat),
+        },
+        botPace: const Duration(milliseconds: 300),
+        botTimeLimit: limit,
+        botFactory: (spec) => spec == randomSpec(9, 1)
+            ? SilentBot(spec, silentRequests: 1)
+            : spec == randomSpec(9, 2)
+            ? LateBot(spec, const Duration(milliseconds: 250))
+            : RandomBot(spec),
+      );
+      addTearDown(session.dispose);
+
+      // The player waits. The 3 bots answer the Grand Tichu question, each
+      // one with its answer or with the fallback move of the table.
+      while (session.view.stateVersion < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final report = session.botReport;
+      expect(
+        report.seats[1],
+        const BotSeatReport(longestThinkingTime: limit, faults: 1),
+      );
+      expect(
+        report.seats[2],
+        const BotSeatReport(longestThinkingTime: limit, faults: 1),
+      );
+      expect(report.seats[3]!.faults, 0);
+      expect(report.seats[3]!.longestThinkingTime, lessThan(limit));
+    });
+
+    test('a bot that proposes an illegal move: the fault is counted', () async {
+      final session = LocalGameSession(
+        setup: const MatchSetup(seed: 9, targetPoints: 100),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(9, seat),
+        },
+        botPace: Duration.zero,
+        botFactory: (spec) =>
+            spec == randomSpec(9, 3) ? IllegalBot(spec) : RandomBot(spec),
+      );
+      addTearDown(session.dispose);
+      await settle();
+      expect(session.view.view.grandTichuDecided, [false, true, true, true]);
+      final report = session.botReport;
+      expect(report.seats[1]!.faults, 0);
+      expect(report.seats[2]!.faults, 0);
+      expect(report.seats[3]!.faults, greaterThanOrEqualTo(1));
+      // The report of a disposed session stays.
+      session.dispose();
+      expect(session.botReport.seats[3], report.seats[3]);
+    });
+
+    test('a session that goes on from a saved match says so, and it counts '
+        'from there', () async {
+      final texts = <String>[];
+      final first = LocalGameSession(
+        setup: const MatchSetup(seed: 9, targetPoints: 100),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(9, seat),
+        },
+        botPace: Duration.zero,
+        botFactory: (spec) =>
+            spec == randomSpec(9, 3) ? IllegalBot(spec) : RandomBot(spec),
+        onSnapshot: (snapshot) => texts.add(jsonEncode(snapshot.toJson())),
+      );
+      await settle();
+      expect(first.botReport.resumed, isFalse);
+      expect(first.botReport.seats[3]!.faults, greaterThanOrEqualTo(1));
+      first.dispose();
+
+      // The snapshot holds no fault and no thinking time. No seat is asked
+      // before the player gives an answer: the bots have answered.
+      final idle = FakeClock();
+      final resumed = LocalGameSession.resume(
+        TableSnapshot.fromJson(jsonDecode(texts.last)),
+        createTimer: idle.createTimer,
+      );
+      addTearDown(resumed.dispose);
+      await settle();
+      final report = resumed.botReport;
+      expect(report.resumed, isTrue);
+      expect(report.seats.keys, [1, 2, 3]);
+      for (final seat in report.seats.values) {
+        expect(
+          seat,
+          const BotSeatReport(longestThinkingTime: Duration.zero, faults: 0),
+        );
+      }
+    });
+  });
+
   group('snapshots of a local game session (E01-REQ-37)', () {
     test('onSnapshot gets the first snapshot in the constructor and one '
         'after each accepted move, in order', () async {

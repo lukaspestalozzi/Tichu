@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:tichu_bots/tichu_bots.dart' show botLevels;
 import 'package:tichu_engine/tichu_engine.dart' show Phase;
-import 'package:tichu_table/tichu_table.dart' show HumanHolder, TableSnapshot;
+import 'package:tichu_table/tichu_table.dart'
+    show BotHolder, HumanHolder, TableSnapshot;
 
 import 'storage.dart';
 
@@ -120,7 +122,8 @@ class SavedMatchStore extends ChangeNotifier {
   }
 
   /// Reads the stored text as the table snapshot of a solo match that can
-  /// go on. Throws a [FormatException] for every other text.
+  /// go on: a match that has not ended, with 1 human seat and bots that the
+  /// app knows. Throws a [FormatException] for every other text.
   static TableSnapshot _decode(String text) {
     final snapshot = TableSnapshot.fromJson(jsonDecode(text));
     if (snapshot.state.phase == Phase.matchEnd) {
@@ -129,6 +132,15 @@ class SavedMatchStore extends ChangeNotifier {
     final humans = snapshot.holders.whereType<HumanHolder>().length;
     if (humans != 1) {
       throw FormatException('a solo match has 1 human seat, not $humans');
+    }
+    // E02-REQ-09: the app cannot build a bot that it does not know, so the
+    // match cannot go on. The keys of `botLevels` are the bot ids that
+    // `createBot` knows.
+    for (final holder in snapshot.holders) {
+      if (holder case BotHolder(:final spec)
+          when !botLevels.containsKey(spec.botId)) {
+        throw FormatException('unknown bot ${spec.botId}');
+      }
     }
     return snapshot;
   }

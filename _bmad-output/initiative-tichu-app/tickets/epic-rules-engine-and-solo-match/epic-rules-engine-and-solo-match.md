@@ -126,10 +126,11 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 ## Notes
 
 - Decision: 2026-12-22. No epic PRD. The PRD, the architecture spine and the rule reference settle the epic at hobby stakes.
+- Decision: 2026-12-23. E02-REQ-07 of epic-bot-ladder replaces the bot seats of E01-REQ-28: since story 2 of E02 the player chooses the bot of each seat, and the random bot is one of the choices.
 - Decision: 2026-12-22. No UX design for this epic at hobby stakes. The screens are plain; E04 owns the look. The builder chooses the layout.
 - Decision: 2026-12-22. Four stories in one ordered lane: the round rules first because every other story depends on them, then the match in simulation, then the screen, then save and resume.
 - Decision: 2026-12-22. Q: check the rules from an official site. The rule reference follows the rules and the FAQ of the publisher (Fata Morgana). Q decided the 4 points that the publisher leaves open: the engine keeps its rules (another round on a tie at the target, no Tichu after Grand Tichu, a wished card in the play of the Mah Jong does not end the wish, Tichu only with 14 cards).
-- Assumption: a new solo match uses 1,000 target points until E04 adds the setting.
+- Assumption: a new solo match uses 1,000 target points until E04 adds the setting. Since 2026-12-23 the player chooses them at the start of a match (E02-REQ-20 of epic-bot-ladder).
 - Assumption: the app shows each bot move for at least 1 s (E01-REQ-32). Q can change the time.
 - Assumption: Q approved the stories with the instruction "continue anyway" of 2026-12-22 and has not read them.
 - Decision: 2026-12-22. Story 5 takes Q's feedback on the match screen (E01-REQ-41 to E01-REQ-45). Q added a fourth point on the same day: the cards from the exchange stay marked only until any seat plays the first card. Q's answers of 2026-12-22: the switch for the memory helper belongs on the settings screen of E04, so the helper is always on until then; the helper shows the finished tricks of the round and an overview of all 56 cards with the played ones marked; the dimming follows the selected cards.
