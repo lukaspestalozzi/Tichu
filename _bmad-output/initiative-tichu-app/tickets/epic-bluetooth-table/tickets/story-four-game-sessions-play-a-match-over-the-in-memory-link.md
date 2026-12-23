@@ -47,7 +47,7 @@ A host opens a table, 3 joiners join over the in-memory link and are seated, and
 - Must not change: a solo match and a simulated match. Their tests pass as they are, and a saved match of today stays readable: the JSON form of the table snapshot keeps schema version 2.
 - Only the table of the host calls `apply` (AD-5). The remote game session never changes its snapshot itself; it shows a move as done only after a new snapshot (AD-6).
 - The table protocol uses only the link interface (AD-9). Its messages are JSON with a protocol version; a table snapshot in a message is the JSON form of AD-8, unchanged.
-- A drop during a match is story 2. In this story a broken link during a match may stop the match for that joiner; the host goes on.
+- A drop during a match is story 2. In this story the table waits for a seat whose link broke during the match, as it waits for any human.
 - The joiner's side of an unreadable message: the remote game session sets its `failure`, as for any error that stops a session.
 
 ## Verification
