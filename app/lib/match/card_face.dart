@@ -19,6 +19,7 @@ class CardFace extends StatelessWidget {
     this.marked = false,
     this.dimmed = false,
     this.inView = 1,
+    this.giver,
   });
 
   static const double baseWidth = 52;
@@ -45,13 +46,22 @@ class CardFace extends StatelessWidget {
   /// a 1.
   final double inView;
 
+  /// The name of the seat that gave the card in the exchange. It lies on a
+  /// strip at the bottom of the card, also on a dimmed card. Null for no
+  /// strip.
+  final String? giver;
+
+  static const Color _giverColour = Color(0xFFB34700);
   static const Color _dimColour = Color(0xA6B0B0B0);
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Semantics(
-      label: cardName(l10n, card),
+      label: switch (giver) {
+        final giver? => l10n.cardFrom(cardName(l10n, card), giver),
+        null => cardName(l10n, card),
+      },
       // The label names the card; the texts on the face repeat it.
       excludeSemantics: true,
       child: SizedBox(
@@ -61,45 +71,82 @@ class CardFace extends StatelessWidget {
           child: SizedBox(
             width: baseWidth,
             height: baseHeight,
-            child: DecoratedBox(
-              position: DecorationPosition.background,
-              decoration: BoxDecoration(
-                color: _background(card),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: marked
-                      ? const Color(0xFFEF6C00)
-                      : const Color(0xFF616161),
-                  width: marked ? 3 : 1,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DecoratedBox(
+                  position: DecorationPosition.background,
+                  decoration: BoxDecoration(
+                    color: _background(card),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: marked
+                          ? const Color(0xFFEF6C00)
+                          : const Color(0xFF616161),
+                      width: marked ? 3 : 1,
+                    ),
+                  ),
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      color: dimmed ? _dimColour : null,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: card.isSuited
+                          ? _SuitedFace(
+                              card: card,
+                              rank: rankText(l10n, card.rank),
+                              // Without the padding and the edge of the next
+                              // card.
+                              rankRoom: inView >= 1
+                                  ? null
+                                  : math.max(4, baseWidth * inView - 6),
+                            )
+                          : _SpecialFace(
+                              card: card,
+                              name: cardName(l10n, card),
+                            ),
+                    ),
+                  ),
                 ),
-              ),
-              child: DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  color: dimmed ? _dimColour : null,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: card.isSuited
-                      ? _SuitedFace(
-                          card: card,
-                          rank: rankText(l10n, card.rank),
-                          // Without the padding and the edge of the next
-                          // card.
-                          rankRoom: inView >= 1
-                              ? null
-                              : math.max(4, baseWidth * inView - 6),
-                        )
-                      : _SpecialFace(card: card, name: cardName(l10n, card)),
-                ),
-              ),
+                if (giver case final giver?) _strip(giver),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+
+  /// The strip with the name of the giver, in the part of the card that
+  /// stays in view.
+  Widget _strip(String giver) => Align(
+    alignment: Alignment.bottomLeft,
+    child: Container(
+      key: Key('giver-$card'),
+      width: baseWidth,
+      height: 20,
+      padding: EdgeInsets.only(left: 3, right: 3 + baseWidth * (1 - inView)),
+      decoration: const BoxDecoration(
+        color: _giverColour,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(6)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          giver,
+          maxLines: 1,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFFFFFFFF),
+          ),
+        ),
+      ),
+    ),
+  );
 
   static Color _background(Card card) {
     if (card == Card.mahJong) return const Color(0xFFE8F5E9);

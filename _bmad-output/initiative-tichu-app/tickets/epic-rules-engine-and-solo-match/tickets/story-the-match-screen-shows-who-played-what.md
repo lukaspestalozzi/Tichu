@@ -3,7 +3,7 @@ id: 5
 type: story
 title: "The match screen shows who played what"
 parent: epic-rules-engine-and-solo-match
-covers: [E01-REQ-41, E01-REQ-42, E01-REQ-43, E01-REQ-44, E01-REQ-45, E01-REQ-46]
+covers: [E01-REQ-41, E01-REQ-42, E01-REQ-43, E01-REQ-44, E01-REQ-45, E01-REQ-46, E01-REQ-47, E01-REQ-48]
 okrs: []
 invariants: [INV-1, INV-2, INV-7]
 context:
@@ -31,6 +31,8 @@ The story comes from Q's feedback after the first match on a phone (2026-12-22).
 - **E01-REQ-44 — Playable cards:** WHILE the player may play cards or pass, the app shall dim each hand card that fits no legal play with the selected cards.
 - **E01-REQ-45 — Exchange mark:** The app shall mark the 3 cards that the player received in the exchange until any seat plays the first card of the round.
 - **E01-REQ-46 — Pass button:** WHILE the player may pass and no play of cards is legal, the app shall show "Pass" as the marked button.
+- **E01-REQ-47 — Exchange giver:** WHILE the first trick of the round runs and the player has not played a card, the app shall show on each of the 3 cards from the exchange the seat that gave it. A led Dog does not count as the first trick.
+- **E01-REQ-48 — Automatic selection:** WHEN the player selects a card and exactly one legal play holds the selected cards, the app shall select the remaining cards of that play. WHEN the player takes a card back, the app shall change no other card.
 
 ## Invariants & Boundaries
 
@@ -47,6 +49,8 @@ The story comes from Q's feedback after the first match on a phone (2026-12-22).
 | E01-REQ-44 | A pair is led, the hand holds one pair and single cards | The single cards are dim; after a tap on one card of the pair only its partner stays bright | Widget test |
 | E01-REQ-45 | After the exchange, another seat plays the first card | The mark on the 3 received cards is gone | Widget test |
 | E01-REQ-46 | 2 Aces are led and no card of the hand beats them | Every hand card is dim; "Pass" is the filled button and "Play" the outlined one | Widget test |
+| E01-REQ-47 | After the exchange, a bot leads; then the player plays a card | The 3 received cards name their giver until the player's play | Widget test |
+| E01-REQ-48 | A pair is led and the player selects one King of the only pair of Kings | Both Kings are selected; a King that the player takes back stays out | Widget test |
 
 Verify: Q installs the APK from the CI run, plays a round and sees each play in front of its seat, opens the memory helper after 2 tricks and finds both tricks and their cards marked as played, and sees dimmed cards when a pair is led.
 

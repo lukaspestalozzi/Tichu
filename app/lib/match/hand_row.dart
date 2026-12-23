@@ -3,12 +3,15 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 
+import '../l10n/app_localizations.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
+import 'texts.dart';
 
 /// The hand of the player: all cards face up in one row. The cards overlap
 /// when the row is too narrow. A card that fits no legal play with the
-/// selected cards is dim (E01-REQ-44); a tap selects it all the same.
+/// selected cards is dim (E01-REQ-44); a tap selects it all the same. A card
+/// from the exchange names the seat that gave it (E01-REQ-47).
 class HandRow extends StatelessWidget {
   const HandRow({super.key, required this.controller});
 
@@ -23,6 +26,8 @@ class HandRow extends StatelessWidget {
     final selected = controller.selected;
     final inSlot = controller.exchangeSlots.whereType<Card>().toSet();
     final received = controller.receivedCards;
+    final givers = controller.exchangeGivers;
+    final l10n = AppLocalizations.of(context);
     final dimmed = controller.dimmedCards;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -56,6 +61,13 @@ class HandRow extends StatelessWidget {
                           card: hand[i],
                           marked: received.contains(hand[i]),
                           dimmed: dimmed.contains(hand[i]),
+                          inView: i == count - 1
+                              ? 1
+                              : math.min(1, step / _cardWidth),
+                          giver: switch (givers[hand[i]]) {
+                            final place? => seatText(l10n, place),
+                            null => null,
+                          },
                         ),
                       ),
                     ),

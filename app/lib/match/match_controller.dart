@@ -161,6 +161,30 @@ class MatchController extends ChangeNotifier {
     return received.toSet();
   }
 
+  /// The cards that the player got in the exchange, each with the place on
+  /// the screen of the seat that gave it, see [seatAt] (E01-REQ-47).
+  ///
+  /// The names stay longer than the mark of [receivedCards], because a bot
+  /// that leads plays 1 s after the exchange: they go when the player has
+  /// played a card or when the first trick is over. A led Dog does not end
+  /// them.
+  Map<Card, int> get exchangeGivers {
+    final received = view.received;
+    final over = view.tricks.any(
+      (trick) => trick.plays.first.combination.type != CombinationType.dog,
+    );
+    final played = [
+      for (final trick in view.tricks) ...trick.plays,
+      ...view.trick,
+    ].any((play) => play.seat == seat);
+    if (received == null || view.phase != Phase.playing || over || played) {
+      return const {};
+    }
+    // The order of `SeatView.received`: the next seat, the partner, the
+    // previous seat.
+    return {for (var i = 0; i < received.length; i++) received[i]: i + 1};
+  }
+
   /// The last finished trick of the round, or null. Its last play is the
   /// last play of the round when the round is over.
   FinishedTrick? get lastTrick => view.tricks.isEmpty ? null : view.tricks.last;
@@ -187,10 +211,7 @@ class MatchController extends ChangeNotifier {
   Set<Card> get dimmedCards => _dimmed ??= _dimmedCards();
 
   Set<Card> _dimmedCards() {
-    final selected = List<bool>.filled(Card.count, false);
-    for (final card in _selected) {
-      selected[card.id] = true;
-    }
+    final selected = _selectedById();
     final bright = List<bool>.filled(Card.count, false);
     var anyPlay = false;
     for (final move in sessionView.legalMoves) {
@@ -199,12 +220,7 @@ class MatchController extends ChangeNotifier {
       // A play with a wish has the cards of the same play with no wish.
       if (move.wish != null) continue;
       final cards = move.cards;
-      var hits = 0;
-      for (var i = 0; i < cards.length; i++) {
-        if (selected[cards[i].id]) hits++;
-      }
-      // The cards of a play differ, so this play holds the whole selection.
-      if (hits != _selected.length) continue;
+      if (!_holdsSelection(cards, selected)) continue;
       for (var i = 0; i < cards.length; i++) {
         bright[cards[i].id] = true;
       }
@@ -214,6 +230,42 @@ class MatchController extends ChangeNotifier {
       for (final card in view.hand)
         if (!bright[card.id] && !selected[card.id]) card,
     };
+  }
+
+  /// For each card id, true when the card is selected.
+  List<bool> _selectedById() {
+    final selected = List<bool>.filled(Card.count, false);
+    for (final card in _selected) {
+      selected[card.id] = true;
+    }
+    return selected;
+  }
+
+  /// True when a play of [cards] holds every selected card. [selected] is
+  /// [_selectedById].
+  bool _holdsSelection(List<Card> cards, List<bool> selected) {
+    var hits = 0;
+    for (var i = 0; i < cards.length; i++) {
+      if (selected[cards[i].id]) hits++;
+    }
+    // The cards of a play differ, so equal counts mean all of them.
+    return hits == _selected.length;
+  }
+
+  /// Selects the other cards of a play when it is the only legal play that
+  /// holds the selected cards (E01-REQ-48). Plays of the same cards with
+  /// another wish or another reading of the Phoenix are one play here.
+  void _completeSelection() {
+    final selected = _selectedById();
+    List<Card>? only;
+    for (final move in sessionView.legalMoves) {
+      if (move is! PlayCards || !_holdsSelection(move.cards, selected)) {
+        continue;
+      }
+      if (only != null && !_sameCards(only, move.cards)) return;
+      only = move.cards;
+    }
+    if (only != null) _selected.addAll(only);
   }
 
   /// What the play of the selected cards needs: the reading of the Phoenix
@@ -247,7 +299,9 @@ class MatchController extends ChangeNotifier {
 
   /// A tap on a card of the hand: in the exchange the card goes to the
   /// active slot, or back to the hand; else the card joins or leaves the
-  /// selection.
+  /// selection. When only one legal play is left for the selection, a card
+  /// that joins brings the other cards of the play along. A card that
+  /// leaves changes no other card.
   void tapCard(Card card) {
     if (!view.hand.contains(card)) return;
     _rejection = null;
@@ -263,6 +317,7 @@ class MatchController extends ChangeNotifier {
       }
     } else if (!_selected.remove(card)) {
       _selected.add(card);
+      _completeSelection();
     }
     notifyListeners();
   }

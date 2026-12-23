@@ -115,6 +115,7 @@
   "rankQueen": "D",
   "rankKing": "K",
   "rankAce": "A",
+  "cardFrom": "{card}, von: {seat}",
   "cardSuited": "{suit} {rank}",
 
   "rejectInvalidSeat": "Diesen Platz gibt es nicht.",

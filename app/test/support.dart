@@ -402,6 +402,14 @@ Future<void> tapHandCard(WidgetTester tester, String card) async {
   await tester.pump();
 }
 
+/// Taps each card of [cards] that is not selected yet. A tap can select the
+/// remaining cards of a play (E01-REQ-48).
+Future<void> selectHandCards(WidgetTester tester, List<String> cards) async {
+  for (final card in cards) {
+    if (!isRaised(tester, card)) await tapHandCard(tester, card);
+  }
+}
+
 /// Loads Roboto, the font of an Android phone, from the Flutter SDK. With
 /// it a text is as wide as on a phone. Call it through `tester.runAsync`.
 Future<void> loadPhoneFont() async {
