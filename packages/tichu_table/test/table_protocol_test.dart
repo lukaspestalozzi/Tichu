@@ -98,15 +98,27 @@ void main() {
       expect(hello.toJson(), {
         'protocolVersion': 1,
         'type': 'hello',
-        'engineSchemaVersion': 2,
-        'tableSchemaVersion': 2,
+        'engineSchemaVersion': engineSchemaVersion,
+        'tableSchemaVersion': tableSchemaVersion,
         'playerId': 'p',
         'playerName': 'n',
       });
       for (final other in const [
-        Hello(protocolVersion: 2, playerId: 'p', playerName: 'n'),
-        Hello(engineSchema: 3, playerId: 'p', playerName: 'n'),
-        Hello(tableSchema: 1, playerId: 'p', playerName: 'n'),
+        Hello(
+          protocolVersion: tableProtocolVersion + 1,
+          playerId: 'p',
+          playerName: 'n',
+        ),
+        Hello(
+          engineSchema: engineSchemaVersion + 1,
+          playerId: 'p',
+          playerName: 'n',
+        ),
+        Hello(
+          tableSchema: tableSchemaVersion - 1,
+          playerId: 'p',
+          playerName: 'n',
+        ),
       ]) {
         expect(other.versionsMatch, isFalse, reason: '$other');
       }
