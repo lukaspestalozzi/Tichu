@@ -1,7 +1,7 @@
 ---
 epic: epic-bot-ladder
 date: 2026-12-23
-verdict: rejected
+verdict: accepted-with-open-items
 criteria: declared
 headless: true
 ---
@@ -14,7 +14,7 @@ The epic is `epic-bot-ladder`, the second of 5 epics. Its spec is [the epic file
 
 ### Tickets
 
-`tickets.py status` gives 4 tickets, all with `status: built` and `state: review`. No ticket is unfinished. All 4 are still at `built`: nobody has marked them done.
+When the retrospective ran, `tickets.py status` gave 4 tickets, all with `status: built` and `state: review`. No ticket was unfinished. After Q accepted the epic on 2026-12-23 the 4 tickets were set to done.
 
 | Ref | Ticket | Requirements | Range | Merged with |
 |-----|--------|--------------|-------|-------------|
@@ -101,7 +101,7 @@ From the `files` sums of `git_evidence.py` and the line counts at `5d83044`.
 - **Simulation.** The ladder run on PR 8 printed 1,000 of 1,000 for the heuristic bot against the random bot and 736 of 1,000 for `search:80` against the heuristic bot, with 0 failed matches. At `373c203`, 20 matches of `search` against `heuristic` printed the same lines as before the story (16 of 20). 96 matches of `search:200` against `search:40`: 61 wins, 0 failed.
 - **Tests.** At `373c203`: 106 bot tests, 140 table tests and 261 app tests pass. On the tree of the merge `5d83044`: 270 app tests pass. In the CI run of `5d83044` on `master` the job `app` is green; the job `packages` was still going when this was written.
 - **Screens.** I looked at images rendered from widget tests at 568 x 320 and 780 x 360, in English and German: the level screen with the limits, and both menus.
-- **Phone.** Q installed the first APK of PR 11 and sent the bot report of one match with 3 bots "Search, strong": longest moves 1.2 s, 626 ms and 630 ms, 0 faults, 200 deals at each seat. Q's team lost 65:335 at 250 target points. When the APK with the limits was ready, Q wrote "merge and continue", with no numbers. I do not know whether Q played a match with it.
+- **Phone.** Q installed the first APK of PR 11 and sent the bot report of one match with 3 bots "Search, strong": longest moves 1.2 s, 626 ms and 630 ms, 0 faults, 200 deals at each seat. Q's team lost 65:335 at 250 target points. Q decided later that this match does not count for OKR-3. When the APK with the limits was ready, Q wrote "merge and continue", with no numbers. I do not know whether Q played a match with it.
 - **Not exercised.** I ran nothing on a device. No iPhone ran the app. Nobody has reported a match with other limits than the starting ones.
 
 ## Previous-retro follow-through
@@ -123,9 +123,9 @@ From the [E01 retrospective](../epic-rules-engine-and-solo-match/epic-rules-engi
 
 | # | Action | Owner | Kind |
 |---|--------|-------|------|
-| 1 | Play the 9 remaining matches of OKR-3 with the strongest bot as partner against the strongest pair, and count the wins of the pair. One match is played: the pair won | Q | Open step |
-| 2 | Decide how to measure the levels that the app ships (S3). Option: the ladder run compares `search:40` with the heuristic bot and `search:200` with `search:40`. The second pair costs about 3 minutes of one core for each match on the build machine, so 1,000 matches need about 50 hours of computing time on GitHub, which is free for this public repository. A run of 200 matches would be a fifth of that | Q decides, Claude builds | Proposed |
-| 3 | Close E01 and E02: set the 9 tickets from `review` to done with `bmad-agent-po` | Q confirms, Sofia writes | Open step |
+| 1 | Play the 10 matches of OKR-3 and count the wins of the bot pair: 1,000 target points, "Search, strong" with 800 deals and 4 s at the partner seat and at both opponent seats. No match counts yet (Q, 2026-12-23) | Q | Open step |
+| 2 | Decided by Q on 2026-12-23 and done in `.github/workflows/ladder.yml`: the ladder run compares `search:40` with the heuristic bot over 1,000 matches and `search:200` with `search:40` over 200 matches. Before: decide how to measure the levels that the app ships (S3) | Q decided, Claude built | Closed |
+| 3 | Done on 2026-12-23 with `tickets.py mark`, after Q accepted E02: the 9 tickets of E01 and E02 are done. Before: close E01 and E02 | Claude | Closed |
 | 4 | Carry S4, S6, G2 and D1 into E04 and E05: the limits on the match result or the bot report, the stored choice of levels, limits and target points, the size of the level screen | Sofia, when the epics are sliced | Proposed |
 | 5 | Give an addition that comes after the review its own quick review when it changes a package. The limits changed `tichu_bots` with no second reader; the target points changed only the app | Claude | Process, proposed |
 | 6 | When a number depends on the speed of the phone, ship it as a setting with a measure beside it, and fix it only after a run on the phone. The budgets of 1 s and 4 s and the limit of 200 deals were guesses, and one match replaced them | Claude | Process |
@@ -137,29 +137,36 @@ No decision passes the test for a new record. The choice of a new isolate for ea
 
 ## Acceptance verdict
 
-**rejected**, in the sense of "not accepted yet", against declared criteria (`Done when` of the epic file). This is the verdict of the criteria alone: no human decision on the acceptance exists. Q wrote "merge and continue" for PR 11 on 2026-12-23; I do not read that as a decision on the epic.
+**accepted-with-open-items**, against declared criteria (`Done when` of the epic file), by Q's decision of 2026-12-23 ("1 accept, but the match does not count, as it was only to 250 points").
+
+Read by the criteria alone, the epic was not accepted when the retrospective ran: the second criterion is not shown. Q knows this and accepted the epic with the matches open.
 
 | Done when | Evidence | Met |
 |-----------|----------|-----|
-| Each bot level beats the level below in at least 55 % of 1,000 simulated matches | Heuristic against random: 1,000 of 1,000. `search:80` against heuristic: 736 of 1,000. "Search, strong" against "Search" as shipped (200 against 40 deals): 61 of 96, no run of 1,000 (S3) | Yes for 2 pairs, not shown for the third |
-| The strongest bot pair wins at least 4 of 10 matches against Q with the strongest bot as partner | 1 match played, won by the pair, at 250 target points | Not shown yet |
+| Each bot level beats the level below in at least 55 % of 1,000 simulated matches | Heuristic against random: 1,000 of 1,000. `search:80` against heuristic: 736 of 1,000. For the levels as the app offers them, see "Ladder run after the retrospective" below | See below |
+| The strongest bot pair wins at least 4 of 10 matches against Q with the strongest bot as partner | No match counts yet. The one match that Q played went to 250 target points | Not shown yet |
 | No bot move on a phone takes longer than 10 s | Q's bot report of one match: 1.2 s at most. The longest time limit on the level screen is 4 s, and the table stops waiting at 10 s | Yes, on one match |
 | The app shows the declared information of each bot level | One line on the level screen in both languages, with tests | Yes |
 
-No blocking finding is open. If Q accepts the epic with the 9 matches and the third ladder pair open, the verdict becomes accepted-with-open-items, as for E01. The open items would be action items 1, 2 and 3 and the findings S4, S6, G2, R4 and R6.
+No blocking finding is open. Open items that stay tracked: action item 1 and the findings S4, S6, G2, R4 and R6.
+
+### Ladder run after the retrospective
+
+The run with the 3 pairs was started on pull request 13 on 2026-12-23. This section gets its numbers when the run has ended.
 
 ## Open questions
 
-1. Does Q accept E02 with the 9 matches of OKR-3 still open, as Q did for E01 with the missing match?
-2. Which limits are "the strongest bot" for OKR-3: the starting numbers of "Search, strong" (200 deals, 4 s) or the highest numbers of the menus (800 deals, 4 s)?
-3. Does the third ladder pair need 1,000 matches (action item 2), or is a shorter run enough?
+None is open. Q answered on 2026-12-23:
+
+1. E02 is accepted. The match of that day does not count for OKR-3, because it went to 250 target points (action item 1).
+2. "The strongest bot" for OKR-3 is "Search, strong" with the highest limits of the menus: 800 deals and 4 s.
+3. Q asked for the run of "Search, strong" against "Search" on the faster machine. That is CI, with 20 runners side by side against 4 cores on the build machine, so the run has 200 matches there (action item 2).
 
 ## Assumptions
 
 - The epic reference resolved from the slug `epic-bot-ladder` in the invocation.
 - All 4 tickets count as finished: each plan is `built` and each pull request is merged.
-- The verdict is a machine verdict with no human decision. It is "rejected" because the second criterion is not shown; no ticket is unfinished and no finding blocks.
+- The verdict was a machine verdict when the run ended: "rejected", because the second criterion was not shown. Q's answers arrived after it; the sections Acceptance verdict, Action items and Open questions hold them.
 - The review across the whole epic diff was narrowed to the 6 points under "Review across the stories". The duplication and pattern views were narrowed as stated there.
-- The match that Q reported counts as match 1 of 10 for OKR-3. I told Q so on 2026-12-23, and Q did not object.
-- Action items 2, 4, 5 and 7 are proposals. Nothing was applied: no ticket status changed and no tree file was edited besides this document.
+- Action items 4, 5 and 7 are proposals. The run itself applied nothing. After Q's answers the ladder workflow changed, the 9 tickets were set to done, and the epic file got Q's 2 decisions in its Notes.
 - No decision record was proposed.

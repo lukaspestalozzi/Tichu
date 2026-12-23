@@ -3,7 +3,7 @@ title: 'The match screen shows who played what'
 type: feature
 ticket: '5'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '01bc82c95782267d94b04c128d47c530bc970249'
 route: full
 route_source: auto

@@ -1,21 +1,26 @@
 name: Bot ladder
 
-# The ladder run (E02-REQ-14, OKR-2): each bot level plays 1,000 simulated
+# The ladder run (E02-REQ-14, OKR-2): each bot level plays simulated
 # matches against the level below. The pairs are the heuristic bot against
-# the random bot and the search bot against the heuristic bot.
+# the random bot, "Search" against the heuristic bot, and "Search, strong"
+# against "Search". The 2 search levels play with the deal limits that the
+# app gives them at the start (app/lib/bot_levels.dart): 40 and 200 deals.
+# A simulation has no time limit, so a run repeats.
 #
-# A match with the search bot takes many seconds, so the 1,000 matches of a
-# pair are split into 20 parts of 50 matches that run side by side. Part k
-# plays the match seeds 1 + 25 k to 25 + 25 k, each seed 2 times with the
-# teams in swapped seats. Each part stores the text of its 2 runs as an
-# artifact. The job "summary" adds the parts up, writes a table to the job
-# summary and fails when a level wins less than 55 % of its matches (OKR-2
-# Passable) or when a match failed.
+# A match with the search bot takes many seconds, so the matches of a pair
+# are split into 20 parts that run side by side. The first 2 pairs play
+# 1,000 matches, 50 in each part: part k plays the match seeds 1 + 25 k to
+# 25 + 25 k, each seed 2 times with the teams in swapped seats. The third
+# pair plays 200 matches, 10 in each part (the seeds 1 + 25 k to 5 + 25 k):
+# both teams search there, and a match takes minutes. Q chose 200 on
+# 2026-12-23. Each part stores the text of its 3 runs as an artifact. The
+# job "summary" adds the parts up, writes a table to the job summary and
+# fails when a level wins less than 55 % of its matches (OKR-2 Passable)
+# or when a match failed.
 #
 # The run starts by hand (Actions, "Bot ladder", "Run workflow") or with
-# the label "ladder" on a pull request. It does not start on a push: the
-# 1,000 matches of the search bot take about 4.5 hours of computing time
-# (16 s for a match on a development machine).
+# the label "ladder" on a pull request. It does not start on a push: it
+# takes many hours of computing time.
 
 on:
   workflow_dispatch:
@@ -35,11 +40,14 @@ env:
   # The same Flutter version as in ci.yml.
   FLUTTER_VERSION: "3.50.4"
   # The number of parts (the length of the list "seed" below) and the
-  # number of matches of one part: 20 * 50 = 1,000 matches.
+  # number of matches of one part: 20 * 50 = 1,000 matches, and 20 * 10 =
+  # 200 matches for the pair of the 2 search levels.
   PARTS: 20
   MATCHES: 50
-  # The search bot with its playout count, see `simulate --help`.
-  SEARCH_BOT: "search:80"
+  STRONG_MATCHES: 10
+  # The 2 search levels with their playout counts, see `simulate --help`.
+  SEARCH_BOT: "search:40"
+  STRONG_SEARCH_BOT: "search:200"
   # OKR-2 Passable, in percent.
   MIN_WIN_RATE: 55
 
@@ -51,9 +59,10 @@ jobs:
   part:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ladder'
     runs-on: ubuntu-latest
-    # The 50 matches of the search bot take about 14 minutes on a
-    # development machine. The limit ends a part that hangs.
-    timeout-minutes: 60
+    # On a development machine with all cores in use, the 50 matches of
+    # "Search" take about 10 minutes and the 10 matches of the 2 search
+    # levels about 30 minutes. The limit ends a part that hangs.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +95,14 @@ jobs:
           dart run tichu_table:simulate --matches "$MATCHES" --seed "${{ matrix.seed }}" \
             --team-a "$SEARCH_BOT" --team-b heuristic |
             tee "$RUNNER_TEMP/ladder/search-heuristic.txt"
+      - name: The strong search bot against the search bot
+        if: ${{ !cancelled() }}
+        working-directory: packages/tichu_table
+        run: |
+          set -o pipefail
+          dart run tichu_table:simulate --matches "$STRONG_MATCHES" --seed "${{ matrix.seed }}" \
+            --team-a "$STRONG_SEARCH_BOT" --team-b "$SEARCH_BOT" |
+            tee "$RUNNER_TEMP/ladder/strong-search.txt"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -114,9 +131,12 @@ jobs:
           table="| Level against the level below | Matches | Wins | Losses | Failed matches | Win rate |"
           table="$table"$'\n'"| --- | ---: | ---: | ---: | ---: | ---: |"
           shopt -s nullglob
-          for pair in heuristic-random search-heuristic; do
+          # Each pair with the number of matches of one part.
+          for entry in "heuristic-random $MATCHES" "search-heuristic $MATCHES" "strong-search $STRONG_MATCHES"; do
+            pair="${entry% *}"
+            matches="${entry#* }"
             files=(parts/*/"$pair".txt)
-            row="$(awk -v pair="$pair" -v parts="$PARTS" -v matches="$MATCHES" -v min="$MIN_WIN_RATE" '
+            row="$(awk -v pair="$pair" -v parts="$PARTS" -v matches="$matches" -v min="$MIN_WIN_RATE" '
               /^finished [0-9]+, failed [0-9]+$/ { finished += $2; failed += $4; runs++ }
               /^team A \(.*\) won [0-9]+, team B \(.*\) won [0-9]+, / {
                 a += $5; b += $10; names = $3 " against " $8; gsub(/[()]/, "", names)
@@ -139,6 +159,6 @@ jobs:
             status=1
           fi
           if [ "$status" != 0 ]; then
-            echo "The ladder run failed: a pair has not all of its $((PARTS * MATCHES)) matches, a match failed, or a win rate is below $MIN_WIN_RATE %." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            echo "The ladder run failed: a pair has not all of its matches ($((PARTS * MATCHES)), or $((PARTS * STRONG_MATCHES)) for the 2 search levels), a match failed, or a win rate is below $MIN_WIN_RATE %." | tee -a "$GITHUB_STEP_SUMMARY" >&2
           fi
           exit "$status"
