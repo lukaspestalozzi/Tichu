@@ -4,6 +4,8 @@ import 'package:tichu_bots/tichu_bots.dart' show InformationAccess;
 import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
 import 'look.dart';
+import 'match/styles.dart';
+import 'match/table_layout.dart';
 import 'match/texts.dart';
 import 'solo.dart';
 
@@ -17,19 +19,20 @@ typedef LevelChoice = ({
   List<BotLevel> offered,
 });
 
-/// The level screen of a new solo match (E02-REQ-07, E02-REQ-08): one card
-/// for each bot level, and in each card the 3 bot seats "Left", "Partner"
-/// and "Right". A tap on a seat chooses that level for the seat, so each
-/// seat is chosen in exactly one card at every time.
+/// The level screen of a new solo match (E02-REQ-07, E05-REQ-44): one table
+/// on paper. The bot levels are its rows, and the 3 bot seats "Left",
+/// "Partner" and "Right" are its columns. A tap where a row and a column
+/// meet chooses that level for that seat, so each column always has
+/// exactly one chosen level.
 ///
-/// Each card names its level and says how it plays. The screen also says
-/// what the bots may see (INV-2): one line for all levels when every level
-/// has the seat view, else one line in each card.
+/// Each row names its level and says how it plays (E02-REQ-08). The screen
+/// also says what the bots may see (INV-2): one line for all levels when
+/// every level has the seat view, else one line in each row.
 ///
 /// Beside the title the player chooses the target points of the match
 /// from [targetPointsChoices] (E02-REQ-20).
 ///
-/// The card of a level with limits ([BotLevel.hasLimits], the 2 search
+/// The row of a level with limits ([BotLevel.hasLimits], the 2 search
 /// levels) shows the deal limit and the time limit of the level. A tap on
 /// one offers [searchDealsChoices] or [searchBudgetChoices] (E02-REQ-22).
 ///
@@ -48,7 +51,7 @@ class LevelScreen extends StatefulWidget {
     required this.targetPoints,
   }) : assert(initial.length == botSeatPlaces.length);
 
-  /// The levels that the player can choose, one card for each. Not empty.
+  /// The levels that the player can choose, one row for each. Not empty.
   final List<BotLevel> levels;
 
   final List<BotLevel> initial;
@@ -103,7 +106,6 @@ class _LevelScreenState extends State<LevelScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final levels = _levels;
     // One line for all levels, when all of them see the same.
     final allSeatView = levels.every(
@@ -126,14 +128,20 @@ class _LevelScreenState extends State<LevelScreen> {
                         child: Text(
                           l10n.levelTitle,
                           key: const Key('level-title'),
-                          style: theme.textTheme.titleMedium,
+                          style: theme.textTheme.titleLarge,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: 8),
-                      _TargetPoints(
-                        points: _targetPoints,
+                      _Choice<int>(
+                        id: 'level-target',
+                        label: l10n.levelTargetPoints,
+                        tooltip: l10n.levelTargetPoints,
+                        value: _targetPoints,
+                        choices: targetPointsChoices,
+                        text: (points) => '$points',
+                        name: (points) => '$points',
                         onChoose: (points) =>
                             setState(() => _targetPoints = points),
                       ),
@@ -141,30 +149,16 @@ class _LevelScreenState extends State<LevelScreen> {
                   ),
                   const SizedBox(height: 6),
                   Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var index = 0; index < levels.length; index++) ...[
-                          if (index > 0) const SizedBox(width: 8),
-                          Expanded(
-                            child: OnPaper(
-                              child: _LevelCard(
-                                level: levels[index],
-                                // The seats that have this level.
-                                chosen: [
-                                  for (final chosen in _chosen) chosen == index,
-                                ],
-                                showInformation: !allSeatView,
-                                onChoose: (seatIndex) =>
-                                    _choose(seatIndex, index),
-                                onDeals: (deals) => _limit(index, deals: deals),
-                                onBudget: (budget) =>
-                                    _limit(index, budget: budget),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                    child: OnPaper(
+                      child: _LevelTable(
+                        levels: levels,
+                        chosen: _chosen,
+                        showInformation: !allSeatView,
+                        onChoose: _choose,
+                        onDeals: (index, deals) => _limit(index, deals: deals),
+                        onBudget: (index, budget) =>
+                            _limit(index, budget: budget),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -175,27 +169,26 @@ class _LevelScreenState extends State<LevelScreen> {
                             ? Text(
                                 l10n.levelAllSeatView,
                                 key: const Key('level-information'),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
+                                style: theme.textTheme.bodyMedium,
                               )
                             : const SizedBox.shrink(),
                       ),
-                      // Little room around "Back": on a small phone the line
-                      // on the left then fits in one line, also in German.
-                      TextButton(
-                        key: const Key('level-back'),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                      SizedBox(
+                        height: TableLayout.buttonHeight,
+                        child: OutlinedButton(
+                          key: const Key('level-back'),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(l10n.levelBack),
                         ),
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: Text(l10n.levelBack),
                       ),
-                      const SizedBox(width: 4),
-                      FilledButton(
-                        key: const Key('level-start'),
-                        onPressed: _start,
-                        child: Text(l10n.levelStart),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        height: TableLayout.buttonHeight,
+                        child: FilledButton(
+                          key: const Key('level-start'),
+                          onPressed: _start,
+                          child: Text(l10n.levelStart),
+                        ),
                       ),
                     ],
                   ),
@@ -209,70 +202,11 @@ class _LevelScreenState extends State<LevelScreen> {
   }
 }
 
-/// The target points of the new match (E02-REQ-20): the label, the chosen
-/// points and an arrow. A tap opens a menu with [targetPointsChoices].
-class _TargetPoints extends StatelessWidget {
-  const _TargetPoints({required this.points, required this.onChoose});
-
-  final int points;
-  final ValueChanged<int> onChoose;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return PopupMenuButton<int>(
-      key: const Key('level-target'),
-      initialValue: points,
-      tooltip: l10n.levelTargetPoints,
-      onSelected: onChoose,
-      itemBuilder: (context) => [
-        for (final choice in targetPointsChoices)
-          PopupMenuItem(
-            key: Key('level-target-$choice'),
-            value: choice,
-            height: 36,
-            // The menu is outside the screen: it limits the font of the
-            // phone itself, as the screen does.
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.15,
-              child: Text('$choice'),
-            ),
-          ),
-      ],
-      child: Padding(
-        // With the arrow the row is 32 high: room for a finger.
-        padding: const EdgeInsets.only(left: 8, top: 4, bottom: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              l10n.levelTargetPoints,
-              key: const Key('level-target-label'),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '$points',
-              key: const Key('level-target-value'),
-              style: theme.textTheme.titleSmall,
-            ),
-            Icon(Icons.arrow_drop_down, color: scheme.onSurfaceVariant),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The card of one level: its name, how it plays, and one row for each bot
-/// seat. A card with a chosen seat has the marked look.
-class _LevelCard extends StatelessWidget {
-  const _LevelCard({
-    required this.level,
+/// The table of the levels: one row for each of [levels], one column for
+/// each bot seat, and a column for the limits of a level.
+class _LevelTable extends StatelessWidget {
+  const _LevelTable({
+    required this.levels,
     required this.chosen,
     required this.showInformation,
     required this.onChoose,
@@ -280,147 +214,210 @@ class _LevelCard extends StatelessWidget {
     required this.onBudget,
   });
 
-  final BotLevel level;
+  final List<BotLevel> levels;
 
-  /// True for each bot seat that has this level, in the order of
+  /// The index in [levels] of each bot seat, in the order of
   /// [botSeatPlaces].
-  final List<bool> chosen;
+  final List<int> chosen;
 
-  /// True when the card says what its level sees.
+  /// True when each row says what its level sees.
   final bool showInformation;
 
-  final void Function(int seatIndex) onChoose;
+  final void Function(int seatIndex, int levelIndex) onChoose;
 
-  /// The player chose another deal limit or time limit for the level.
-  final ValueChanged<int> onDeals;
-  final ValueChanged<Duration> onBudget;
+  /// The player chose another deal limit or time limit for a level.
+  final void Function(int levelIndex, int deals) onDeals;
+  final void Function(int levelIndex, Duration budget) onBudget;
 
-  /// The height of the row of a seat: room for a finger.
-  static const double rowHeight = 30;
+  static const double _headHeight = 26;
+
+  /// The height of a row: room for a finger, and no more than looks like
+  /// a table on a large screen.
+  static const double _minRow = 42;
+  static const double _maxRow = 60;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final marked = chosen.contains(true);
-    final name = botLevelName(l10n, level.level, level.botId);
-    return Material(
-      key: Key('level-${level.level}'),
-      color: marked ? scheme.primaryContainer : scheme.surfaceContainerLow,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: BorderSide(
-          color: marked ? scheme.primary : scheme.outlineVariant,
-          width: marked ? 2 : 1,
-        ),
-      ),
-      // The texts lie at the top and the seats at the bottom. On a screen
-      // that is too low for both, the card scrolls and nothing overflows.
-      child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+    final theme = Theme.of(context).textTheme;
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    final small = narrow ? sheetText.copyWith(fontSize: 14) : sheetText;
+    Widget row({
+      Key? key,
+      required Widget level,
+      required Widget limits,
+      required Widget Function(int seatIndex) seat,
+    }) => Row(
+      key: key,
+      children: [
+        SizedBox(width: narrow ? 214 : 260, child: level),
+        SizedBox(width: narrow ? 112 : 150, child: limits),
+        for (var index = 0; index < botSeatPlaces.length; index++)
+          Expanded(child: seat(index)),
+      ],
+    );
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: DecoratedBox(
+        decoration: sheetDecoration,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          child: Material(
+            type: MaterialType.transparency,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final height =
+                    ((constraints.maxHeight - _headHeight) / levels.length)
+                        .clamp(_minRow, _maxRow);
+                return SingleChildScrollView(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        name,
-                        key: Key('level-${level.level}-name'),
-                        style: theme.textTheme.titleSmall,
+                      SizedBox(
+                        height: _headHeight,
+                        child: row(
+                          level: const SizedBox.shrink(),
+                          limits: levels.any((level) => level.hasLimits)
+                              ? Text(
+                                  l10n.levelLimits,
+                                  key: const Key('level-limits'),
+                                  style: small,
+                                )
+                              : const SizedBox.shrink(),
+                          // Each choice says its seat to a screen reader.
+                          seat: (index) => ExcludeSemantics(
+                            child: Text(
+                              seatText(l10n, botSeatPlaces[index]),
+                              key: Key('level-seat-${botSeatPlaces[index]}'),
+                              style: theme.titleSmall,
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        level.plays(l10n),
-                        key: Key('level-${level.level}-plays'),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      if (showInformation)
-                        Text(
-                          informationText(l10n, level.information),
-                          key: Key('level-${level.level}-information'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
+                      for (final (index, level) in levels.indexed)
+                        DecoratedBox(
+                          decoration: const BoxDecoration(
+                            border: Border(top: BorderSide(color: Look.line)),
+                          ),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: height),
+                            child: row(
+                              key: Key('level-${level.level}'),
+                              level: _name(
+                                l10n,
+                                theme.titleSmall,
+                                small,
+                                level,
+                              ),
+                              limits: level.hasLimits
+                                  ? _limits(l10n, index, level)
+                                  : const SizedBox.shrink(),
+                              seat: (seatIndex) => _SeatChoice(
+                                key: Key(
+                                  'level-${level.level}-seat-'
+                                  '${botSeatPlaces[seatIndex]}',
+                                ),
+                                height: height,
+                                semanticsLabel:
+                                    '${_nameOf(l10n, level)}, '
+                                    '${seatText(l10n, botSeatPlaces[seatIndex])}',
+                                chosen: chosen[seatIndex] == index,
+                                onTap: () => onChoose(seatIndex, index),
+                              ),
+                            ),
                           ),
                         ),
                     ],
                   ),
-                ),
-                if (level.hasLimits)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Limit<int>(
-                        id: 'level-${level.level}-deals',
-                        label: l10n.levelSearchDeals,
-                        menuTitle: l10n.levelSearchDealsMenu,
-                        value: level.deals!,
-                        choices: searchDealsChoices,
-                        text: (deals) => '$deals',
-                        name: (deals) => '$deals',
-                        onChoose: onDeals,
-                      ),
-                      _Limit<Duration>(
-                        id: 'level-${level.level}-time',
-                        label: l10n.levelSearchTime,
-                        menuTitle: l10n.levelSearchTimeMenu,
-                        value: level.budget!,
-                        choices: searchBudgetChoices,
-                        text: (budget) => budgetText(l10n, budget),
-                        name: (budget) => '${budget.inMilliseconds}',
-                        onChoose: onBudget,
-                      ),
-                    ],
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var seat = 0; seat < botSeatPlaces.length; seat++)
-                        _SeatRow(
-                          key: Key(
-                            'level-${level.level}-seat-${botSeatPlaces[seat]}',
-                          ),
-                          label: seatText(l10n, botSeatPlaces[seat]),
-                          semanticsLabel:
-                              '$name, ${seatText(l10n, botSeatPlaces[seat])}',
-                          chosen: chosen[seat],
-                          onTap: () => onChoose(seat),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
       ),
     );
   }
+
+  String _nameOf(AppLocalizations l10n, BotLevel level) =>
+      botLevelName(l10n, level.level, level.botId);
+
+  Widget _name(
+    AppLocalizations l10n,
+    TextStyle? name,
+    TextStyle small,
+    BotLevel level,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        _nameOf(l10n, level),
+        key: Key('level-${level.level}-name'),
+        style: name,
+      ),
+      Text(
+        level.plays(l10n),
+        key: Key('level-${level.level}-plays'),
+        style: small,
+      ),
+      if (showInformation)
+        Text(
+          informationText(l10n, level.information),
+          key: Key('level-${level.level}-information'),
+          style: small,
+        ),
+    ],
+  );
+
+  /// The 2 limits of a level (E02-REQ-22). The head of the table names
+  /// them, and the first line of each menu says that the value is a limit
+  /// for one move.
+  Widget _limits(AppLocalizations l10n, int index, BotLevel level) => Row(
+    children: [
+      Expanded(
+        child: _Choice<int>(
+          id: 'level-${level.level}-deals',
+          tooltip: '${_nameOf(l10n, level)}, ${l10n.levelSearchDealsMenu}',
+          menuTitle: l10n.levelSearchDealsMenu,
+          value: level.deals!,
+          choices: searchDealsChoices,
+          text: (deals) => '$deals',
+          name: (deals) => '$deals',
+          onChoose: (deals) => onDeals(index, deals),
+        ),
+      ),
+      Expanded(
+        child: _Choice<Duration>(
+          id: 'level-${level.level}-time',
+          tooltip: '${_nameOf(l10n, level)}, ${l10n.levelSearchTimeMenu}',
+          menuTitle: l10n.levelSearchTimeMenu,
+          value: level.budget!,
+          choices: searchBudgetChoices,
+          text: (budget) => budgetText(l10n, budget),
+          name: (budget) => '${budget.inMilliseconds}',
+          onChoose: (budget) => onBudget(index, budget),
+        ),
+      ),
+    ],
+  );
 }
 
-/// One limit of a level in its card (E02-REQ-22): the label, the value
-/// and an arrow. A tap opens a menu with [menuTitle] as its first line and
-/// then the [choices]. The label is short, so the row fits a card on a
-/// small phone; the first line of the menu says that the value is a limit
-/// for one move.
+/// A value with an arrow, after its [label] if it has one. A screen reader
+/// hears [tooltip] with the value. A tap opens a
+/// menu with [menuTitle] as its first line, if it has one, and then the
+/// [choices]; the present value has a tick.
 ///
-/// The keys are [id] for the row, `<id>-label`, `<id>-value`, `<id>-title`
-/// for the first line of the menu, and `<id>-<name>` for the menu entry of
-/// a choice.
-class _Limit<T> extends StatelessWidget {
-  const _Limit({
+/// The keys are [id] for the whole, `<id>-label`, `<id>-value`,
+/// `<id>-title` for the first line of the menu, and `<id>-<name>` for the
+/// menu entry of a choice.
+class _Choice<T> extends StatelessWidget {
+  const _Choice({
     required this.id,
-    required this.label,
-    required this.menuTitle,
+    this.label,
+    required this.tooltip,
+    this.menuTitle,
     required this.value,
     required this.choices,
     required this.text,
@@ -429,8 +426,9 @@ class _Limit<T> extends StatelessWidget {
   });
 
   final String id;
-  final String label;
-  final String menuTitle;
+  final String? label;
+  final String tooltip;
+  final String? menuTitle;
   final T value;
   final List<T> choices;
 
@@ -442,74 +440,66 @@ class _Limit<T> extends StatelessWidget {
 
   final ValueChanged<T> onChoose;
 
-  /// The height of the row: room for a finger.
-  static const double rowHeight = 28;
+  /// Room for a finger.
+  static const double height = 36;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final theme = Theme.of(context).textTheme;
+    // The menu is outside the screen: it limits the font of the phone
+    // itself, as the screen does.
+    Widget entry(Widget child) =>
+        MediaQuery.withClampedTextScaling(maxScaleFactor: 1.15, child: child);
     return PopupMenuButton<T>(
       key: Key(id),
-      initialValue: value,
-      tooltip: menuTitle,
+      tooltip: tooltip,
       onSelected: onChoose,
       itemBuilder: (context) => [
-        PopupMenuItem(
-          enabled: false,
-          height: 28,
-          child: MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.15,
-            child: Text(
-              menuTitle,
-              key: Key('$id-title'),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
+        if (menuTitle case final title?)
+          PopupMenuItem(
+            enabled: false,
+            height: 28,
+            child: entry(
+              Text(
+                title,
+                key: Key('$id-title'),
+                style: sheetText.copyWith(fontSize: 14, color: Look.ink),
               ),
             ),
           ),
-        ),
         for (final choice in choices)
           PopupMenuItem(
             key: Key('$id-${name(choice)}'),
             value: choice,
             height: 36,
-            // The menu is outside the screen: it limits the font of the
-            // phone itself, as the screen does.
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.15,
-              child: Text(text(choice)),
+            child: entry(
+              Semantics(
+                selected: choice == value,
+                child: Row(
+                  children: [
+                    Expanded(child: Text(text(choice))),
+                    if (choice == value)
+                      const Icon(Icons.check, size: 20, color: Look.ink),
+                  ],
+                ),
+              ),
             ),
           ),
       ],
       child: SizedBox(
-        height: rowHeight,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 10, right: 4),
+        height: height,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Text(
-                  label,
-                  key: Key('$id-label'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                text(value),
-                key: Key('$id-value'),
-                style: theme.textTheme.titleSmall,
-              ),
-              Icon(
-                Icons.arrow_drop_down,
-                size: 18,
-                color: scheme.onSurfaceVariant,
-              ),
+              if (label case final label?) ...[
+                Text(label, key: Key('$id-label'), style: theme.bodyLarge),
+                const SizedBox(width: 6),
+              ],
+              Text(text(value), key: Key('$id-value'), style: theme.titleSmall),
+              const Icon(Icons.arrow_drop_down, size: 20),
             ],
           ),
         ),
@@ -518,66 +508,38 @@ class _Limit<T> extends StatelessWidget {
   }
 }
 
-/// The row of one bot seat in a level card: a plain row with a radio icon.
-class _SeatRow extends StatelessWidget {
-  const _SeatRow({
+/// The place where the row of a level and the column of a seat meet.
+class _SeatChoice extends StatelessWidget {
+  const _SeatChoice({
     super.key,
-    required this.label,
+    required this.height,
     required this.semanticsLabel,
     required this.chosen,
     required this.onTap,
   });
 
-  final String label;
+  final double height;
   final String semanticsLabel;
   final bool chosen;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Semantics(
-      button: true,
-      selected: chosen,
-      label: semanticsLabel,
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: chosen,
+    label: semanticsLabel,
+    onTap: onTap,
+    excludeSemantics: true,
+    child: InkWell(
       onTap: onTap,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: _LevelCard.rowHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              children: [
-                Icon(
-                  chosen
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  size: 20,
-                  color: chosen ? scheme.primary : scheme.outline,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chosen
-                        ? theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          )
-                        : theme.textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      child: SizedBox(
+        height: height,
+        child: Icon(
+          chosen ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+          size: 24,
+          color: chosen ? Look.ochreDark : Look.edgeDark,
         ),
       ),
-    );
-  }
+    ),
+  );
 }

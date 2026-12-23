@@ -5,6 +5,7 @@ import '../bot_levels.dart';
 import '../l10n/app_localizations.dart';
 import '../look.dart';
 import 'match_controller.dart';
+import 'sheet.dart';
 import 'styles.dart';
 import 'texts.dart';
 
@@ -38,7 +39,7 @@ String? botLevelsText(AppLocalizations l10n, MatchController controller) {
   );
 }
 
-/// Opens the bot report (E02-REQ-11): a dialog with one column for each
+/// Opens the bot report (E02-REQ-11): a sheet with one column for each
 /// bot seat and the rows "Level", "Longest move" and "Faults".
 ///
 /// One more row, "Fewest deals", shows when the report holds the number
@@ -47,7 +48,7 @@ String? botLevelsText(AppLocalizations l10n, MatchController controller) {
 /// there.
 ///
 /// [report] comes from the game session (AD-6). After "Continue" the
-/// session counts from there, and the dialog says so in one more line.
+/// session counts from there, and the sheet says so in one more line.
 Future<void> showBotReport(
   BuildContext context,
   MatchController controller,
@@ -63,96 +64,100 @@ Future<void> showBotReport(
   );
 
   // Room between 2 columns: 2 long level names do not run together.
-  Widget cell(Widget child) =>
-      Padding(padding: const EdgeInsets.only(left: 8), child: child);
+  TableRow line(Widget label, Widget Function(BotSeat seat) value) => TableRow(
+    children: [
+      Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: label),
+      for (final seat in seats)
+        Padding(padding: const EdgeInsets.only(left: 8), child: value(seat)),
+    ],
+  );
 
   // [id] names the row in the keys of its values.
   TableRow row(String id, String label, String Function(BotSeat seat) value) =>
-      TableRow(
-        children: [
-          Text(label, style: smallText),
-          for (final seat in seats)
-            cell(
-              Text(
-                value(seat),
-                key: Key('report-$id-${seat.seat}'),
-                style: strongText,
-                textAlign: TextAlign.end,
-              ),
-            ),
-        ],
+      line(
+        Text(label, style: sheetText),
+        (seat) => Text(
+          value(seat),
+          key: Key('report-$id-${seat.seat}'),
+          style: sheetText,
+          textAlign: TextAlign.end,
+        ),
       );
 
-  return AlertDialog(
+  return ShowSheet(
     key: const Key('bot-report-dialog'),
-    // A phone in landscape is low: the dialog uses most of its height.
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-    title: Text(l10n.botReport),
-    content: SizedBox(
-      width: 360,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Table(
-              columnWidths: const {0: FlexColumnWidth(1.6)},
-              defaultColumnWidth: const FlexColumnWidth(),
+    closeKey: const Key('bot-report-close'),
+    maxWidth: 540,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: ShowSheet.cross),
+          child: Text(
+            l10n.botReport,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TableRow(
+                Table(
+                  columnWidths: const {0: FlexColumnWidth(1.5)},
+                  defaultColumnWidth: const FlexColumnWidth(),
+                  defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                  border: const TableBorder(
+                    horizontalInside: BorderSide(color: Look.line),
+                  ),
                   children: [
-                    const SizedBox.shrink(),
-                    for (final seat in seats)
-                      cell(
-                        Text(
-                          seat.place,
-                          style: smallText,
-                          textAlign: TextAlign.end,
-                        ),
+                    line(
+                      const SizedBox.shrink(),
+                      (seat) => Text(
+                        seat.place,
+                        style: sheetText.copyWith(fontWeight: FontWeight.w700),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                    row('level', l10n.botReportLevel, (seat) => seat.level),
+                    row(
+                      'longest',
+                      l10n.botReportLongest,
+                      (seat) => thinkingTimeText(
+                        l10n,
+                        report.seats[seat.seat]!.longestThinkingTime,
+                      ),
+                    ),
+                    row(
+                      'faults',
+                      l10n.botReportFaults,
+                      (seat) => '${report.seats[seat.seat]!.faults}',
+                    ),
+                    if (withDeals)
+                      row(
+                        'deals',
+                        l10n.botReportDeals,
+                        (seat) =>
+                            '${report.seats[seat.seat]!.fewestDeals ?? '–'}',
                       ),
                   ],
                 ),
-                row('level', l10n.botReportLevel, (seat) => seat.level),
-                row(
-                  'longest',
-                  l10n.botReportLongest,
-                  (seat) => thinkingTimeText(
-                    l10n,
-                    report.seats[seat.seat]!.longestThinkingTime,
-                  ),
-                ),
-                row(
-                  'faults',
-                  l10n.botReportFaults,
-                  (seat) => '${report.seats[seat.seat]!.faults}',
-                ),
-                if (withDeals)
-                  row(
-                    'deals',
-                    l10n.botReportDeals,
-                    (seat) => '${report.seats[seat.seat]!.fewestDeals ?? '–'}',
+                if (report.resumed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      l10n.botReportResumed,
+                      key: const Key('bot-report-resumed'),
+                      style: smallText,
+                    ),
                   ),
               ],
             ),
-            if (report.resumed)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  l10n.botReportResumed,
-                  key: const Key('bot-report-resumed'),
-                  style: smallText,
-                ),
-              ),
-          ],
+          ),
         ),
-      ),
+      ],
     ),
-    actions: [
-      TextButton(
-        key: const Key('bot-report-close'),
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(l10n.close),
-      ),
-    ],
   );
 });

@@ -282,9 +282,8 @@ Future<void> chooseLevel(WidgetTester tester, int level, int place) async {
   await tester.pump();
 }
 
-/// The bot level in whose card the seat at [place] is chosen on the level
-/// screen, for the levels with the numbers [levels]. Each seat is chosen
-/// in exactly one card.
+/// The bot level that is chosen for the seat at [place] on the level screen,
+/// for the levels with the numbers [levels]. Each seat has exactly one.
 int chosenLevel(
   WidgetTester tester,
   int place, {
@@ -302,7 +301,7 @@ int chosenLevel(
         level,
   ];
   expect(chosen, hasLength(1), reason: 'place $place');
-  // Every other card shows the seat as not chosen.
+  // Every other row shows the seat as not chosen.
   for (final level in levels) {
     expect(
       find.descendant(

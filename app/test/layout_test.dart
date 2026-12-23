@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
@@ -8,6 +11,7 @@ import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart' show TableSnapshot;
 
 import 'support.dart';
 
@@ -178,7 +182,7 @@ void main() {
               outer.expandToInclude(inner) == outer;
 
           // Once with the default, and once with a seat in each of the
-          // first cards: every card that can be marked is marked.
+          // rows of other levels.
           for (final spread in [false, true]) {
             if (spread) {
               await chooseLevel(tester, 0, 3);
@@ -200,12 +204,15 @@ void main() {
             }
             // The whole text of the title and of the line on what the
             // bots see.
-            for (final key in ['level-title', 'level-information']) {
+            for (final (key, oneLine) in [
+              ('level-title', 30),
+              ('level-information', 26),
+            ]) {
               final text = tester.renderObject<RenderParagraph>(byKey(key));
               expect(text.didExceedMaxLines, isFalse, reason: key);
               expect(text.size.width, greaterThan(100), reason: key);
               // In one line, as on the mock-up.
-              expect(text.size.height, lessThan(26), reason: key);
+              expect(text.size.height, lessThan(oneLine), reason: key);
             }
             expect(byKey('level-back').hitTestable(), findsOneWidget);
             expect(byKey('level-start').hitTestable(), findsOneWidget);
@@ -241,11 +248,11 @@ void main() {
 
               // E02-REQ-22: the menu of each limit shows its first line
               // and every choice on the screen, with the longest value in
-              // the card.
+              // the row.
               for (final level in levels.where((level) => level.hasLimits)) {
                 final id = 'level-${level.level}';
                 // The entries of each menu. The last one is the widest
-                // value of its limit: the test leaves it in the card.
+                // value of its limit: the test leaves it in the row.
                 final menus = {
                   '$id-deals': ['title', '20', '40', '80', '200', '400', '800'],
                   '$id-time': ['title', '4000', '2000', '1000', '500'],
@@ -269,78 +276,60 @@ void main() {
               }
             }
 
-            Rect? before;
+            // The rows lie one under the other, and nothing scrolls.
+            final scrollable = tester.state<ScrollableState>(
+              find.descendant(
+                of: byKey('level-screen'),
+                matching: find.byType(Scrollable),
+              ),
+            );
+            expect(scrollable.position.maxScrollExtent, 0);
+            var bottom = 0.0;
             for (final level in levels) {
               final id = 'level-${level.level}';
-              final card = tester.getRect(byKey(id));
-              expect(inside(screen, card), isTrue, reason: '$id: $card');
-              // The cards lie side by side and have the same size.
-              if (before != null) {
-                expect(card.left, greaterThan(before.right), reason: id);
-                expect(card.top, before.top, reason: id);
-                expect(card.size, before.size, reason: id);
-              }
-              before = card;
-              // Nothing in the card needs scrolling.
-              final scrollable = tester.state<ScrollableState>(
-                find.descendant(
-                  of: byKey(id),
-                  matching: find.byType(Scrollable),
-                ),
-              );
-              expect(scrollable.position.maxScrollExtent, 0, reason: id);
-              var bottom = card.top;
+              // The last column ends where the row ends, but for rounding.
+              final row = tester.getRect(byKey(id)).inflate(0.01);
+              expect(inside(screen, row), isTrue, reason: '$id: $row');
+              expect(row.top, greaterThanOrEqualTo(bottom - 0.1), reason: id);
+              bottom = row.bottom;
+              // From left to right: the texts, the limits (E02-REQ-22), the
+              // 3 seats.
+              var right = row.left;
               for (final key in ['$id-name', '$id-plays']) {
                 final rect = tester.getRect(byKey(key));
-                expect(inside(card, rect), isTrue, reason: '$key: $rect');
-                expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
-                bottom = rect.bottom;
+                expect(inside(row, rect), isTrue, reason: '$key: $rect');
                 final text = tester.renderObject<RenderParagraph>(byKey(key));
-                expect(text.didExceedMaxLines, isFalse, reason: key);
+                expect(text.size.height, lessThan(26), reason: key);
+                right = math.max(right, rect.right);
               }
-              // E02-REQ-22: the 2 limits of a search level lie between
-              // the texts and the seats, with room for a finger and with
-              // their whole label and value.
-              if (level.hasLimits) {
-                for (final limit in ['deals', 'time']) {
-                  final key = '$id-$limit';
-                  final rect = tester.getRect(byKey(key));
-                  expect(inside(card, rect), isTrue, reason: '$key: $rect');
-                  expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
-                  bottom = rect.bottom;
-                  expect(rect.height, greaterThanOrEqualTo(28), reason: key);
-                  expect(rect.width, greaterThanOrEqualTo(100), reason: key);
-                  expect(byKey(key).hitTestable(), findsOneWidget);
-                  for (final part in ['$key-label', '$key-value']) {
-                    final text = tester.renderObject<RenderParagraph>(
-                      byKey(part),
-                    );
-                    expect(text.didExceedMaxLines, isFalse, reason: part);
-                    expect(text.size.height, lessThan(26), reason: part);
-                  }
-                }
-              }
-              for (final place in botSeatPlaces) {
-                final key = '$id-seat-$place';
+              for (final (key, width) in [
+                if (level.hasLimits) ...[('$id-deals', 48), ('$id-time', 48)],
+                for (final place in botSeatPlaces) ('$id-seat-$place', 56),
+              ]) {
                 final rect = tester.getRect(byKey(key));
-                expect(inside(card, rect), isTrue, reason: '$key: $rect');
-                expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
-                bottom = rect.bottom;
+                expect(inside(row, rect), isTrue, reason: '$key: $rect');
+                expect(rect.left, greaterThanOrEqualTo(right), reason: key);
+                right = rect.right;
                 // Room for a finger.
-                expect(rect.height, greaterThanOrEqualTo(28), reason: key);
-                expect(rect.width, greaterThanOrEqualTo(100), reason: key);
+                expect(rect.height, greaterThanOrEqualTo(36), reason: key);
+                expect(rect.width, greaterThanOrEqualTo(width), reason: key);
                 expect(byKey(key).hitTestable(), findsOneWidget);
-                // The whole name of the seat.
-                final label = tester.renderObject<RenderParagraph>(
-                  find
-                      .descendant(
-                        of: byKey(key),
-                        matching: find.byType(RichText),
-                      )
-                      .last,
-                );
-                expect(label.didExceedMaxLines, isFalse, reason: key);
               }
+            }
+            // The widest value of each limit shows in its full size.
+            for (final level in levels.where((level) => level.hasLimits)) {
+              for (final limit in ['deals', 'time']) {
+                final key = 'level-${level.level}-$limit-value';
+                final text = tester.renderObject<RenderParagraph>(byKey(key));
+                final shown = tester.getRect(byKey(key)).size;
+                expect(shown.width, closeTo(text.size.width, 0.01));
+                expect(text.size.height, lessThan(26), reason: key);
+              }
+            }
+            for (final place in botSeatPlaces) {
+              final key = 'level-seat-$place';
+              final text = tester.renderObject<RenderParagraph>(byKey(key));
+              expect(text.didExceedMaxLines, isFalse, reason: key);
             }
           }
         });
@@ -348,8 +337,67 @@ void main() {
     }
   }
 
-  testWidgets('the level screen with a large font of the phone throws '
-      'nothing: a card scrolls when it is too low', (tester) async {
+  // E05-REQ-44: the home screen in its 3 states, with the largest font.
+  for (final size in [const Size(568, 320), phoneSize]) {
+    for (final locale in ['en', 'de']) {
+      testWidgets('E05-REQ-44: the home screen fits ${size.width.toInt()} x '
+          '${size.height.toInt()} with a large font ($locale)', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        TableSnapshot? match;
+        newSoloSession((
+          bots: {for (final place in botSeatPlaces) place: rulesBotLevel},
+          targetPoints: soloTargetPoints,
+        ), (snapshot) => match = snapshot).dispose();
+        for (final (saved, keys) in [
+          (null, ['new-match']),
+          (
+            jsonEncode(match!.toJson()),
+            ['continue-match', 'saved-standing', 'new-match'],
+          ),
+          ('x', ['save-unreadable', 'new-match']),
+        ]) {
+          final storage = MemoryStorage();
+          if (saved != null) await storage.write(savedSoloMatchKey, saved);
+          await tester.pumpWidget(
+            TichuApp(
+              key: UniqueKey(),
+              newSession: (_, _) => throw StateError('not started'),
+              storage: storage,
+              locale: Locale(locale),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          var bottom = 0.0;
+          for (final key in keys) {
+            final rect = tester.getRect(byKey(key));
+            expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
+            expect(rect.right, lessThanOrEqualTo(size.width), reason: key);
+            bottom = rect.bottom;
+          }
+          expect(bottom, lessThanOrEqualTo(size.height));
+          // The fan of the special cards lies left of the buttons.
+          for (final card in tester.widgetList(find.byType(CardFace))) {
+            final rect = tester.getRect(find.byWidget(card));
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(
+              rect.right,
+              lessThan(tester.getRect(byKey('new-match')).left),
+            );
+          }
+          expect(find.byType(CardFace), findsNWidgets(4));
+        }
+      });
+    }
+  }
+
+  testWidgets('the level screen with a large font of the phone fits: '
+      'nothing scrolls, and nothing is cut', (tester) async {
     await tester.runAsync(loadPhoneFont);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -365,6 +413,13 @@ void main() {
       final title = tester.renderObject<RenderParagraph>(byKey('level-title'));
       expect(title.textScaler.scale(10), closeTo(11.5, 0.01));
       expect(byKey('level-start').hitTestable(), findsOneWidget);
+      final scrollable = tester.state<ScrollableState>(
+        find.descendant(
+          of: byKey('level-screen'),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(scrollable.position.maxScrollExtent, 0);
     }
   });
 
