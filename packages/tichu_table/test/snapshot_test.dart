@@ -297,5 +297,105 @@ void main() {
         expect(decoded.runtimeType, holder.runtimeType);
       }
     });
+
+    test('a waiting human and a stand-in bot: the form has the new field '
+        'only when it is set, and the schema version stays 2', () {
+      const spec = BotSpec(botId: 'random', seed: 5);
+      const present = HumanHolder('Anna');
+      const waiting = HumanHolder('Anna', waiting: true);
+      const bot = BotHolder(spec);
+      const standIn = BotHolder(spec, standInFor: 'Anna');
+      expect(tableSchemaVersion, 2);
+      expect(present.waiting, isFalse);
+      expect(bot.standInFor, isNull);
+
+      // A holder without the new field has the form of today.
+      expect(present.toJson(), {'type': 'human', 'name': 'Anna'});
+      expect(bot.toJson(), {'type': 'bot', 'spec': spec.toJson()});
+      expect(waiting.toJson(), {
+        'type': 'human',
+        'name': 'Anna',
+        'waiting': true,
+      });
+      expect(standIn.toJson(), {
+        'type': 'bot',
+        'spec': spec.toJson(),
+        'standInFor': 'Anna',
+      });
+      for (final holder in const <SeatHolder>[
+        waiting,
+        standIn,
+        BotHolder(spec, standInFor: ''),
+      ]) {
+        expect(SeatHolder.fromJson(throughText(holder.toJson())), holder);
+      }
+      expect(
+        SeatHolder.fromJson({
+          'type': 'human',
+          'name': 'Anna',
+          'waiting': false,
+        }),
+        present,
+      );
+
+      // Equality, hash and text tell the holders apart.
+      expect(waiting, isNot(present));
+      expect(waiting, const HumanHolder('Anna', waiting: true));
+      expect(
+        waiting.hashCode,
+        const HumanHolder('Anna', waiting: true).hashCode,
+      );
+      expect(waiting.hashCode, isNot(present.hashCode));
+      expect('$waiting', isNot('$present'));
+      expect('$waiting', contains('waiting'));
+      expect(standIn, isNot(bot));
+      expect(standIn, isNot(const BotHolder(spec, standInFor: 'Ben')));
+      expect(standIn, const BotHolder(spec, standInFor: 'Anna'));
+      expect(
+        standIn.hashCode,
+        const BotHolder(spec, standInFor: 'Anna').hashCode,
+      );
+      expect(standIn.hashCode, isNot(bot.hashCode));
+      expect('$standIn', isNot('$bot'));
+      expect('$standIn', contains('Anna'));
+      expect('$present', 'HumanHolder(Anna)');
+      expect('$bot', 'BotHolder($spec)');
+    });
+
+    test('a waiting that is no boolean or a standInFor that is no text is '
+        'a FormatException', () {
+      const spec = BotSpec(botId: 'random', seed: 5);
+      for (final value in <Object?>[null, 'true', 1, <Object?>[]]) {
+        expect(
+          () => SeatHolder.fromJson({
+            'type': 'human',
+            'name': 'Anna',
+            'waiting': value,
+          }),
+          throwsFormat,
+          reason: 'waiting: $value',
+        );
+      }
+      for (final value in <Object?>[null, true, 7, <String, Object?>{}]) {
+        expect(
+          () => SeatHolder.fromJson({
+            'type': 'bot',
+            'spec': spec.toJson(),
+            'standInFor': value,
+          }),
+          throwsFormat,
+          reason: 'standInFor: $value',
+        );
+      }
+    });
+
+    test('the driver of a stand-in bot names the player in its holder', () {
+      final spec = randomSpec(1, 2);
+      expect(BotDriver(RandomBot(spec)).holder, BotHolder(spec));
+      expect(
+        BotDriver(RandomBot(spec), standInFor: 'Anna').holder,
+        BotHolder(spec, standInFor: 'Anna'),
+      );
+    });
   });
 }

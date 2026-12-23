@@ -5,31 +5,67 @@ import 'package:tichu_engine/tichu_engine.dart';
 
 import 'game_session.dart';
 import 'link.dart';
+import 'local_game_session.dart' show TimerFactory;
 import 'table.dart';
 import 'table_protocol.dart';
+
+/// Why a table is closed for a joiner.
+enum TableClosedReason {
+  /// The host player ended the table, or the match of the host stopped on
+  /// an error (E03-REQ-26).
+  endedByHost,
+
+  /// The joiner had no link to the host for too long, or the host does not
+  /// know its player any more (E03-REQ-27).
+  lost,
+}
+
+/// The table is closed for a joiner: the [TableJoiner.failure] of the
+/// joiner and the [GameSession.failure] of its session. The app turns the
+/// reason into text.
+final class TableClosed implements Exception {
+  const TableClosed(this.reason);
+
+  final TableClosedReason reason;
+
+  @override
+  String toString() => 'TableClosed(${reason.name})';
+}
 
 /// A phone at the table of another phone (AD-5): it says hello to the host,
 /// keeps the seating that the host sends, and holds the game session of
 /// its player once the match has started.
 ///
 /// The joiner uses the [Link] interface only (AD-9): one end with one peer,
-/// the host. It says hello each time the link to the host is there.
+/// the host. It says hello each time the link to the host is there, also
+/// when the link comes back after a break: the host then gives the seat
+/// back to the player (E03-REQ-22).
 ///
 /// Bytes from the link are input from outside. A message of the host that
 /// the table protocol cannot read, or that has no place at this moment,
 /// stops the joiner: it sets [failure], or the failure of [session] once
 /// the match has started, and closes its end of the link (E03-REQ-16).
 ///
+/// The table is closed for the joiner when the host says that the table
+/// has ended (E03-REQ-26), and when the joiner has no link to the host for
+/// [lostAfter] (E03-REQ-27). The joiner then sets a [TableClosed] as its
+/// [failure] and as the failure of [session], and closes its end of the
+/// link.
+///
 /// The joiner calls its listeners after each change of [seating], [seat],
-/// [refusal], [session], [failure] and [connected].
+/// [waiting], [refusal], [session], [failure] and [connected].
 final class TableJoiner {
   /// A joiner on [link] for the player [playerId] with the name
   /// [playerName], see [TablePlayer]. The joiner writes its log lines to
-  /// [log].
+  /// [log]. It reports the table as lost after [lostAfter] with no link to
+  /// the host, and it calls [createTimer] for that wait: a test passes a
+  /// function with fake time.
   TableJoiner({
     required Link link,
     required String playerId,
     required String playerName,
+    this.lostAfter = defaultLostAfter,
+    this._createTimer = Timer.new,
     this._log,
   }) : _link = link,
        _hello = Hello(playerId: playerId, playerName: playerName) {
@@ -39,7 +75,15 @@ final class TableJoiner {
     if (peers.isNotEmpty) _connected(peers.first);
   }
 
+  /// How long a joiner waits for the link to the host (E03-REQ-27).
+  static const Duration defaultLostAfter = Duration(seconds: 60);
+
+  /// The joiner reports the table as lost when it has no link to the host
+  /// for this time.
+  final Duration lostAfter;
+
   final Link _link;
+  final TimerFactory _createTimer;
   final void Function(String line)? _log;
   final Hello _hello;
   late final StreamSubscription<LinkEvent> _subscription;
@@ -48,6 +92,9 @@ final class TableJoiner {
   /// The peer id of the host while the link to it is there.
   String? _host;
   bool _closed = false;
+
+  /// Runs while the link to the host is gone (E03-REQ-27).
+  Timer? _lostTimer;
 
   /// Who holds each seat of the open table, as the host sent it last. Null
   /// until the host has seated this joiner.
@@ -68,14 +115,21 @@ final class TableJoiner {
   RemoteGameSession? get session => _session;
   RemoteGameSession? _session;
 
-  /// The error that stopped the joiner before the match, or null: a
-  /// message of the host that the joiner cannot read. After the start of
-  /// the match the error is the [GameSession.failure] of [session].
+  /// The error that stopped the joiner, or null.
+  ///
+  /// A [TableClosed] when the table has ended or is lost; it is also the
+  /// [GameSession.failure] of [session]. A [FormatException] for a message
+  /// of the host that the joiner cannot read before the match; after the
+  /// start of the match that error is the failure of [session] only.
   Object? get failure => _failure;
   Object? _failure;
 
   /// True while the link to the host is there.
   bool get connected => _host != null;
+
+  /// True while the player waits for a seat: the host has sent the seating
+  /// with no seat for this phone (E03-REQ-25).
+  bool get waiting => _seating != null && _seat == null;
 
   /// Calls [listener] after each change, see [TableJoiner].
   void addListener(void Function() listener) => _listeners.add(listener);
@@ -95,6 +149,8 @@ final class TableJoiner {
     if (_closed) return;
     _closed = true;
     _host = null;
+    _lostTimer?.cancel();
+    _lostTimer = null;
     await _subscription.cancel();
     await _link.close();
   }
@@ -109,6 +165,16 @@ final class TableJoiner {
       case PeerDisconnected(:final peerId):
         if (peerId != _host) return;
         _host = null;
+        // E03-REQ-27: the transport connects again by itself, or the table
+        // is lost. A joiner that the host refused has no table to lose: it
+        // keeps the reason.
+        if (_refusal == null) {
+          _lostTimer = _createTimer(
+            lostAfter,
+            () => _close(TableClosedReason.lost),
+          );
+        }
+        _session?._onLinkGone();
         _notify();
       case MessageReceived(:final message):
         final TableMessage decoded;
@@ -127,6 +193,8 @@ final class TableJoiner {
   void _connected(String peerId) {
     if (_host != null) return;
     _host = peerId;
+    _lostTimer?.cancel();
+    _lostTimer = null;
     _refusal = null;
     _send(_hello);
     _notify();
@@ -138,10 +206,21 @@ final class TableJoiner {
     final session = _session;
     switch (message) {
       case Refused(:final reason):
+        if (_seating != null) {
+          // The host knew this player and does not any more.
+          _log?.call('the host refused the player: ${reason.name}');
+          _close(TableClosedReason.lost);
+          return null;
+        }
         _refusal = reason;
         _notify();
       case SeatingMessage(:final seating, :final yourSeat):
-        if (session != null) return 'a seating after the start of the match';
+        // During the match the host sends the seating at a rejoin and when
+        // a new player gets a seat. The seat of a session never changes.
+        if (session != null && yourSeat != session.seat) {
+          return 'a seating that names another seat than the seat of the '
+              'session';
+        }
         _seating = seating;
         _seat = yourSeat;
         _notify();
@@ -156,6 +235,8 @@ final class TableJoiner {
       case Answer():
         if (session == null) return 'an answer before the start of the match';
         return session._onAnswer(message);
+      case TableEnded():
+        _close(TableClosedReason.endedByHost);
       case Hello() || Proposal():
         return 'a message that only a joiner sends';
     }
@@ -171,6 +252,16 @@ final class TableJoiner {
     } else {
       _failure = problem;
     }
+    unawaited(_shut());
+    _notify();
+  }
+
+  /// The table is closed for this phone (E03-REQ-26, E03-REQ-27).
+  void _close(TableClosedReason reason) {
+    final closed = TableClosed(reason);
+    _log?.call('the table is closed: ${reason.name}');
+    _failure = closed;
+    _session?._fail(closed);
     unawaited(_shut());
     _notify();
   }
@@ -224,6 +315,10 @@ final class RemoteGameSession implements GameSession {
   int _nextProposalId = 0;
   bool _disposed = false;
 
+  /// True from a break of the link to the first snapshot after it, the
+  /// snapshot of the rejoin.
+  bool _rejoining = false;
+
   @override
   SessionView get view => _view;
   SessionView _view;
@@ -232,8 +327,8 @@ final class RemoteGameSession implements GameSession {
   @override
   BotReport? get botReport => null;
 
-  /// A message of the host that the joiner could not read. The table is
-  /// lost for this phone.
+  /// A message of the host that the joiner could not read, or a
+  /// [TableClosed]: the table has ended or is lost for this phone.
   @override
   Object? get failure => _failure;
   Object? _failure;
@@ -253,8 +348,15 @@ final class RemoteGameSession implements GameSession {
   /// stale, the session proposes the move again with the state version of
   /// its newest view (E03-REQ-15); a caller sees nothing of it.
   ///
-  /// The future does not complete while the link to the host is gone. It
-  /// completes with a [StateError] when the session has a [failure].
+  /// A move that has no answer when the link to the host breaks is dropped
+  /// (E03-REQ-23): the session does not send it again, because the table
+  /// can have gone on with a stand-in bot. So is a move of a call while the
+  /// link is gone, and until the snapshot of the rejoin is here. The future
+  /// of a dropped move completes with null when the session shows that
+  /// snapshot; the player sees the table as it is and moves again.
+  ///
+  /// The future completes with a [StateError] when the session has a
+  /// [failure].
   @override
   Future<RejectReason?> send(Move move) {
     if (_disposed) throw StateError('the session is disposed');
@@ -264,7 +366,7 @@ final class RemoteGameSession implements GameSession {
         StackTrace.current,
       );
     }
-    final pending = _RemoteSend(move);
+    final pending = _RemoteSend(move)..dropped = _rejoining;
     _sends.add(pending);
     _pump();
     return pending.completer.future;
@@ -281,13 +383,13 @@ final class RemoteGameSession implements GameSession {
   void _pump() {
     if (_sends.isEmpty || _disposed) return;
     final pending = _sends.first;
-    if (pending.proposalId != null) return;
+    // A dropped move goes to the host no more.
+    if (pending.proposalId != null || pending.dropped) return;
     final proposal = Proposal(
       id: _nextProposalId,
       stateVersion: _view.stateVersion,
       move: pending.move,
     );
-    // With no link the move waits: the rejoin is story 2 of E03.
     if (!_propose(proposal)) return;
     _nextProposalId++;
     pending
@@ -300,12 +402,33 @@ final class RemoteGameSession implements GameSession {
   String? _onSnapshot(TableSnapshot snapshot) {
     if (_disposed || _failure != null) return null;
     // E03-REQ-12: only a higher state version replaces the view.
-    if (snapshot.stateVersion <= _view.stateVersion) return null;
-    final view = _viewOf(snapshot, seat);
-    if (view == null) return _noView;
-    _view = view;
-    _notify();
+    final newer = snapshot.stateVersion > _view.stateVersion;
+    if (newer) {
+      final view = _viewOf(snapshot, seat);
+      if (view == null) return _noView;
+      _view = view;
+    }
+    if (_rejoining) {
+      // E03-REQ-23: the snapshot of the rejoin. The player sees the table
+      // as it is now, and each dropped move has its answer. The futures
+      // complete after the listeners have the view, and a move that a
+      // listener sends on that view goes to the host.
+      _rejoining = false;
+      while (_sends.isNotEmpty && _sends.first.dropped) {
+        _sends.removeFirst().completer.complete(null);
+      }
+    }
+    if (newer) _notify();
     return null;
+  }
+
+  /// The link to the host has ended: the moves that have no answer are
+  /// dropped (E03-REQ-23).
+  void _onLinkGone() {
+    _rejoining = true;
+    for (final pending in _sends) {
+      pending.dropped = true;
+    }
   }
 
   /// The answer of the host to a proposal. Returns the problem of an
@@ -340,7 +463,8 @@ final class RemoteGameSession implements GameSession {
     return null;
   }
 
-  /// The joiner could not read a message of the host.
+  /// The joiner could not read a message of the host, or the table is
+  /// closed.
   void _fail(Object error) {
     if (_failure != null) return;
     _failure = error;
@@ -389,4 +513,8 @@ final class _RemoteSend {
 
   /// The state version that the proposal named.
   int stateVersion = -1;
+
+  /// True when the link broke before the answer, see
+  /// [RemoteGameSession.send].
+  bool dropped = false;
 }

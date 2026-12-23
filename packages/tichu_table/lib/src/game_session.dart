@@ -142,6 +142,13 @@ abstract interface class GameSession {
   /// new [view] is published before. It completes with the reason when the
   /// rules engine rejected the move; [view] then stays as it is.
   ///
+  /// The session of a joiner also completes the future with null for a
+  /// move that had no answer when the link to the host broke (E03-REQ-23).
+  /// The session drops such a move and does not send it again; the future
+  /// completes when the view of the rejoin is published. A screen shows a
+  /// move as done only from a new [view], so the player sees the table as
+  /// it is and moves again.
+  ///
   /// The moves of several calls reach the table one after the other. The
   /// future does not complete when the session is disposed or the match
   /// stops on an error before the answer. Throws a [StateError] after

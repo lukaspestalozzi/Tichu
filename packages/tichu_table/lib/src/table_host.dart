@@ -27,8 +27,19 @@ import 'table_protocol.dart';
 /// for a bad message.
 ///
 /// A joiner whose link ends while the table is open loses its seat. After
-/// the start its seat stays, and the table waits for it as for any human:
-/// the stand-in bot and the rejoin are story 2 of E03.
+/// the start its seat stays: the seat waits for its player (E03-REQ-19),
+/// and the match stands still when the seat must act. The host starts no
+/// bot by itself and runs no time limit for the seat. The host player can
+/// give the seat to a stand-in bot with [seatStandIn]. A hello with the
+/// player id of the seat gives the seat back to the player (E03-REQ-22):
+/// the newest link of a player id holds the seat.
+///
+/// A phone with an unknown player id that says hello during the match
+/// waits for a seat, see [waitingPlayers]. The host player gives it the
+/// seat of a bot at the end of a round with [seatWaitingPlayer].
+///
+/// The host calls its listeners after each change of [seating] and of
+/// [waitingPlayers].
 final class TableHost {
   /// Opens a table on [link] with the host player at seat 0.
   ///
@@ -62,9 +73,18 @@ final class TableHost {
   /// player, for an empty seat, and for a seat whose link has ended.
   final List<String?> _peers = List.filled(seatCount, null);
 
+  /// The players that wait for a seat, by player id, with the peer id of
+  /// the phone of each one. Oldest first.
+  final Map<String, ({TablePlayer player, String peer})> _waiting = {};
+
   LocalGameSession? _session;
   TableSnapshot? _snapshot;
   bool _closed = false;
+
+  /// True when the match of a started table goes on no more: it has
+  /// ended or stopped on an error, or the host player has disposed the
+  /// session. From then on the host changes no holder.
+  bool get _over => !_session!.running;
 
   /// Who holds each seat. After the start: the seating of that moment.
   Seating get seating => _seating;
@@ -81,7 +101,14 @@ final class TableHost {
   /// The newest table snapshot, or null before [start].
   TableSnapshot? get snapshot => _snapshot;
 
-  /// Calls [listener] after each change of [seating].
+  /// The players that wait for a seat, oldest first: each one said hello
+  /// during the match with a player id that holds no seat (E03-REQ-25).
+  List<TablePlayer> get waitingPlayers => [
+    for (final entry in _waiting.values) entry.player,
+  ];
+
+  /// Calls [listener] after each change of [seating] and of
+  /// [waitingPlayers].
   void addListener(void Function() listener) => _listeners.add(listener);
 
   void removeListener(void Function() listener) => _listeners.remove(listener);
@@ -115,9 +142,10 @@ final class TableHost {
   ///
   /// [bots] names the bot of each empty seat (E03-REQ-09). The players
   /// keep their seats, and the first table snapshot goes to every joiner.
-  /// From now on the host refuses a new joiner. The host calls [onSnapshot]
-  /// with each table snapshot, after it has sent the snapshot. The other
-  /// parameters are those of [LocalGameSession.new].
+  /// From now on a new joiner waits for a seat, see [waitingPlayers]. The
+  /// host calls [onSnapshot] with each table snapshot, after it has sent
+  /// the snapshot. The other parameters are those of
+  /// [LocalGameSession.new]; [botFactory] also builds a stand-in bot.
   ///
   /// Throws an [ArgumentError] unless [bots] names exactly the empty
   /// seats, and a [StateError] for a second call and after [close].
@@ -172,18 +200,92 @@ final class TableHost {
       'match started at ${_time()}: '
       '${seatCount - empty.length} of $seatCount seats held',
     );
+    session.done.then<void>(
+      (_) {},
+      onError: (Object error) {
+        if (_closed) return;
+        // E03-REQ-26: the match does not go on, so the table has ended for
+        // every phone. The session has written the error to the log.
+        _log?.call('table ended at ${_time()}: the match stopped on an error');
+        final waited = _waiting.isNotEmpty;
+        _endLinks();
+        if (waited) _notify();
+      },
+    );
     return session;
   }
 
-  /// Closes the table: the session of the host player is disposed, and the
-  /// link to every joiner ends. A second call does nothing.
+  /// Gives the waiting seat [seat] to a stand-in bot with the bot
+  /// specification [spec]: the host player chooses the bot and its level
+  /// (E03-REQ-20, E03-REQ-21). The next table snapshot names the bot at the
+  /// seat, with the name of the player that it stands in for. The player
+  /// gets the seat back at the rejoin.
+  ///
+  /// Throws a [StateError], and changes nothing, when the seat does not
+  /// wait for its player, before [start], after the end of the match and
+  /// after [close]. Throws a [RangeError] for a seat that is not 0 to 3.
+  void seatStandIn(int seat, BotSpec spec) {
+    final session = _runningSession();
+    RangeError.checkValueInInterval(seat, 0, seatCount - 1, 'seat');
+    final holder = _snapshot!.holders[seat];
+    if (holder is! HumanHolder || !holder.waiting) {
+      throw StateError('seat $seat does not wait for its player');
+    }
+    session.replaceHolder(seat, BotHolder(spec, standInFor: holder.name));
+    _log?.call('seat $seat: the stand-in bot $spec plays at ${_time()}');
+  }
+
+  /// Gives the seat [seat] of a bot to the waiting player [playerId] while
+  /// the round result shows (E03-REQ-55). Every phone gets the new seating,
+  /// and the next table snapshot names the player at the seat.
+  ///
+  /// Throws a [StateError], and changes nothing, when the phase is not
+  /// `roundEnd`, when the seat has a human or a stand-in bot, when no
+  /// player with that id waits, before [start] and after [close]. Throws a
+  /// [RangeError] for a seat that is not 0 to 3.
+  void seatWaitingPlayer(String playerId, int seat) {
+    final session = _runningSession();
+    RangeError.checkValueInInterval(seat, 0, seatCount - 1, 'seat');
+    final snapshot = _snapshot!;
+    if (snapshot.state.phase != Phase.roundEnd) {
+      throw StateError('a new player gets a seat at the end of a round only');
+    }
+    final holder = snapshot.holders[seat];
+    if (holder is! BotHolder || holder.standInFor != null) {
+      throw StateError('seat $seat is no seat of a bot of the table');
+    }
+    final waiting = _waiting.remove(playerId);
+    if (waiting == null) throw StateError('no player $playerId waits');
+    _seating = _seating.withSeat(seat, waiting.player);
+    _peers[seat] = waiting.peer;
+    _log?.call('seat $seat held at ${_time()}: $_held');
+    _seatingChanged();
+    // The snapshot of the change goes to the phone of the player too.
+    session.replaceHolder(seat, HumanHolder(waiting.player.name));
+  }
+
+  /// Closes the table: every joiner and every waiting player learns that
+  /// the table has ended (E03-REQ-26), the session of the host player is
+  /// disposed, and the link to every phone ends. A second call does
+  /// nothing.
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
     _listeners.clear();
     _session?.dispose();
+    _endLinks();
     await _subscription.cancel();
     await _link.close();
+  }
+
+  /// The session of a match that goes on. Throws a [StateError] when no
+  /// holder can change any more.
+  LocalGameSession _runningSession() {
+    if (_closed) throw StateError('the table is closed');
+    final session = _session;
+    if (session == null) throw StateError('the match has not started');
+    if (_over) throw StateError('the match is over');
+    return session;
   }
 
   // -------------------------------------------------------------------------
@@ -209,14 +311,18 @@ final class TableHost {
             _onHello(peerId, decoded);
           case Proposal():
             _onProposal(peerId, decoded);
-          case Refused() || SeatingMessage() || SnapshotMessage() || Answer():
+          case Refused() ||
+              SeatingMessage() ||
+              SnapshotMessage() ||
+              Answer() ||
+              TableEnded():
             _drop(peerId, 'a message that only a host sends');
         }
     }
   }
 
   void _onHello(String peer, Hello hello) {
-    if (_peers.contains(peer)) {
+    if (_peers.contains(peer) || _waitingPeer(peer) != null) {
       _drop(peer, 'a second hello');
       return;
     }
@@ -224,8 +330,65 @@ final class TableHost {
       _refuse(peer, RefuseReason.versionMismatch);
       return;
     }
-    if (started) {
-      _refuse(peer, RefuseReason.matchRunning);
+    final session = _session;
+    // E03-REQ-22: the player of a seat is back, or comes on a new link
+    // while the host still holds the old one. The newest link of a player
+    // id holds the seat.
+    for (var seat = 0; seat < seatCount; seat++) {
+      if (seat == _seat || _seating[seat]?.id != hello.playerId) continue;
+      final old = _peers[seat];
+      _peers[seat] = peer;
+      if (old != null) unawaited(_link.disconnect(old));
+      if (session == null) {
+        _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+        return;
+      }
+      if (_over) {
+        // No holder changes any more.
+        if (_snapshot!.state.phase == Phase.matchEnd) {
+          // The phone shows the result of the match.
+          _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+          _send(peer, SnapshotMessage(_snapshot!).toBytes());
+        } else {
+          // E03-REQ-26: the match stopped while the phone was away.
+          _peers[seat] = null;
+          _send(peer, const TableEnded().toBytes());
+          unawaited(_link.disconnect(peer));
+        }
+        return;
+      }
+      _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+      _log?.call('seat $seat: its player is back at ${_time()}');
+      // E03-REQ-23: the snapshot of the change goes to the phone like to
+      // every phone. A new human seat: the moves that the old link sent
+      // and the table has not taken are dropped.
+      session.replaceHolder(seat, HumanHolder(_seating[seat]!.name));
+      return;
+    }
+    if (_waiting[hello.playerId] case final waiting?) {
+      // The newest link of a waiting player is the link of that player.
+      unawaited(_link.disconnect(waiting.peer));
+      _waiting[hello.playerId] = (player: waiting.player, peer: peer);
+      _send(peer, SeatingMessage(_seating, yourSeat: null).toBytes());
+      return;
+    }
+    if (session != null) {
+      // E03-REQ-25: a new player waits for the seat of a bot of the table.
+      // The seat of a stand-in bot stays with its player.
+      final botSeat = _snapshot!.holders.any(
+        (holder) => holder is BotHolder && holder.standInFor == null,
+      );
+      if (_over || !botSeat) {
+        _refuse(peer, RefuseReason.tableFull);
+        return;
+      }
+      _waiting[hello.playerId] = (
+        player: TablePlayer(id: hello.playerId, name: hello.playerName),
+        peer: peer,
+      );
+      _log?.call('a player waits for a seat at ${_time()}');
+      _send(peer, SeatingMessage(_seating, yourSeat: null).toBytes());
+      _notify();
       return;
     }
     final empty = _seating.emptySeats;
@@ -253,6 +416,12 @@ final class TableHost {
     }
     if (session == null) {
       _drop(peer, 'a proposal before the start of the match');
+      return;
+    }
+    if (_snapshot!.holders[seat] is! HumanHolder) {
+      // The match ended with a stand-in bot at the seat. The phone shows
+      // the result, and the session has no human seat for a move.
+      _drop(peer, 'a proposal for a seat that a bot holds');
       return;
     }
     final id = proposal.id;
@@ -304,10 +473,26 @@ final class TableHost {
   /// The link to [peer] has ended.
   void _peerGone(String peer) {
     final seat = _peers.indexOf(peer);
-    if (seat < 0) return;
+    if (seat < 0) {
+      // A player that waits for a seat waits no more.
+      final playerId = _waitingPeer(peer);
+      if (playerId == null) return;
+      _waiting.remove(playerId);
+      _notify();
+      return;
+    }
     _peers[seat] = null;
-    if (started) {
+    final session = _session;
+    if (session != null) {
       _log?.call('seat $seat: the link to its player ended at ${_time()}');
+      // E03-REQ-19: the seat waits for its player, and every phone learns
+      // it from the snapshot.
+      if (!_over) {
+        session.replaceHolder(
+          seat,
+          HumanHolder(_seating[seat]!.name, waiting: true),
+        );
+      }
       return;
     }
     // E03-REQ-08: the seat is free.
@@ -316,13 +501,44 @@ final class TableHost {
     _seatingChanged();
   }
 
-  /// Sends the seating to every joiner and tells the listeners.
+  /// The player id of the waiting player whose phone is [peer], or null.
+  String? _waitingPeer(String peer) {
+    for (final MapEntry(:key, :value) in _waiting.entries) {
+      if (value.peer == peer) return key;
+    }
+    return null;
+  }
+
+  /// Tells every seated and every waiting phone that the table has ended,
+  /// and ends the link to it. The link sends the message first.
+  void _endLinks() {
+    final bytes = const TableEnded().toBytes();
+    for (final peer in [
+      ..._peers.nonNulls,
+      for (final entry in _waiting.values) entry.peer,
+    ]) {
+      _send(peer, bytes);
+      unawaited(_link.disconnect(peer));
+    }
+    _peers.fillRange(0, seatCount, null);
+    _waiting.clear();
+  }
+
+  /// Sends the seating to every joiner and every waiting player and tells
+  /// the listeners.
   void _seatingChanged() {
     for (var seat = 0; seat < seatCount; seat++) {
       final peer = _peers[seat];
       if (peer == null) continue;
       _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
     }
+    for (final entry in _waiting.values) {
+      _send(entry.peer, SeatingMessage(_seating, yourSeat: null).toBytes());
+    }
+    _notify();
+  }
+
+  void _notify() {
     for (final listener in [..._listeners]) {
       listener();
     }

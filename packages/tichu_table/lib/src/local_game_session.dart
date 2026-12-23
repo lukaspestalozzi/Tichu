@@ -155,7 +155,7 @@ final class LocalGameSession implements GameSession {
     required this.botPace,
     required this.botTimeLimit,
     required Duration? botBudget,
-    required BotFactory botFactory,
+    required this._botFactory,
     required this.createTimer,
     required void Function(String line)? log,
     required void Function(TableSnapshot snapshot)? onSnapshot,
@@ -188,7 +188,7 @@ final class LocalGameSession implements GameSession {
       if (spec == null) {
         throw ArgumentError.value(bots, 'bots', 'no bot for seat $s');
       }
-      final bot = _bots[s] = botFactory(spec);
+      final bot = _bots[s] = _botFactory(spec);
       drivers.add(_PacedBotDriver(BotDriver(bot), this));
     }
     final botSeats = seatCount - _humans.length;
@@ -365,6 +365,10 @@ final class LocalGameSession implements GameSession {
   /// Gets each table snapshot, see [LocalGameSession.new].
   final void Function(TableSnapshot snapshot)? _onTableSnapshot;
 
+  /// Builds the bot of a seat, also of a seat that gets a bot during the
+  /// match, see [replaceHolder].
+  final BotFactory _botFactory;
+
   late final Table _table;
 
   /// The human seats, by seat number: [seat] and the seats of the other
@@ -414,6 +418,52 @@ final class LocalGameSession implements GameSession {
       throw ArgumentError.value(seat, 'seat', 'no human seat of the session');
     }
     return human.send(move);
+  }
+
+  /// True while the match goes on: it has not ended, it has not stopped on
+  /// an error, and the session is not disposed. Only then [replaceHolder]
+  /// takes a change.
+  bool get running => !_disposed && !_ended;
+
+  /// Gives [seat] a new holder during the match (AD-4): a human that waits
+  /// for its player, a human with its player, or a stand-in bot. The host
+  /// of a table calls this when a player drops or comes back (E03-REQ-19,
+  /// E03-REQ-20, E03-REQ-22); the host owns the rules about when a change
+  /// is allowed.
+  ///
+  /// The next table snapshot has [holder] at the seat and a state version
+  /// that is 1 higher. A human holder gives a seat that [sendFor] serves. A
+  /// bot holder gives a bot of the bot factory of the session, with the bot
+  /// pace of its other bots. The moves of an old human seat that have no
+  /// answer are dropped: their futures do not complete, and the table
+  /// applies no later move of the old holder (E03-REQ-28).
+  ///
+  /// Throws an [ArgumentError] for the seat of the session and for a seat
+  /// that is not 0 to 3, and a [StateError] after [dispose] and after the
+  /// end of the match.
+  void replaceHolder(int seat, SeatHolder holder) {
+    if (_disposed) throw StateError('the session is disposed');
+    if (_ended) throw StateError('the match has ended');
+    if (seat < 0 || seat >= seatCount || seat == this.seat) {
+      throw ArgumentError.value(seat, 'seat', 'no seat of another player');
+    }
+    // The bot factory throws for a specification that names no bot: the
+    // seat then stays as it is.
+    final bot = switch (holder) {
+      HumanHolder() => null,
+      BotHolder(:final spec) => _botFactory(spec),
+    };
+    _humans.remove(seat)?.dropSends();
+    _bots.remove(seat);
+    final SeatDriver driver;
+    switch (holder) {
+      case HumanHolder():
+        driver = _humans[seat] = _HumanSeat(seat, holder, this);
+      case BotHolder(:final standInFor):
+        _bots[seat] = bot!;
+        driver = _PacedBotDriver(BotDriver(bot, standInFor: standInFor), this);
+    }
+    _table.replaceDriver(seat, driver);
   }
 
   @override

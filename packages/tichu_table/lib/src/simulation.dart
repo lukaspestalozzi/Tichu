@@ -37,14 +37,15 @@ const String simulationUsage =
     '''
 Usage: dart run tichu_table:simulate [--matches <n>] [--seed <n>] [--target <n>]
            [--team-a <bot>] [--team-b <bot>] [--min-win-rate <percent>]
-           [--joiners <n>]
+           [--joiners <n>] [--drops <n>]
 
 Plays matches of 4 bots with no user interface and counts the matches that
 finish (OKR-1). With no team option the 4 bots are random bots. With a team
 option the runner compares 2 bots (OKR-2): each team has one bot in both of
 its seats, and each match seed is played 2 times with the teams in swapped
 seats. With --joiners the runner plays each match at a table of several
-game sessions over the in-memory link (E03-REQ-18).
+game sessions over the in-memory link (E03-REQ-18). With --drops the
+joiners of such a table drop and rejoin at random (E03-REQ-30).
 
   --matches <n>  Number of matches, 1 or more. Default: 1000. With a team
                  option the number must be even.
@@ -72,12 +73,22 @@ game sessions over the in-memory link (E03-REQ-18).
                  must act; the player of seat s has the seed of the bot of
                  seat s. The runner compares the game sessions after each
                  move. Takes no team option.
+  --drops <n>    Breaks the link of one connected joiner after a table
+                 snapshot of the host with the chance <n> in 1000, 1 to 1000.
+                 The joiner comes back some snapshots later, or the host seats
+                 a random bot as its stand-in and the joiner comes back later
+                 or stays away. When the table waits for a dropped seat only,
+                 the runner goes on with the plan of that seat at once. The
+                 drops come from the seed of the match. The line of a match
+                 ends with the numbers of drops, stand-ins and rejoins. Needs
+                 --joiners.
   --help         Prints this text.
 
 A match is failed on an exception, on a bot fault, or when it is longer than
 $defaultMaxRounds rounds. A failed match counts for no team. A match of a table is also
 failed when 2 game sessions differ after a move, and when the table gets no
-move for $_stallSeconds s.
+move for $_stallSeconds s. With --drops the game session of a joiner is compared while
+its link is there; it may pass over state versions at a break only.
 
 With a team option the last line names the bot and the wins of each team and
 the win rate of team A over the finished matches.
@@ -116,6 +127,11 @@ const String _botIdList =
 ///
 /// [botFactory] builds the bots; a match is failed when it runs longer than
 /// [maxRounds] rounds.
+///
+/// With `--drops` the runner breaks and restores the links of the joiners
+/// at random, from the seed of the match, and the host seats stand-in bots
+/// (E03-REQ-30). The checks then hold for each session whose link is
+/// there.
 Future<int> simulate(
   List<String> arguments, {
   required StringSink out,
@@ -171,6 +187,7 @@ Future<int> simulate(
         maxRounds: maxRounds,
         joinerLink: joinerLink,
         stallLimit: stallLimit,
+        dropChance: options.drops,
       );
       final state = await table.play();
       final failure = table.failure;
@@ -183,7 +200,9 @@ Future<int> simulate(
         final totals = state.totals;
         out.writeln(
           'match $match seed $matchSeed: ${totals[0]}:${totals[1]} '
-          'in ${_roundsOf(state)} rounds',
+          'in ${_roundsOf(state)} rounds'
+          '${options.drops == null ? '' : ', drops ${table.drops}, '
+                    'stand-ins ${table.standIns}, rejoins ${table.rejoins}'}',
         );
       } else {
         out.writeln('match $match seed $matchSeed: failed, $failure');
@@ -286,6 +305,19 @@ int _roundsOf(GameState state) => MatchReport(
 /// [stallLimit]: the table waits for a move that does not come. The timer
 /// of this check is the one thing of the match that reads a clock; it
 /// changes nothing in a match that goes on.
+///
+/// With [dropChance] the joiners drop and rejoin (E03-REQ-30). After each
+/// snapshot of the host the match breaks the link of one joiner that has
+/// its seat, with that chance in 1000. Each dropped joiner gets a plan: it
+/// comes back after some snapshots; or the host seats a random bot as its
+/// stand-in, and it comes back later or stays away. The match does the
+/// steps of the plans when the link is idle. When the table waits for
+/// dropped seats only, it does the next step for one of them at once, so
+/// the match never stands still. The drops and the plans come from one
+/// random generator with the seed of the match.
+///
+/// The 2 checks then hold for each session whose link is there. The first
+/// view of a session after a break may pass over state versions.
 final class _TableMatch {
   _TableMatch({
     required this.setup,
@@ -295,6 +327,7 @@ final class _TableMatch {
     required this.maxRounds,
     required this.joinerLink,
     required this.stallLimit,
+    required this.dropChance,
   });
 
   final MatchSetup setup;
@@ -307,6 +340,19 @@ final class _TableMatch {
   final int maxRounds;
   final Link Function(Link link)? joinerLink;
   final Duration stallLimit;
+
+  /// The chance of a drop after a snapshot of the host, in 1000. Null for
+  /// a match with no drop.
+  final int? dropChance;
+
+  /// The number of links that the match broke.
+  int drops = 0;
+
+  /// The number of stand-in bots that the host seated.
+  int standIns = 0;
+
+  /// The number of dropped joiners that came back.
+  int rejoins = 0;
 
   /// Why the match is failed, or null.
   String? failure;
@@ -335,6 +381,20 @@ final class _TableMatch {
   GameState? _last;
   bool _started = false;
   bool _over = false;
+
+  /// The source of the drops and of the plans.
+  late final Rng _rng = Rng(setup.seed);
+
+  /// The dropped joiners that are not back, by seat, each with its plan.
+  final Map<int, _Away> _away = {};
+
+  /// The seats whose session may pass over state versions with its next
+  /// view: the link of the seat broke.
+  final Set<int> _maySkip = {};
+
+  /// A dropped joiner waits at most this many snapshots for the next step
+  /// of its plan.
+  static const int _longestWait = 12;
 
   /// Plays the match and returns its last game state. [failure] says
   /// whether the match is failed.
@@ -366,11 +426,14 @@ final class _TableMatch {
       log: _onLog,
     );
     for (var i = 1; i <= joiners; i++) {
-      final end = _link.join('phone $i');
+      final end = _link.join(_phone(i));
       final joiner = TableJoiner(
         link: joinerLink?.call(end) ?? end,
         playerId: 'player $i',
         playerName: 'Player $i',
+        // A joiner that stays away waits for no clock: the stall timer is
+        // the one timer of the match.
+        createTimer: (_, _) => _NoTimer(),
         log: _onLog,
       );
       _joiners.add(joiner);
@@ -412,6 +475,91 @@ final class _TableMatch {
     if (snapshot.state.roundIndex >= maxRounds) {
       _fail('more than $maxRounds rounds');
     }
+    final chance = dropChance;
+    if (chance == null || _over) return;
+    if (snapshot.state.phase != Phase.matchEnd && _rng.nextInt(1000) < chance) {
+      _drop(snapshot);
+    }
+    // The table is in the middle of its step here: the plans go on after
+    // it. This also moves a table with no message on the link.
+    scheduleMicrotask(_followPlans);
+  }
+
+  /// The peer id of the phone of the joiner of [seat].
+  static String _phone(int seat) => 'phone $seat';
+
+  /// Breaks the link of one joiner that has its seat in [snapshot], the
+  /// newest snapshot of the host, and gives the joiner a plan.
+  ///
+  /// The link loses what is on its way. So the host can have applied a
+  /// move whose answer is lost, and a proposal can be lost before the host
+  /// sees it.
+  void _drop(TableSnapshot snapshot) {
+    final seats = [
+      for (var seat = 1; seat <= joiners; seat++)
+        if (!_away.containsKey(seat) &&
+            _joiners[seat - 1].session != null &&
+            snapshot.holders[seat] == HumanHolder('Player $seat'))
+          seat,
+    ];
+    if (seats.isEmpty) return;
+    final seat = seats[_rng.nextInt(seats.length)];
+    final plan = _rng.nextInt(3);
+    _away[seat] = _Away(
+      standIn: plan > 0,
+      comesBack: plan < 2,
+      due: _snapshots.length + 1 + _rng.nextInt(_longestWait),
+    );
+    _maySkip.add(seat);
+    drops++;
+    _link.drop(_phone(seat));
+  }
+
+  /// Does the steps of the plans that are due, when the link is idle: the
+  /// host then knows of every drop.
+  void _followPlans() {
+    if (_over || _last != null || !_link.isIdle) return;
+    for (final seat in [..._away.keys]) {
+      final due = _away[seat]!.due;
+      if (due != null && due <= _snapshots.length) _nextStep(seat);
+    }
+    // The table waits for dropped seats only: no move comes by itself. In
+    // the exchange the bots give their cards after the humans.
+    final newest = _snapshots.last;
+    final actors = seatsToAct(newest.state);
+    final humans = [
+      for (final seat in actors)
+        if (newest.holders[seat] case final HumanHolder holder) holder,
+    ];
+    final botsMove =
+        humans.length < actors.length &&
+        !(newest.state.phase == Phase.exchange && humans.isNotEmpty);
+    if (botsMove || humans.any((holder) => !holder.waiting)) return;
+    for (final seat in actors) {
+      if (_away.containsKey(seat)) {
+        _nextStep(seat);
+        return;
+      }
+    }
+  }
+
+  /// The next step of the plan of the dropped joiner of [seat]: the host
+  /// seats its stand-in bot, or the joiner comes back.
+  void _nextStep(int seat) {
+    final away = _away[seat]!;
+    if (away.standIn) {
+      away
+        ..standIn = false
+        ..due = away.comesBack
+            ? _snapshots.length + 2 + _rng.nextInt(_longestWait)
+            : null;
+      standIns++;
+      _host!.seatStandIn(seat, _TeamBot.random.spec(_rng.nextInt(0x7fffffff)));
+    } else {
+      _away.remove(seat);
+      rejoins++;
+      _link.reconnect(_phone(seat));
+    }
   }
 
   void _onJoiner(TableJoiner joiner) {
@@ -443,7 +591,9 @@ final class _TableMatch {
       }
       final view = session.view;
       final version = view.stateVersion;
-      if (version != next) {
+      // The first view after a break is the view of the rejoin.
+      final maySkip = _maySkip.remove(seat);
+      if (version != next && !(maySkip && version > next)) {
         _fail(
           'seat $seat shows the state version $version, and its next one '
           'is the state version $next',
@@ -477,6 +627,8 @@ final class _TableMatch {
       return;
     }
     for (final session in _sessions) {
+      // A dropped joiner shows the table of the break.
+      if (_away.containsKey(session.seat)) continue;
       if (!_shows(session.view, newest)) {
         _fail(
           'seat ${session.seat} shows the state version '
@@ -487,7 +639,10 @@ final class _TableMatch {
       }
     }
     final last = _last;
-    if (last == null) return;
+    if (last == null) {
+      if (dropChance != null) _followPlans();
+      return;
+    }
     if (_faults.isNotEmpty) {
       _fail('${_faults.length} bot faults, the first: ${_faults.first}');
     } else if (last.phase != Phase.matchEnd) {
@@ -554,6 +709,34 @@ final class _TableMatch {
     }
     _result.complete(state);
   }
+}
+
+/// The plan of a dropped joiner of a [_TableMatch].
+final class _Away {
+  _Away({required this.standIn, required this.comesBack, required this.due});
+
+  /// True while the host has still to seat a stand-in bot for the joiner.
+  bool standIn;
+
+  /// True when the joiner comes back. False for a joiner that stays away
+  /// with a stand-in bot at its seat.
+  final bool comesBack;
+
+  /// The number of snapshots of the host at which the next step of the
+  /// plan is due. Null when the plan has no step left.
+  int? due;
+}
+
+/// A timer that never fires.
+final class _NoTimer implements Timer {
+  @override
+  void cancel() {}
+
+  @override
+  bool get isActive => false;
+
+  @override
+  int get tick => 0;
 }
 
 /// The player of one human seat of a [_TableMatch]: it sends the move of
@@ -689,6 +872,7 @@ final class _Options {
     required this.teams,
     required this.minWinRate,
     required this.joiners,
+    required this.drops,
     required this.help,
   });
 
@@ -697,12 +881,13 @@ final class _Options {
   /// problem for bad arguments.
   factory _Options.parse(List<String> arguments) {
     final values = <String, int>{'matches': 1000, 'seed': 1, 'target': 1000};
-    const others = {'team-a', 'team-b', 'min-win-rate', 'joiners'};
+    const others = {'team-a', 'team-b', 'min-win-rate', 'joiners', 'drops'};
     final seen = <String>{};
     _TeamBot? teamA;
     _TeamBot? teamB;
     double? minWinRate;
     int? joiners;
+    int? drops;
     var help = false;
     for (var i = 0; i < arguments.length; i++) {
       final argument = arguments[i];
@@ -750,6 +935,14 @@ final class _Options {
             );
           }
           joiners = value;
+        case 'drops':
+          final value = int.tryParse(text);
+          if (value == null || value < 1 || value > 1000) {
+            throw FormatException(
+              '"$text" is no chance of a drop, 1 to 1000 (--$name).',
+            );
+          }
+          drops = value;
         default:
           final value = int.tryParse(text);
           if (value == null) {
@@ -780,6 +973,11 @@ final class _Options {
         'bot plays each seat with no player.',
       );
     }
+    if (drops != null && joiners == null) {
+      throw const FormatException(
+        '--drops needs --joiners: only a joiner of a table can drop.',
+      );
+    }
     return _Options(
       matches: matches,
       seed: values['seed']!,
@@ -789,6 +987,7 @@ final class _Options {
           : null,
       minWinRate: minWinRate,
       joiners: joiners,
+      drops: drops,
       help: help,
     );
   }
@@ -806,5 +1005,8 @@ final class _Options {
   /// The number of joiners of `--joiners`, or null for a match of 4 bots
   /// with no game session.
   final int? joiners;
+
+  /// The chance of a drop of `--drops`, in 1000, or null.
+  final int? drops;
   final bool help;
 }
