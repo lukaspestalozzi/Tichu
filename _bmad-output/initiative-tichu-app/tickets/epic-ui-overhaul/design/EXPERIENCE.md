@@ -64,8 +64,8 @@ A seat shows its name, a small card back with the number of cards, its call, and
 
 ## Moments
 
-- **A Tichu call:** the word crosses the table in large letters, with the name of the caller below. It stays 1.5 s, then the word stands at the seat.
-- **A bomb:** the word "Bomb" appears in large letters **close to the player who plays it**: beside the play, on the side of that player. For the partner it is right of the play at the top. For the own bomb it is right of the play, just above the hand. It stays 1.5 s.
+- **A Tichu call:** the word crosses the table in large letters, with the name of the caller below. It stays 1.5 s, then the word stands at the seat. Several calls come one after the other. While the player still answers the question about Grand Tichu, the call of another seat waits.
+- **A bomb:** the word "Bomb" appears in large letters **close to the player who plays it**: beside the name of Left or Right (above it on a small phone), under the name of the partner, and for the own bomb just above the hand. It covers no card of the bomb, and it takes the place of a call that shows at the same time. It stays 1.5 s.
 - A moment never waits for a tap and never blocks one.
 
 ## Motion

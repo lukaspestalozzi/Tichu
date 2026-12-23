@@ -50,7 +50,7 @@ A player follows each trick from its first play to its last, and Q finds that th
 - **E05-REQ-30 — Exchange on the table:** WHILE the player chooses the exchange cards, the app shall show each chosen card in front of the seat that gets it.
 - **E05-REQ-31 — Confirmed Tichu call:** WHEN the player taps "Tichu" or "Grand Tichu", the app shall ask for a confirmation before it sends the call.
 - **E05-REQ-32 — Tichu moment:** WHEN a seat calls Tichu or Grand Tichu, the app shall show the call in large letters with the name of the seat.
-- **E05-REQ-33 — Bomb moment:** WHEN a seat plays a bomb, the app shall show the word "Bomb" in large letters beside the play, on the side of the seat that plays it.
+- **E05-REQ-33 — Bomb moment:** WHEN a seat plays a bomb, the app shall show the word "Bomb" in large letters close to the seat that plays it.
 - **E05-REQ-34 — Questions on paper:** The app shall show the wish, the Phoenix question and the Tichu question on a paper sheet of the approved design.
 - **E05-REQ-35 — Cards that move:** WHEN a seat plays cards, the app shall move them from the seat to the middle and move the beaten play back to its player.
 - **E05-REQ-36 — Trick that stays:** WHEN a trick ends, the app shall keep its cards on the table for 1 s or until the next play and then move them to the seat that takes the trick.

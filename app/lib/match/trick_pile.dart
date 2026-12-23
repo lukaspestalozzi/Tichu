@@ -258,6 +258,16 @@ double _less(int count) => count < 4 ? 1 : math.min(0.5, 2.4 / count);
 /// last card keeps its left half in view.
 double _rowGap(int count, double step) => _card * 0.52 + step * (count - 1);
 
+/// The places of the plays of the open trick.
+List<PlacedPlay> placeTrick(MatchController controller, TableLayout layout) =>
+    layoutTrick([
+      for (final play in controller.view.trick)
+        (
+          position: controller.positionOf(play.seat),
+          count: play.combination.cards.length,
+        ),
+    ], layout);
+
 /// The open trick on the table.
 class TrickPile extends StatelessWidget {
   const TrickPile({super.key, required this.controller, required this.layout});
@@ -268,13 +278,7 @@ class TrickPile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trick = controller.view.trick;
-    final placed = layoutTrick([
-      for (final play in trick)
-        (
-          position: controller.positionOf(play.seat),
-          count: play.combination.cards.length,
-        ),
-    ], layout);
+    final placed = placeTrick(controller, layout);
     return Stack(
       children: [
         for (final (index, place) in placed.indexed)

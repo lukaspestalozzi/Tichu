@@ -197,6 +197,11 @@ ThemeData _theme(ColorScheme colors) {
         borderRadius: BorderRadius.all(Radius.circular(4)),
       ),
       titleTextStyle: brush.copyWith(fontSize: 21, color: Look.ink),
+      contentTextStyle: const TextStyle(
+        fontFamily: Look.font,
+        fontSize: 17,
+        color: Look.ink,
+      ),
     ),
     // A menu is paper on both grounds.
     popupMenuTheme: const PopupMenuThemeData(

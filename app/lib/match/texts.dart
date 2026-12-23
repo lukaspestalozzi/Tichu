@@ -143,3 +143,23 @@ String cardName(AppLocalizations l10n, Card card) {
   if (card == Card.phoenix) return l10n.cardPhoenix;
   return l10n.cardDragon;
 }
+
+/// Who leads the first trick of the round, and why. Null when the first
+/// card lies on the table.
+String? firstLeadText(
+  AppLocalizations l10n,
+  SeatView view,
+  int Function(int seat) positionOf,
+) {
+  final turn = view.turn;
+  if (view.phase != Phase.playing ||
+      turn == null ||
+      view.trick.isNotEmpty ||
+      view.tricks.isNotEmpty) {
+    return null;
+  }
+  final position = positionOf(turn);
+  return position == 0
+      ? l10n.leadsYou
+      : l10n.leadsSeat(seatText(l10n, position));
+}
