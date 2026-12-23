@@ -1,4 +1,4 @@
-# Epics of the Tichu mobile app, in build order. Verbatim from the Epic map of the PRD.
+# Epics of the Tichu mobile app, in build order, from the Epic map of the PRD.
 
 [[epic]]
 id = 1
@@ -18,6 +18,14 @@ okrs = ["OKR-2", "OKR-3", "OKR-4"]
 after = [{ epic = 1, needs = "the rules engine, the bot interface and the simulation runner" }]
 
 [[epic]]
+id = 5
+slug = "epic-ui-overhaul"
+title = "E05: UI and UX overhaul"
+description = "Every screen has one designed look, and the match screen shows every play of the open trick."
+covers = ["CAP-2", "CAP-7"]
+after = [{ epic = 1, needs = "the solo screens" }, { epic = 2, needs = "the level screen and the bot report" }]
+
+[[epic]]
 id = 3
 slug = "epic-bluetooth-table"
 title = "E03: Bluetooth table"
@@ -30,6 +38,6 @@ after = [{ epic = 1, needs = "the rules engine, the table loop, the game session
 id = 4
 slug = "epic-app-shell"
 title = "E04: App shell"
-description = "A player sets target points, bot choice and language, and the app has its final look."
+description = "A player sets target points, bot choice and language in one place."
 covers = ["CAP-7"]
 after = [{ epic = 1, needs = "the solo screens and the match setup" }, { epic = 3, needs = "the table screens" }]

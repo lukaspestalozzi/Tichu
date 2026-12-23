@@ -18,11 +18,11 @@ risk: low
 
 ## Description
 
-The settings, the two languages and the look of the app. The epic builds on the screens of E01 and E03.
+The settings and the two languages. The epic builds on the screens of E01 and E03, in the look of E05.
 
 ## Outcome
 
-A player sets target points, bot choice and language in one place, and the app looks finished.
+A player sets target points, bot choice and language in one place.
 
 ## Invariants
 
@@ -40,6 +40,7 @@ A player sets target points, bot choice and language in one place, and the app l
 - Non-goal: statistics, match history, tutorial, hints.
 - Touch point: solo screens and match setup — owner: epic-rules-engine-and-solo-match.
 - Touch point: table screens — owner: epic-bluetooth-table.
+- Touch point: the look of the app and the card faces — used; owner: epic-ui-overhaul.
 
 ## References
 
@@ -49,5 +50,5 @@ A player sets target points, bot choice and language in one place, and the app l
 
 ## Notes
 
-- Open question: the look of the app and the card faces. Owner: Q with the UX designer, at the start of this epic.
+- Decision: 2026-12-23. The look of the app and the card faces moved to epic-ui-overhaul (E05), which Q asked for on that day.
 - Decision: 2026-12-22. Q: the settings screen of this epic gets the switch for the memory helper of the match screen (finished tricks and played cards, E01-REQ-43). Until the settings screen exists, the memory helper is always on.

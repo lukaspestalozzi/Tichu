@@ -323,7 +323,8 @@ No contract file exists yet. The owning epic writes each contract in its own des
 | E01 Rules engine and solo match | CAP-1, CAP-2, first part of CAP-3 and CAP-4 | `tichu_engine`; `tichu_table` (loop, local session, simulation runner); `tichu_bots` (interface, random bot); `app` (game screen, saved match) | AD-1 to AD-8 |
 | E02 Bot ladder | CAP-3, CAP-4 | `tichu_bots`; simulation runner; bot execution in `app` | AD-3, AD-4, AD-7 |
 | E03 Bluetooth table | CAP-5, CAP-6 | `tichu_table` (protocol, remote session, driver change); `app` (BLE transport, table screens) | AD-4, AD-5, AD-6, AD-8, AD-9 |
-| E04 App shell | CAP-7 | `app` (settings, texts, look) | AD-6, conventions on text, storage and match setup |
+| E04 App shell | CAP-7 | `app` (settings, texts) | AD-6, conventions on text, storage and match setup |
+| E05 UI and UX overhaul | CAP-2, CAP-7 | `app` (look of every screen, match table) | AD-6, AD-8, conventions on text |
 
 ## Explicitly deferred decisions
 

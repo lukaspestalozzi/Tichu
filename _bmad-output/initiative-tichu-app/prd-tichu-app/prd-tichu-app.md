@@ -2,10 +2,10 @@
 title: "Tichu mobile app"
 template: prd
 label: "Initiative PRD"
-version: 1.5.0
+version: 1.6.0
 status: final
 created: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-23"
 sources:
   - "Q, project thread, 2026-12-12"
   - "https://developer.apple.com/support/compare-memberships"
@@ -126,16 +126,16 @@ INV-1 and INV-2 are Q's own rules. Q accepted INV-3 to INV-7 from the PM's propo
 | ID | Capability | Owning Epics | OKRs Moved |
 |----|------------|--------------|------------|
 | CAP-1 — Rule-correct match | Run a complete Tichu match under the standard rules to the target points | E01 | OKR-1 |
-| CAP-2 — Solo play | Play a match on one phone with bots in the other 3 seats; save and resume | E01 | OKR-1 |
+| CAP-2 — Solo play | Play a match on one phone with bots in the other 3 seats; save and resume | E01, E05 | OKR-1 |
 | CAP-3 — Simulation | Run bot-only matches with no user interface and report the results | E01, E02 | OKR-1, OKR-2 |
 | CAP-4 — Graded bots | Bots of different strength that state what they can see | E01, E02 | OKR-2, OKR-3, OKR-4 |
 | CAP-5 — Bluetooth table | Create a table, join it, seat humans and bots, play a match | E03 | OKR-5, OKR-6 |
 | CAP-6 — Drop and rejoin | A bot holds the seat of a dropped player until the player rejoins | E03 | OKR-5 |
-| CAP-7 — Settings and languages | Target points, bot choice, English and German | E04 | none |
+| CAP-7 — Settings and languages | Target points, bot choice, English and German | E04, E05 | none |
 
 ## Epic map
 
-Q agreed the split and the first epic on 2026-12-12.
+Q agreed the split and the first epic on 2026-12-12. Q asked for E05 on 2026-12-23.
 
 ### E01: Rules engine and solo match
 Owns CAP-1 and CAP-2, and the first part of CAP-3 and CAP-4. It delivers a complete match on one phone against a simple bot that plays random legal moves. Check: a player finishes a match against 3 bots, and 1,000 simulated matches run with no crash. Moves OKR-1. Needs nothing from another epic.
@@ -159,7 +159,15 @@ Saved for this epic:
 - The host assigns seats and teams.
 
 ### E04: App shell
-Owns CAP-7. It delivers the settings, the two languages and the look of the app. Check: a player changes the language and the target points, and the next match uses them. Moves no OKR. Needs the screens from E01 and E03.
+Owns CAP-7. It delivers the settings and the two languages. Check: a player changes the language and the target points, and the next match uses them. Moves no OKR. Needs the screens from E01 and E03.
+
+### E05: UI and UX overhaul
+Owns the look of every screen and the display of a trick. It delivers one designed style, a match screen that shows every play of the open trick, and result screens with no played cards. Check: Q plays a match and can name each play of the current trick from the screen. Moves no OKR. Needs the screens from E01 and E02.
+
+Saved for this epic:
+- "see all played combinations on the table, even if they are 'overplayed'."
+- "create multiple styles, ideas, designs as mockups to be discussed and refined interactively"
+- "the last move on the game finished screen is not relevant. remove it."
 
 **First epic: E01.** Every other epic needs the rules engine.
 
