@@ -121,8 +121,11 @@ class MatchController extends ChangeNotifier {
   bool get canPass => _isLegal(const Pass());
 
   /// The player may pass and no play of cards is legal (E01-REQ-46).
-  bool get canOnlyPass =>
-      canPass && !sessionView.legalMoves.any((move) => move is PlayCards);
+  bool get canOnlyPass => canPass && !canPlayCards;
+
+  /// A play of cards is legal: in the turn of the player, or a bomb.
+  bool get canPlayCards =>
+      sessionView.legalMoves.any((move) => move is PlayCards);
 
   bool get canStartNextRound => _isLegal(const StartNextRound());
 

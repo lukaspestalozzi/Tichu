@@ -533,9 +533,8 @@ void main() {
     }
   }
 
-  // INV-2, E01-REQ-33: a panel clips what does not fit, so a cut text
-  // throws nothing. The check needs the font of a phone: the test font is
-  // far wider.
+  // INV-2, E05-REQ-29. The check needs the font of a phone: the test font
+  // is far wider.
   for (final size in [phoneSize, smallPhoneSize, const Size(568, 320)]) {
     for (final locale in ['en', 'de']) {
       testWidgets('the bot information is in full view at '
@@ -543,236 +542,222 @@ void main() {
         tester,
       ) async {
         await tester.runAsync(loadPhoneFont);
-        for (final name in ['grand tichu', 'playing', 'passes']) {
-          await pumpMatch(
-            tester,
-            states[name]!,
-            locale: Locale(locale),
-            size: size,
-          );
-          for (var seat = 1; seat < seatCount; seat++) {
-            final text = find.byKey(Key('seat-$seat-information'));
-            final paragraph = tester.renderObject<RenderParagraph>(text);
-            expect(
-              paragraph.didExceedMaxLines,
-              isFalse,
-              reason: '$name, seat $seat',
-            );
-            final panel = tester.getRect(find.byKey(Key('seat-$seat')));
-            final rect = tester.getRect(text);
-            expect(
-              panel.contains(rect.topLeft) && panel.contains(rect.bottomRight),
-              isTrue,
-              reason: '$name, seat $seat: $rect is not in $panel',
-            );
-            // Not shrunk below a size that a player can read.
-            expect(
-              paragraph.getTransformTo(null).getMaxScaleOnAxis(),
-              greaterThanOrEqualTo(0.8),
-              reason: '$name, seat $seat',
-            );
-          }
-          await tester.tap(find.byKey(const Key('leave')));
+        await pumpMatch(
+          tester,
+          states['passes']!,
+          locale: Locale(locale),
+          size: size,
+        );
+        for (var seat = 1; seat < seatCount; seat++) {
+          await tester.tap(byKey('seat-$seat-name'));
+          await tester.pumpAndSettle();
+          final sheet = tester.getRect(byKey('seat-$seat-information'));
+          final screen = Offset.zero & size;
+          expect(screen.expandToInclude(sheet), screen, reason: '$seat');
+          expect(tester.takeException(), isNull);
+          await tester.tapAt(size.center(Offset.zero));
           await tester.pumpAndSettle();
         }
       });
     }
   }
 
-  // E01-REQ-42: a play at each seat, a straight of 14 cards at one of them
-  // and 14 cards in the hand of the player.
   const longStraight = 'Mah 2j 3s 4p 5r 6j 7s 8p 9r Tj Js Qp Kr Aj';
-  const shortPlays = ['2s 3j 4s 5p 6r', '3p 4j 5s 6p 7r', '4r 5j 6s 7p 8r'];
-  SeatView playAtEachSeat(int longSeat, {bool allLong = false}) {
-    var short = 0;
-    return seatView(
-      hand: 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
-      turn: 0,
-      trick: [
-        // The seat with the long play is the last one: its play is on top.
-        for (final seat in [
-          for (var seat = 0; seat < seatCount; seat++)
-            if (seat != longSeat) seat,
-          longSeat,
-        ])
-          trickPlay(
-            seat,
-            seat == longSeat || allLong ? longStraight : shortPlays[short++],
-          ),
-      ],
-      wish: 9,
-      calls: [
-        TichuCall.grandTichu,
-        TichuCall.grandTichu,
-        TichuCall.grandTichu,
-        TichuCall.grandTichu,
-      ],
-      totals: [-1320, -1180],
-      roundIndex: 12,
-      cardCounts: [14, 9, 9, 9],
-      tricks: [
-        for (var i = 0; i < 12; i++) finishedTrick([trickPlay(1, 'As')]),
-      ],
-    );
+
+  /// The trick that takes the most room on the table with calls, scores and
+  /// states of the longest text. [first] leads the trick.
+  SeatView fullTable(int first, List<String> plays, TichuCall call) => seatView(
+    hand: 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
+    turn: 0,
+    trick: [
+      for (final (i, cards) in plays.indexed)
+        trickPlay((first + i) % seatCount, cards),
+    ],
+    passes: [1, 2, 3],
+    wish: 9,
+    calls: List.filled(seatCount, call),
+    totals: [-1320, -1180],
+    roundIndex: 12,
+    cardCounts: [14, 9, 9, 9],
+    tricks: [
+      for (var i = 0; i < 24; i++) finishedTrick([trickPlay(i % 4, 'As')]),
+    ],
+  );
+  const fullTricks = {
+    'a straight of 14 cards and 2 bombs': [
+      longStraight,
+      '4j 4s 4p 4r',
+      '9j 9s 9p 9r',
+    ],
+    'straights of 11 cards': [
+      'Mah 2j 3s 4p 5r 6j 7s 8p 9r Tj Js',
+      '3s 4j 5s 6p 7r 8j 9s Tp Jr Qs Kj',
+    ],
+    '9 pairs': [
+      '2j 2s',
+      '3j 3s',
+      '5j 5s',
+      '6j 6s',
+      '7j 7s',
+      '8j 8s',
+      'Tj Ts',
+      'Jj Js',
+      'Kj Ks',
+    ],
+  };
+
+  /// Checks that the widgets with [keys] and the plays of the pile are on the
+  /// screen and that none lies on another. The plays may lie on each other.
+  void checkFree(WidgetTester tester, List<String> keys, String reason) {
+    final screen = Offset.zero & tester.view.physicalSize;
+    final rects = {for (final key in keys) key: tester.getRect(byKey(key))};
+    final plays = [
+      for (var i = 0; i < pilePlays(tester).length; i++) 'trick-play-$i',
+    ];
+    for (final MapEntry(key: a, value: rect) in rects.entries) {
+      expect(screen.expandToInclude(rect), screen, reason: '$a, $reason');
+      for (final b in [...keys, ...plays]) {
+        if (a == b) continue;
+        final other = tester.getRect(byKey(b));
+        expect(
+          rect.deflate(0.5).overlaps(other.deflate(0.5)),
+          isFalse,
+          reason: '$a $rect lies on $b $other, $reason',
+        );
+      }
+    }
+    expect(tester.takeException(), isNull, reason: reason);
   }
 
-  /// Checks the places of what lies in front of the seats: on the screen,
-  /// on no seat panel, not on each other, not on the hand, and each one
-  /// nearer to its own seat panel than to any other.
-  void checkPlaces(WidgetTester tester, Size size, String reason) {
-    final screen = Offset.zero & size;
-    final panels = [
-      for (var seat = 0; seat < seatCount; seat++)
-        tester.getRect(byKey('seat-$seat')),
-    ];
-    final hand = tester.getRect(byKey('hand'));
-    final places = <int, Rect>{};
-    for (var seat = 0; seat < seatCount; seat++) {
-      final play = byKey('play-seat-$seat');
-      final passed = byKey('passed-seat-$seat');
-      final key = play.evaluate().isNotEmpty
-          ? 'play-seat-$seat'
-          : 'passed-seat-$seat';
-      expect(byKey(key), findsOneWidget, reason: '$reason, seat $seat');
-      expect(
-        play.evaluate().length + passed.evaluate().length,
-        1,
-        reason: '$reason, seat $seat',
-      );
-      final rect = tester.getRect(byKey(key));
-      places[seat] = rect;
-      expect(rect.isEmpty, isFalse, reason: '$reason, seat $seat');
-      expect(
-        screen.contains(rect.topLeft) && screen.contains(rect.bottomRight),
-        isTrue,
-        reason: '$reason, seat $seat: $rect is not on the screen',
-      );
-      expect(nearestSeat(tester, key), seat, reason: reason);
-      for (var other = 0; other < seatCount; other++) {
-        expect(
-          rect.overlaps(panels[other]),
-          isFalse,
-          reason: '$reason: seat $seat lies on the panel of seat $other',
-        );
-      }
-      expect(
-        rect.overlaps(hand),
-        isFalse,
-        reason: '$reason: seat $seat lies on the hand',
-      );
-      // Each card of the play lies inside the place of the play, at a
-      // width that a player can read.
-      for (final face
-          in find
-              .descendant(of: byKey(key), matching: find.byType(CardFace))
-              .evaluate()) {
-        final card = tester.getRect(find.byWidget(face.widget));
-        expect(
-          rect.inflate(0.5).contains(card.topLeft) &&
-              rect.inflate(0.5).contains(card.bottomRight),
-          isTrue,
-          reason: '$reason, seat $seat: $card is not in $rect',
-        );
-        expect(
-          card.width,
-          greaterThanOrEqualTo(19.9),
-          reason: '$reason, seat $seat',
-        );
-      }
-    }
-    for (var a = 0; a < seatCount; a++) {
-      for (var b = a + 1; b < seatCount; b++) {
-        expect(
-          places[a]!.overlaps(places[b]!),
-          isFalse,
-          reason: '$reason: seat $a lies on seat $b',
-        );
-      }
-    }
-  }
+  const seats = [
+    'seat-1-name',
+    'seat-2-name',
+    'seat-3-name',
+    'seat-1-count',
+    'seat-2-count',
+    'seat-3-count',
+    'score-totals',
+    'score-target',
+    'tricks-button',
+    'leave',
+    'hand',
+  ];
 
   for (final size in [phoneSize, smallPhoneSize, const Size(568, 320)]) {
     for (final locale in ['en', 'de']) {
       final name =
           '${size.width.toInt()} x ${size.height.toInt()} '
           '($locale)';
-      testWidgets('E01-REQ-42: a play at each seat, one of them a straight '
-          'of 14 cards, lies at its own seat at $name', (tester) async {
-        for (var longSeat = 0; longSeat < seatCount; longSeat++) {
-          final session = await pumpMatch(
-            tester,
-            playAtEachSeat(longSeat),
-            locale: Locale(locale),
-            size: size,
-          );
-          expect(handCards(tester), hasLength(14));
-          expect(playAtSeat(tester, longSeat), hasLength(14));
-          expect(isTopPlay(tester, longSeat), isTrue);
-          checkPlaces(tester, size, 'long play at seat $longSeat');
-          expect(tester.takeException(), isNull);
+      // The places of the plays among each other: trick_pile_test.dart.
+      for (final call in [TichuCall.tichu, TichuCall.grandTichu]) {
+        testWidgets('E05-REQ-25, E05-REQ-27: nothing on the table lies on '
+            'something else at $name, ${call.name}, with large text', (
+          tester,
+        ) async {
+          await tester.runAsync(loadPhoneFont);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          for (final MapEntry(key: trick, value: plays) in fullTricks.entries) {
+            for (var first = 0; first < seatCount; first++) {
+              await pumpMatch(
+                tester,
+                fullTable(first, plays, call),
+                locale: Locale(locale),
+                size: size,
+              );
+              expect(pilePlays(tester), hasLength(plays.length));
+              checkFree(tester, const [
+                ...seats,
+                'seat-0-call',
+                'seat-1-call',
+                'seat-2-call',
+                'seat-3-call',
+                'passed-seat-1',
+                'passed-seat-2',
+                'passed-seat-3',
+                'won-0',
+                'won-1',
+                'won-2',
+                'won-3',
+                'score-wish',
+                'trick-points',
+                'pass',
+                'play',
+              ], '$trick from seat $first');
+              await tester.tap(byKey('leave'));
+              await tester.pumpAndSettle();
+            }
+          }
+        });
+      }
 
-          // The same with the longest text in the line of the messages.
-          session.answer = (_) => RejectReason.wrongType;
-          await tapHandCard(tester, '3s');
-          await tester.tap(find.byKey(const Key('play')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('rejection')), findsOneWidget);
-          checkPlaces(tester, size, 'rejection, long play at seat $longSeat');
-          expect(tester.takeException(), isNull);
-
-          await tester.tap(find.byKey(const Key('leave')));
-          await tester.pumpAndSettle();
-        }
-      });
-
-      testWidgets('E01-REQ-42: 4 plays of 14 cards fit $name', (tester) async {
+      testWidgets('E05-REQ-30: the exchange cards lie in front of their seats, '
+          'on nothing else, at $name', (tester) async {
+        await tester.runAsync(loadPhoneFont);
         await pumpMatch(
           tester,
-          playAtEachSeat(1, allLong: true),
+          states['exchange']!,
           locale: Locale(locale),
           size: size,
         );
-        for (var seat = 0; seat < seatCount; seat++) {
-          expect(playAtSeat(tester, seat), hasLength(14));
-        }
-        checkPlaces(tester, size, '4 long plays');
-        expect(tester.takeException(), isNull);
+        checkFree(tester, const [
+          ...seats,
+          'slot-1',
+          'slot-2',
+          'slot-3',
+          'prompt',
+          'call-tichu',
+          'give-cards',
+        ], 'exchange');
+        final [right, top, left] = [
+          for (final seat in [1, 2, 3])
+            tester.getCenter(byKey('slot-$seat')) -
+                tester.getCenter(byKey('seat-$seat-name')),
+        ];
+        expect(right.dx, lessThan(0));
+        expect(right.dy.abs(), lessThan(40));
+        expect(left.dx, greaterThan(0));
+        expect(left.dy.abs(), lessThan(40));
+        expect(top.dy, greaterThan(0));
+        expect(top.dx.abs(), lessThan(80));
       });
 
-      testWidgets('E01-REQ-42: "passed" at 3 seats and a play at the fourth '
-          'lie at their seats at $name', (tester) async {
+      testWidgets('the Dragon question lies on nothing else at $name', (
+        tester,
+      ) async {
         await tester.runAsync(loadPhoneFont);
-        for (var playSeat = 0; playSeat < seatCount; playSeat++) {
+        for (final cards in [
+          ['Ts', 'Dra'],
+          ['3s', '5s', '7s', '8s', '9s', 'Ts', 'Js', 'Qs', 'Ks', 'Dra'],
+        ]) {
           await pumpMatch(
             tester,
             seatView(
-              hand: 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
               phase: Phase.dragonGift,
-              turn: playSeat,
-              trick: [trickPlay(playSeat, 'Dra')],
-              passes: [
-                for (var i = 1; i < seatCount; i++) (playSeat + i) % seatCount,
+              hand: '2j 4p 8s 8r Tj Ts Qj As Ap',
+              turn: 0,
+              trick: [
+                for (final (i, card) in cards.indexed)
+                  trickPlay((i - cards.length + 1) % 2 * 3, card),
               ],
-              cardCounts: [14, 9, 9, 9],
+              passes: [1, 2, 3],
+              cardCounts: [9, 7, 8, 6],
+              tricks: [
+                for (var i = 0; i < 24; i++)
+                  finishedTrick([trickPlay(i % 4, 'As')]),
+              ],
             ),
             locale: Locale(locale),
             size: size,
           );
-          for (var seat = 0; seat < seatCount; seat++) {
-            expect(
-              byKey('passed-seat-$seat'),
-              seat == playSeat ? findsNothing : findsOneWidget,
-            );
-            if (seat == playSeat) continue;
-            // The whole word shows.
-            final paragraph = tester.renderObject<RenderParagraph>(
-              byKey('passed-seat-$seat'),
-            );
-            expect(paragraph.didExceedMaxLines, isFalse, reason: '$seat');
-          }
-          checkPlaces(tester, size, 'play at seat $playSeat');
-          expect(tester.takeException(), isNull);
-          await tester.tap(find.byKey(const Key('leave')));
+          checkFree(tester, const [
+            ...seats,
+            'won-0',
+            'prompt',
+            'dragon-1',
+            'dragon-3',
+          ], '$cards');
+          await tester.tap(byKey('leave'));
           await tester.pumpAndSettle();
         }
       });
@@ -815,12 +800,15 @@ void main() {
           locale: Locale(locale),
           size: size,
         );
-        // The button with its number is in full view.
+        // The button is in full view.
         final button = find.descendant(
           of: byKey('tricks-button'),
           matching: find.byType(Text),
         );
-        expect(tester.widget<Text>(button).data, endsWith(': 23'));
+        expect(
+          tester.widget<Text>(button).data,
+          locale == 'en' ? 'Tricks' : 'Stiche',
+        );
         expect(
           tester.renderObject<RenderParagraph>(button).didExceedMaxLines,
           isFalse,

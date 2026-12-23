@@ -46,12 +46,11 @@ void main() {
       );
 
       expect(find.byType(MatchScreen), findsOneWidget);
-      expect(textOf(tester, 'seat-0-name'), 'You');
       // The next seat in play order sits on the right, the partner
       // opposite, seat 3 on the left.
-      expect(textOf(tester, 'seat-1-name'), 'Right · Bot');
-      expect(textOf(tester, 'seat-2-name'), 'Partner · Bot');
-      expect(textOf(tester, 'seat-3-name'), 'Left · Bot');
+      expect(labelOf(tester, 'seat-1-name'), 'Right');
+      expect(labelOf(tester, 'seat-2-name'), 'Partner');
+      expect(labelOf(tester, 'seat-3-name'), 'Left');
       final left = tester.getCenter(byKey('seat-3'));
       final top = tester.getCenter(byKey('seat-2'));
       final right = tester.getCenter(byKey('seat-1'));
@@ -110,27 +109,27 @@ void main() {
       };
       expect(tops, hasLength(1));
 
-      expect(textOf(tester, 'seat-1-count'), '1 card');
-      expect(textOf(tester, 'seat-2-count'), '0 cards');
-      expect(textOf(tester, 'seat-3-count'), '9 cards');
+      expect(labelOf(tester, 'seat-1-count'), '1 card');
+      expect(labelOf(tester, 'seat-2-count'), '0 cards');
+      expect(labelOf(tester, 'seat-3-count'), '9 cards');
       expect(byKey('seat-0-count'), findsNothing);
       expect(textOf(tester, 'seat-0-call'), 'Tichu');
       expect(textOf(tester, 'seat-2-call'), 'Grand Tichu');
       expect(byKey('seat-1-call'), findsNothing);
-      expect(textOf(tester, 'seat-2-place'), 'Finished: place 1');
+      expect(textOf(tester, 'seat-2-place'), 'Place 1');
       expect(byKey('seat-1-place'), findsNothing);
 
       // The seat at turn, and the last action of each seat in the trick:
       // it lies in front of the seat (E01-REQ-42).
-      expect(textOf(tester, 'seat-0-turn'), 'at turn');
-      expect(byKey('seat-1-turn'), findsNothing);
-      expect(textOf(tester, 'passed-seat-3'), 'passed');
+      expect(isAtTurn(tester, 0), isTrue);
+      expect(isAtTurn(tester, 1), isFalse);
+      expect(textOf(tester, 'passed-seat-3'), 'passes');
       expect(playAtSeat(tester, 1), ['Kj', 'Ks']);
       // Seat 3 passed on the Kings: its own pair still lies in front of it.
       expect(playAtSeat(tester, 3), ['Js', 'Jp']);
 
       // The score line: both totals, the target and the open wish.
-      expect(textOf(tester, 'score-totals'), 'Your team 320 : -180 Opponents');
+      expect(textOf(tester, 'score-totals'), '320 : -180');
       expect(textOf(tester, 'score-target'), 'Target 1000');
       expect(textOf(tester, 'score-wish'), 'Wish: Q');
       expect(find.text('Round 4'), findsOneWidget);
@@ -378,7 +377,7 @@ void main() {
       );
       await tester.pump();
       expect(byKey('after-trick'), findsNothing);
-      expect(textOf(tester, 'passed-seat-1'), 'passed');
+      expect(textOf(tester, 'passed-seat-1'), 'passes');
       session.publish(
         sessionView(
           seatView(
@@ -630,7 +629,7 @@ void main() {
         grandTichuDecided: [false, true, true, true],
       );
       final session = await pumpMatch(tester, view);
-      expect(textOf(tester, 'prompt'), 'Call Grand Tichu?');
+      expect(textOf(tester, 'prompt'), 'Your first 8 cards. Call Grand Tichu?');
       expect(handCards(tester), hasLength(8));
       // No Tichu call with 8 cards.
       expect(byKey('call-tichu'), findsNothing);
@@ -670,7 +669,7 @@ void main() {
         tester,
         seatView(phase: Phase.exchange, hand: fullHand),
       );
-      expect(textOf(tester, 'prompt'), 'Choose one card for each other player');
+      expect(textOf(tester, 'prompt'), 'One card for each player');
       expect(isEnabled(tester, 'give-cards'), isFalse);
       // The slots lie as the seats do: left, partner, right.
       expect(
@@ -792,7 +791,7 @@ void main() {
         seatView(hand: '2j 3s 9j 9s Kp', turn: 0),
       );
       // The player leads: no pass, and no play with no card.
-      expect(isEnabled(tester, 'pass'), isFalse);
+      expect(byKey('pass'), findsNothing);
       expect(isEnabled(tester, 'play'), isFalse);
 
       await tapHandCard(tester, '9j');
@@ -830,7 +829,9 @@ void main() {
       // The play lies in front of the player, as the top play.
       expect(playAtSeat(tester, 0), ['9j', '9s']);
       expect(isTopPlay(tester, 0), isTrue);
-      expect(isEnabled(tester, 'play'), isFalse);
+      // The turn of another seat: no button.
+      expect(byKey('play'), findsNothing);
+      expect(byKey('pass'), findsNothing);
     });
 
     testWidgets('the selection stays when another seat wins a Dragon trick, '
@@ -883,9 +884,8 @@ void main() {
         tester,
         seatView(hand: '8j 8s 8p 8r Kp', turn: 2, trick: [trickPlay(1, 'As')]),
       );
-      expect(byKey('seat-0-turn'), findsNothing);
-      expect(textOf(tester, 'seat-2-turn'), 'at turn');
-      expect(isEnabled(tester, 'pass'), isFalse);
+      expect(byKey('pass'), findsNothing);
+      expect(isAtTurn(tester, 2), isTrue);
 
       await selectHandCards(tester, ['8j', '8s', '8p', '8r']);
       await tapButton(tester, 'play');
@@ -967,13 +967,19 @@ void main() {
           cardCounts: [3, 5, 4, 9],
         ),
       );
-      expect(textOf(tester, 'prompt'), 'Who gets the Dragon trick?');
+      expect(textOf(tester, 'prompt'), 'Who gets the Dragon trick? 25 points');
       expect(
-        find.descendant(of: byKey('dragon-3'), matching: find.text('Left')),
+        find.descendant(
+          of: byKey('dragon-3'),
+          matching: find.text('Give to Left'),
+        ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: byKey('dragon-1'), matching: find.text('Right')),
+        find.descendant(
+          of: byKey('dragon-1'),
+          matching: find.text('Give to Right'),
+        ),
         findsOneWidget,
       );
       expect(
@@ -1251,34 +1257,45 @@ void main() {
     });
   });
 
-  group('E01-REQ-33 bot information', () {
-    testWidgets('each bot seat shows what its bot may know (INV-2)', (
-      tester,
-    ) async {
-      await pumpMatch(tester, seatView(hand: fullHand, turn: 1));
-      for (final seat in [1, 2, 3]) {
-        expect(
-          textOf(tester, 'seat-$seat-information'),
-          'sees what a player in this seat sees',
+  group('E05-REQ-29 bot information', () {
+    for (final (language, level, information) in [
+      (
+        'en',
+        'Bot, level Random.',
+        'It sees only what a player in this seat sees.',
+      ),
+      (
+        'de',
+        'Bot, Stufe Zufall.',
+        'Er sieht nur, was ein Spieler auf diesem Platz sieht.',
+      ),
+    ]) {
+      testWidgets('a tap on a seat shows the level of its bot and what it may '
+          'know (INV-2); a tap anywhere closes it ($language)', (tester) async {
+        final session = await pumpMatch(
+          tester,
+          seatView(hand: fullHand, turn: 1),
+          locale: Locale(language),
         );
-      }
-      // The seat of the player holds no bot.
-      expect(byKey('seat-0-information'), findsNothing);
-    });
-
-    testWidgets('in German on a German phone', (tester) async {
-      await pumpMatch(
-        tester,
-        seatView(hand: fullHand, turn: 1),
-        locale: const Locale('de'),
-      );
-      for (final seat in [1, 2, 3]) {
-        expect(
-          textOf(tester, 'seat-$seat-information'),
-          'sieht, was ein Spieler auf diesem Platz sieht',
-        );
-      }
-    });
+        for (final seat in [1, 2, 3]) {
+          final sheet = byKey('seat-$seat-information');
+          expect(sheet, findsNothing);
+          await tester.tap(byKey('seat-$seat-name'));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: sheet,
+              matching: find.text('$level $information'),
+            ),
+            findsOneWidget,
+          );
+          await tester.tapAt(const Offset(300, 200));
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+        }
+        expect(session.sent, isEmpty);
+      });
+    }
   });
 
   group('E01-REQ-34 result', () {
@@ -1308,7 +1325,7 @@ void main() {
       expect(textOf(tester, 'winner'), 'Your team wins the match');
       expect(textOf(tester, 'total-own'), '1040');
       expect(textOf(tester, 'total-other'), '615');
-      expect(textOf(tester, 'score-totals'), 'Your team 1040 : 615 Opponents');
+      expect(textOf(tester, 'score-totals'), '1040 : 615');
       // The result of the last round.
       expect(textOf(tester, 'card-points-own'), '200');
       expect(textOf(tester, 'card-points-other'), '0');
@@ -1435,19 +1452,18 @@ void main() {
 
     testWidgets('German texts on a phone set to German', (tester) async {
       await pumpMatch(tester, view, locale: const Locale('de'));
-      expect(textOf(tester, 'seat-0-name'), 'Du');
-      expect(textOf(tester, 'seat-1-name'), 'Rechts · Bot');
-      expect(textOf(tester, 'seat-3-name'), 'Links · Bot');
-      expect(textOf(tester, 'seat-1-count'), '14 Karten');
+      expect(labelOf(tester, 'seat-1-name'), 'Rechts');
+      expect(labelOf(tester, 'seat-3-name'), 'Links');
+      expect(labelOf(tester, 'seat-1-count'), '14 Karten');
       expect(textOf(tester, 'seat-1-call'), 'Grosses Tichu');
-      expect(textOf(tester, 'seat-0-turn'), 'am Zug');
-      expect(textOf(tester, 'score-totals'), 'Dein Team 100 : 200 Gegner');
+      expect(isAtTurn(tester, 0), isTrue);
+      expect(textOf(tester, 'score-totals'), '100 : 200');
       expect(textOf(tester, 'score-target'), 'Ziel 1000');
       // The Jack is "B" (Bube) on a German card.
       expect(textOf(tester, 'score-wish'), 'Wunsch: B');
       expect(find.text('Spielen'), findsOneWidget);
       expect(find.text('Passen'), findsOneWidget);
-      expect(find.text('Tichu ansagen'), findsOneWidget);
+      expect(find.text('Tichu'), findsOneWidget);
       expect(find.text('Play'), findsNothing);
     });
 
@@ -1458,8 +1474,7 @@ void main() {
 
     testWidgets('English texts on a phone set to French', (tester) async {
       await pumpMatch(tester, view, locale: const Locale('fr'));
-      expect(textOf(tester, 'seat-0-name'), 'You');
-      expect(textOf(tester, 'seat-1-count'), '14 cards');
+      expect(labelOf(tester, 'seat-1-count'), '14 cards');
       expect(textOf(tester, 'score-wish'), 'Wish: J');
       expect(find.text('Play'), findsOneWidget);
       expect(find.text('Pass'), findsOneWidget);

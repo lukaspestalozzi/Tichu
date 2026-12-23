@@ -63,12 +63,12 @@ class ResultView extends StatelessWidget {
 
     return SingleChildScrollView(
       key: const Key('result'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
       child: Center(
         child: OnPaper(
           child: Container(
             constraints: const BoxConstraints(maxWidth: 520),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
             decoration: const BoxDecoration(
               color: Look.paper,
               borderRadius: BorderRadius.all(Radius.circular(4)),

@@ -440,7 +440,7 @@ void main() {
       ]);
       // The 3 bots have answered "Grand Tichu?": the match runs.
       expect(saved.state.grandTichuDecided, [false, true, true, true]);
-      expect(textOf(tester, 'prompt'), 'Call Grand Tichu?');
+      expect(textOf(tester, 'prompt'), 'Your first 8 cards. Call Grand Tichu?');
     });
 
     testWidgets('a second "New match" while the app runs shows the seats '

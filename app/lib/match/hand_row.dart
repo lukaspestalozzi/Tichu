@@ -6,6 +6,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 import '../l10n/app_localizations.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
+import 'table_layout.dart';
 import 'texts.dart';
 
 /// The hand of the player: all cards face up in one row. The cards overlap
@@ -13,12 +14,12 @@ import 'texts.dart';
 /// selected cards is dim (E01-REQ-44); a tap selects it all the same. A card
 /// from the exchange names the seat that gave it (E01-REQ-47).
 class HandRow extends StatelessWidget {
-  const HandRow({super.key, required this.controller});
+  const HandRow({super.key, required this.controller, required this.cardWidth});
 
   final MatchController controller;
+  final double cardWidth;
 
-  static const double _cardWidth = CardFace.baseWidth;
-  static const double _raise = 10;
+  static const double _raise = TableLayout.raise;
 
   @override
   Widget build(BuildContext context) {
@@ -29,21 +30,21 @@ class HandRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final dimmed = controller.dimmedCards;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: SizedBox(
         key: const Key('hand'),
-        height: CardFace.baseHeight + _raise + 2,
+        height: CardFace.heightFor(cardWidth) + _raise,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final count = hand.length;
-            var step = _cardWidth + 4;
+            var step = cardWidth + 1.5;
             if (count > 1) {
               step = math.min(
                 step,
-                (constraints.maxWidth - _cardWidth) / (count - 1),
+                (constraints.maxWidth - cardWidth) / (count - 1),
               );
             }
-            final width = count == 0 ? 0.0 : _cardWidth + step * (count - 1);
+            final width = count == 0 ? 0.0 : cardWidth + step * (count - 1);
             final left = (constraints.maxWidth - width) / 2;
             return Stack(
               children: [
@@ -58,10 +59,11 @@ class HandRow extends StatelessWidget {
                         onTap: () => controller.tapCard(hand[i]),
                         child: CardFace(
                           card: hand[i],
+                          width: cardWidth,
                           dimmed: dimmed.contains(hand[i]),
                           inView: i == count - 1
                               ? 1
-                              : math.min(1, step / _cardWidth),
+                              : math.min(1, step / cardWidth),
                           giver: switch (givers[hand[i]]) {
                             final place? => seatText(l10n, place),
                             null => null,

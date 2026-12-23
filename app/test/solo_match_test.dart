@@ -53,18 +53,16 @@ void main() {
     await startMatch(tester);
 
     expect(find.byType(MatchScreen), findsOneWidget);
-    expect(textOf(tester, 'seat-0-name'), 'You');
     for (final seat in [1, 2, 3]) {
-      expect(textOf(tester, 'seat-$seat-name'), endsWith('· Bot'));
-      expect(textOf(tester, 'seat-$seat-count'), '8 cards');
       expect(
-        textOf(tester, 'seat-$seat-information'),
-        'sees what a player in this seat sees',
+        labelOf(tester, 'seat-$seat-name'),
+        startsWith(const ['Right', 'Partner', 'Left'][seat - 1]),
       );
+      expect(labelOf(tester, 'seat-$seat-count'), '8 cards');
     }
     expect(handCards(tester), hasLength(8));
     expect(textOf(tester, 'score-target'), 'Target $soloTargetPoints');
-    expect(textOf(tester, 'prompt'), 'Call Grand Tichu?');
+    expect(textOf(tester, 'prompt'), 'Your first 8 cards. Call Grand Tichu?');
     // The seed of the match is in the log of the app.
     expect(appLog.lines, hasLength(logged + 1));
     expect(appLog.lines.last, contains('solo match: seed '));
@@ -185,7 +183,7 @@ void main() {
       'Phx',
       'Dra',
     ]);
-    expect(textOf(tester, 'seat-1-turn'), 'at turn');
+    expect(isAtTurn(tester, 1), isTrue);
     expect(seatsWithPlay(tester), isEmpty);
     // The cards from the exchange name their giver (E01-REQ-45,
     // E01-REQ-47).
@@ -203,7 +201,7 @@ void main() {
       for (final card in handCards(tester))
         if (isMarked(card)) card,
     ], unorderedEquals(['Phx', 'Ks', 'As']));
-    expect(tricksButtonText(tester), 'Tricks: 0');
+    expect(tricksButtonText(tester), 'Tricks');
 
     // E01-REQ-32: 3 bots in a row. Each bot move shows 1 s after the view
     // before it, not earlier.
@@ -221,7 +219,7 @@ void main() {
         '$card',
     ]);
     expect(isTopPlay(tester, 1), isTrue);
-    expect(textOf(tester, 'seat-1-count'), '13 cards');
+    expect(labelOf(tester, 'seat-1-count'), '13 cards');
     // The names stay until the player plays or the trick ends.
     expect(handCards(tester), hasLength(14));
     expect(handCards(tester).where(isMarked), hasLength(3));
@@ -234,7 +232,7 @@ void main() {
     expect(seatsWithPlay(tester), [1, 2]);
     expect(isTopPlay(tester, 2), isTrue);
     expect(isTopPlay(tester, 1), isFalse);
-    expect(isFadedPlay(tester, 1), isTrue);
+    expect(isTopPlay(tester, 1), isFalse);
 
     await tester.pump(const Duration(milliseconds: 999));
     expect(views, hasLength(firstTrick + 2));
@@ -244,7 +242,7 @@ void main() {
     expect(views, hasLength(firstTrick + 3));
     expect(seatsWithPlay(tester), [1, 2, 3]);
     expect(isTopPlay(tester, 3), isTrue);
-    expect(textOf(tester, 'seat-0-turn'), 'at turn');
+    expect(isAtTurn(tester, 0), isTrue);
 
     // The match waits for the player: no bot moves on.
     await tester.pump(const Duration(seconds: 5));
@@ -262,7 +260,7 @@ void main() {
     expect(handCards(tester), hasLength(13));
     expect(playAtSeat(tester, 0), ['Dra']);
     expect(isTopPlay(tester, 0), isTrue);
-    expect(isFadedPlay(tester, 2), isTrue);
+    expect(isTopPlay(tester, 2), isFalse);
     expect(byKey('rejection'), findsNothing);
     // No Tichu call after the first played card.
     expect(byKey('call-tichu'), findsNothing);
@@ -273,10 +271,10 @@ void main() {
       expect(byKey('passed-seat-${i + 1}'), findsNothing);
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
-      if (i < 2) expect(textOf(tester, 'passed-seat-${i + 1}'), 'passed');
+      if (i < 2) expect(textOf(tester, 'passed-seat-${i + 1}'), 'passes');
     }
     expect(session.view.view.phase, Phase.dragonGift);
-    expect(textOf(tester, 'prompt'), 'Who gets the Dragon trick?');
+    expect(textOf(tester, 'prompt'), 'Who gets the Dragon trick? 40 points');
     await tester.tap(byKey('dragon-3'));
     await tester.pump();
     expect(session.view.view.phase, Phase.playing);
@@ -288,14 +286,14 @@ void main() {
     expect(session.view.view.tricks.single.takenBy, 3);
     expect(session.view.view.tricks.single.wonBy, 0);
     expect(textOf(tester, 'after-trick'), 'Dragon trick: You → Left');
-    expect(tricksButtonText(tester), 'Tricks: 1');
+    expect(tricksButtonText(tester), 'Tricks');
     // The player leads the next trick.
-    expect(textOf(tester, 'seat-0-turn'), 'at turn');
+    expect(isAtTurn(tester, 0), isTrue);
 
-    // A rejected move: the player cannot pass on a lead. The button is
-    // off, so the screen offers no illegal pass; an illegal play gets the
+    // A rejected move: the player cannot pass on a lead, so there is
+    // no button for it; an illegal play gets the
     // reason of the engine.
-    expect(tester.widget<ButtonStyleButton>(byKey('pass')).enabled, isFalse);
+    expect(byKey('pass'), findsNothing);
     await tapHandCard(tester, '5s');
     await tapHandCard(tester, '7s');
     await tester.tap(byKey('play'));
