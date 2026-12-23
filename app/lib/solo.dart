@@ -23,8 +23,8 @@ typedef NewMatch = ({Map<int, BotLevel> bots, int targetPoints});
 ///
 /// The seed comes from the clock. The bot of seat `s` gets the whole bot
 /// specification of its level (`BotLevel.spec`: bot id, level, declared
-/// information, time budget) with the seed `seed * 4 + s`, as in the
-/// simulation. The bots are those of [createAppBot]: a search bot searches
+/// information and the 2 limits of a search level) with the seed
+/// `seed * 4 + s`, as in the simulation. The bots are those of [createAppBot]: a search bot searches
 /// in another isolate (E02-REQ-17).
 ///
 /// The session passes each table snapshot to [onSnapshot], where the app
@@ -53,7 +53,7 @@ GameSession newSoloSession(
 /// The saved solo match of [snapshot], which goes on where it was saved
 /// (E01-REQ-38): the same seats, bots, cards and totals. Each bot is built
 /// again from its bot specification in [snapshot], with its level and its
-/// time budget, by [createAppBot]: a search bot searches in another isolate
+/// limits, by [createAppBot]: a search bot searches in another isolate
 /// here too (E02-REQ-17). The session passes each table snapshot to
 /// [onSnapshot].
 GameSession resumeSoloSession(

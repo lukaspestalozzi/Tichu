@@ -52,6 +52,10 @@ class _HomeScreenState extends State<HomeScreen> {
     defaultBotLevel,
   );
 
+  /// The levels of the level screen, with the limits of the last "Start
+  /// match" (E02-REQ-22), kept in the same way.
+  late List<BotLevel> _levels = widget.botLevels;
+
   /// The target points of the last "Start match", kept in the same way.
   int _targetPoints = soloTargetPoints;
 
@@ -89,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final chosen = await Navigator.of(context).push(
       MaterialPageRoute<LevelChoice>(
         builder: (context) => LevelScreen(
-          levels: widget.botLevels,
+          levels: _levels,
           initial: _chosenLevels,
           targetPoints: _targetPoints,
         ),
@@ -97,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (chosen == null || !mounted) return;
     _chosenLevels = chosen.levels;
+    _levels = chosen.offered;
     _targetPoints = chosen.targetPoints;
     // The player has seat 0, so the place of a bot seat on the screen is
     // its seat number. The first snapshot of the new match takes the place

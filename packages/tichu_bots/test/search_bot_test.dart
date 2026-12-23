@@ -485,30 +485,26 @@ void main() {
       }
     });
 
-    test('with a count the bot reads no clock, with or without a time '
-        'budget in its specification, and whatever the budget of the request '
-        'is', () {
+    // With a time budget in the specification too, the count is a limit
+    // of a search by time (E02-REQ-21).
+    test('with a count and no time budget in its specification the bot '
+        'reads no clock, whatever the budget of the request is', () {
       final expected = SearchBot(searchSpec(7, playouts: 8))
           .search(requestOf(view))!;
       expect(expected.means, goldenMeans);
-      for (final own in const [null, Duration(milliseconds: 1), ms100]) {
-        final bot = SearchBot(
-          searchSpec(7, playouts: 8, budget: own),
-          startClock: noClock,
-        );
-        for (final time in const [
-          Duration.zero,
-          Duration(milliseconds: 1),
-          Duration(hours: 1),
-        ]) {
-          final report = bot.search(
-            BotRequest(view: view, mustAct: true, budget: time),
-          )!;
-          expect(report.deals, 8);
-          expect(report.candidates, expected.candidates);
-          expect(report.means, expected.means);
-          expect(report.best, expected.best);
-        }
+      final bot = SearchBot(searchSpec(7, playouts: 8), startClock: noClock);
+      for (final time in const [
+        Duration.zero,
+        Duration(milliseconds: 1),
+        Duration(hours: 1),
+      ]) {
+        final report = bot.search(
+          BotRequest(view: view, mustAct: true, budget: time),
+        )!;
+        expect(report.deals, 8);
+        expect(report.candidates, expected.candidates);
+        expect(report.means, expected.means);
+        expect(report.best, expected.best);
       }
     });
 
@@ -680,6 +676,39 @@ void main() {
           own: const Duration(seconds: 4),
         ).search(requestOf(view))!.deals,
         200,
+      );
+    });
+
+    test('E02-REQ-21: a playout count and a time budget in the '
+        'specification are 2 limits, and the search stops at the first '
+        'one', () {
+      SearchBot limited(TestClock clock, int deals, Duration own) => SearchBot(
+        searchSpec(7, playouts: deals, budget: own),
+        startClock: clock.start,
+      );
+
+      // The count first: 100 ms have room for 9 deals of 10 ms.
+      final byCount = TestClock.every(ms10);
+      final report = limited(byCount, 5, ms100).search(requestOf(view))!;
+      expect(report.deals, 5);
+      expect(byCount.reads, 5);
+      // The deals are those of a search by count with as many deals.
+      expect(report.means, counted(5).means);
+      expect(report.best, counted(5).best);
+
+      // The time first.
+      final byTime = TestClock.every(ms10);
+      expect(limited(byTime, 50, ms100).search(requestOf(view))!.deals, 9);
+
+      // The count takes the place of the limit of 200 deals.
+      final fast = TestClock.every(const Duration(milliseconds: 1));
+      expect(
+        limited(
+          fast,
+          400,
+          const Duration(seconds: 4),
+        ).search(requestOf(view))!.deals,
+        400,
       );
     });
 

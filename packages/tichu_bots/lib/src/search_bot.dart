@@ -30,14 +30,15 @@ import 'heuristic_bot.dart';
 ///
 /// The number of deals has 2 modes:
 ///
-/// - Search by count: the specification holds a playout count. The bot
-///   plays [playouts] deals and reads no clock. So two bots with the same
-///   seed and playout count give the same answer to the same request,
-///   whatever they were asked before (E02-REQ-13, AD-3). The simulation
-///   uses this mode.
-/// - Search by time: the specification holds no playout count. The bot
-///   deals until its time budget is nearly used, or until [maxDeals] deals
-///   (E02-REQ-15). The budget is the shorter one of the budget of the
+/// - Search by count: the specification holds a playout count and no time
+///   budget. The bot plays [playouts] deals and reads no clock. So two bots
+///   with the same seed and playout count give the same answer to the same
+///   request, whatever they were asked before (E02-REQ-13, AD-3). The
+///   simulation uses this mode.
+/// - Search by time: every other specification. The bot deals until its
+///   time budget is nearly used, or until its deal limit (E02-REQ-15,
+///   E02-REQ-21): the playout count of the specification, and [maxDeals]
+///   with no count. The budget is the shorter one of the budget of the
 ///   request and the budget of the specification, and a quarter of it for
 ///   a request with no need to act: the table asks for a bomb out of turn
 ///   before it asks the seat on turn. This mode is not
@@ -87,16 +88,17 @@ final class SearchBot implements Bot, DealCounter {
   /// the value: a specification with no count means "search by time".
   static const int defaultPlayouts = 80;
 
-  /// The most deals of a search by time. With this many deals the bot
-  /// answers, also when time is left: a move late in a round does not use
-  /// up the whole budget.
+  /// The most deals of a search by time whose specification holds no
+  /// playout count. With this many deals the bot answers, also when time
+  /// is left: a move late in a round does not use up the whole budget.
   static const int maxDeals = 200;
 
   @override
   final BotSpec spec;
 
-  /// The number of deals that the bot plays out for one request, see
-  /// [BotSpec.playouts]. Null for a search by time.
+  /// The playout count of the specification, see [BotSpec.playouts]: the
+  /// number of deals of a search by count, and the deal limit of a search
+  /// by time. Null for a search by time with the limit [maxDeals].
   final int? playouts;
 
   /// Starts the clock of one search by time.
@@ -132,7 +134,7 @@ final class SearchBot implements Bot, DealCounter {
   /// bomb for the trick of an opponent.
   ///
   /// A search by count plays [playouts] deals. A search by time plays at
-  /// least one deal. It plays one more while fewer than [maxDeals] deals
+  /// least one deal. It plays one more while fewer deals than its limit
   /// are played and the time used plus the time of the longest deal so far
   /// is at most 9/10 of the budget: the next deal then most likely ends
   /// within the budget, and one tenth stays for the way of the answer to
@@ -141,7 +143,8 @@ final class SearchBot implements Bot, DealCounter {
   /// each deal.
   SearchReport? search(BotRequest request) {
     final playouts = this.playouts;
-    final elapsed = playouts == null ? _startClock() : null;
+    final byCount = playouts != null && spec.budget == null;
+    final elapsed = byCount ? null : _startClock();
     final view = request.view;
     final candidates = _candidatesOf(request);
     if (candidates == null) return null;
@@ -161,7 +164,7 @@ final class SearchBot implements Bot, DealCounter {
     }
 
     var deals = 0;
-    if (playouts != null) {
+    if (byCount) {
       // By count: no clock.
       for (; deals < playouts; deals++) {
         playDeal(deals);
@@ -173,6 +176,7 @@ final class SearchBot implements Bot, DealCounter {
       // turn, so this search makes the next move wait.
       if (!request.mustAct) budget ~/= _optionalShare;
       final limit = budget * 9 ~/ 10;
+      final mostDeals = playouts ?? maxDeals;
       var used = Duration.zero;
       var longest = Duration.zero;
       do {
@@ -180,7 +184,7 @@ final class SearchBot implements Bot, DealCounter {
         final now = elapsed!();
         if (now - used > longest) longest = now - used;
         used = now;
-      } while (deals < maxDeals && used + longest <= limit);
+      } while (deals < mostDeals && used + longest <= limit);
     }
     final fewest = _fewestDeals;
     if (fewest == null || deals < fewest) _fewestDeals = deals;

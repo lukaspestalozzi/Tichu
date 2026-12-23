@@ -145,6 +145,13 @@ The request is the first play of a round: 14 cards in every hand, 7 to 14 candid
 
 ## Plan Change Log
 
+- 2026-12-23, after the review and after PR 11 was ready: Q played a match on the phone. Every search reached the limit of 200 deals, and the longest move took 1.2 s, so the budgets of 1 s and 4 s gave the same play. Q then asked: "Make it configurable. Add it to the game setup workflow. allow both, deals and time, to be configured as joint upper limits. the selected bot strenght are then only preselected numbers that can be edited." New requirements E02-REQ-21 and E02-REQ-22; E02-REQ-13, E02-REQ-15 and E02-REQ-16 have new wording. The frozen block above does not hold them.
+  - Built by the main session with no second reader. The bot test of the 2 limits was red before the change. The tests of the app were written before the code but first run with it.
+  - `tichu_bots`: a specification with a playout count and a time budget is a search by time whose deal limit is the count (`search_bot.dart`). Before, a count made every search a search by count and the budget was not read. A count with no budget is as before: no clock, the same moves, so the simulation runs do not change.
+  - `app`: `BotLevel.deals` and `BotLevel.withLimits`; "Search" starts with 40 deals and 1 s, "Search, strong" with 200 deals and 4 s (`bot_levels.dart`). Each search card of the level screen has the rows "Deals" and "Time"; a tap opens a menu whose first line says "per move, at most" (`level_screen.dart`, keys `level-<level>-deals` and `level-<level>-time`, with `-label`, `-value`, `-title` and `-<choice>`). The route ends with the levels as the player left them, and the home screen keeps them while the app runs (`home_screen.dart`).
+  - The texts of the 2 search cards are shorter, so the cards still fit 568 x 320 with no scrolling. The deal choices start at 20: with 10 deals the search bot lost to the heuristic bot.
+  - Tests: `search_bot_test.dart` (the 2 limits; the test "with a count the bot reads no clock" now holds for a count with no budget in the specification), `level_screen_test.dart` (the rows, the menus, the new match gets the chosen limits, remembered, "Back" keeps nothing, the saved match holds both limits), `layout_test.dart` (rows and menus fit 568 x 320 and 800 x 360 in both languages).
+
 ## Review Triage Log
 
 Quick review by one reader with no context, on the diff from the baseline revision, 2026-12-23. 2 findings.

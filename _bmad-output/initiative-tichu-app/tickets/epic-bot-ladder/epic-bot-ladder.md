@@ -43,7 +43,7 @@ A player chooses between bots of different strength, and the strongest bot pair 
 
 ## Requirements
 
-The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuristic bot, levels 2 and 3 the search bot with a short and a long time budget.
+The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuristic bot, levels 2 and 3 the search bot with low and with high limits for the deals and the time of one move.
 
 - **E02-REQ-01 — Line-up:** The simulation runner shall accept one bot specification for each of the 2 teams of a run.
 - **E02-REQ-02 — Seat swap:** The simulation runner shall play each match seed 2 times, with the teams in swapped seats.
@@ -59,11 +59,13 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - **E02-REQ-19 (OKR-3) — Levels on the result:** WHEN a match ends, the app shall show the bot level of each bot seat with the winning team.
 - **E02-REQ-20 — Target points:** WHEN the player starts a new solo match, the app shall let the player choose the target points of the match.
 - **E02-REQ-12 — Search bot:** The search bot shall choose each move by playing out card distributions that fit the seat view of its seat.
-- **E02-REQ-13 — Repeatable search:** WHILE its bot specification holds a playout count, the search bot shall choose the same move for the same seat view and seed.
+- **E02-REQ-13 — Repeatable search:** WHILE its specification holds a playout count and no budget, the search bot shall choose the same move for the same seat view and seed.
 - **E02-REQ-14 (OKR-2) — Ladder run:** WHEN a person starts the ladder run, the CI workflow shall report the win rate of each bot level against the level below.
-- **E02-REQ-15 (OKR-4) — Time budget:** WHILE its bot specification holds no playout count, the search bot shall give its move within the time budget of the request.
-- **E02-REQ-16 — Two search levels:** The app shall offer the search bot at 2 levels that differ only in the time budget.
+- **E02-REQ-15 (OKR-4) — Time budget:** WHILE its specification holds a budget or no playout count, the search bot shall give its move within the time budget of the request.
+- **E02-REQ-16 — Two search levels:** The app shall offer the search bot at 2 levels that differ only in their deal limit and their time limit.
 - **E02-REQ-17 — Responsive screen:** The app shall run each search bot outside the user-interface thread.
+- **E02-REQ-21 — Two limits:** WHILE its specification holds a playout count and a budget, the search bot shall end its search at the first of the 2 limits.
+- **E02-REQ-22 — Limits of a level:** WHEN the player starts a new solo match, the app shall let the player change the deal limit and time limit of each search level.
 - **E02-REQ-18 — Search crash gate:** WHEN a commit changes a package, the CI workflow shall run simulated matches with the search bot and fail on a failed match.
 
 ## Story Coverage Matrix
@@ -73,7 +75,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 | **S1** | The heuristic bot beats the random bot in simulation | E02-REQ-01 to E02-REQ-06 | INV-1, INV-2, INV-5, INV-6 | OKR-2 |
 | **S2** | A player picks the bot level and plays against the heuristic bot | E02-REQ-07 to E02-REQ-11, E02-REQ-19, E02-REQ-20 | INV-2, INV-6 | OKR-3, OKR-4 |
 | **S3** | The search bot beats the heuristic bot in simulation | E02-REQ-12 to E02-REQ-14, E02-REQ-18 | INV-1, INV-2, INV-5 | OKR-2 |
-| **S4** | The search bots play on the phone within their time budget | E02-REQ-15 to E02-REQ-17 | INV-2, INV-6 | OKR-3, OKR-4 |
+| **S4** | The search bots play on the phone within their time budget | E02-REQ-15 to E02-REQ-17, E02-REQ-21, E02-REQ-22 | INV-2, INV-6 | OKR-3, OKR-4 |
 
 ## Done when
 
@@ -102,7 +104,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Decision: 2026-12-22, Q on the number of levels (PRD OQ-3): "heuristic, and 2 search with different timebudget". Reading: the ladder is the random bot of E01, one heuristic bot, and 2 levels of one search bot that differ in their time budget.
 - Decision: 2026-12-22, Q on the algorithms: hand-written heuristics first, then a search bot that plays out many possible card distributions with the heuristic bot. A trained model comes only if the search bot misses 4 of 10 matches against Q (OKR-3 Passable).
 - Decision: 2026-12-22, Q on OKR-3: in E02 Q plays with the strongest bot as partner against the strongest bot pair. The measure with a human partner waits for the Bluetooth table of E03.
-- Decision: 2026-12-22. How a bot with a time budget stays repeatable in simulation (spine AD-3): the bot specification of the search bot can hold a playout count. With a count the bot reads no clock (E02-REQ-13); the simulation uses counts, the phone uses the time budget.
+- Decision: 2026-12-22. How a bot with a time budget stays repeatable in simulation (spine AD-3): the bot specification of the search bot can hold a playout count. With a count and no time budget the bot reads no clock (E02-REQ-13); the simulation uses counts, the phone uses a count and a time budget as 2 limits (E02-REQ-21).
 - Decision: 2026-12-22. No epic PRD and no UX design at hobby stakes. The PRD, the spine and Q's answers settle the epic. Before the build of S2, Q sees the level choice and the bot report as rendered images (lesson of the E01 retrospective).
 - Decision: 2026-12-22. Four stories in one ordered lane: the heuristic bot in simulation, then the level choice on the phone so that Q plays against it early, then the search bot in simulation, then the search bot on the phone.
 - Decision: 2026-12-22, Q on OKR-4: the bot move time is measured in the normal release APK, not in a debug build, which runs Dart code several times slower. "How Measured" of OKR-4 now says so in the PRD, the initiative, the spine and this epic.
@@ -112,7 +114,9 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Decision: 2026-12-23. E02-REQ-07 replaces the bot seats of E01-REQ-28 ("a random bot at each other seat"): the player chooses the bot of each seat, and "Rules" is the first choice of each seat. The player still sits at seat 0.
 - Decision: 2026-12-22, Q: the bot report is not on the match result screen. 2026-12-23, Q approved the mock-ups: a button "Bot report" on the match result opens it; the match result names the level of each bot seat; the level screen has one card for each level with the 3 seats in it, and one line that says what all bots see.
 - Decision: 2026-12-22, Q: the 4 levels have the names "Random", "Rules", "Search" and "Search, strong" (German: "Zufall", "Regeln", "Suche", "Suche, stark").
-- Assumption: the time budgets of the 2 search levels are 1 s and 4 s. The table stops waiting at 10 s (INV-6). S4 tunes both numbers on Q's phone.
+- Decision: 2026-12-23, Q, after a match on the phone in which every search reached 200 deals in at most 1.2 s, so that the 2 time budgets of 1 s and 4 s gave the same play: "Make it configurable. Add it to the game setup workflow. allow both, deals and time, to be configured as joint upper limits. the selected bot strenght are then only preselected numbers that can be edited." (E02-REQ-21, E02-REQ-22). This replaces Q's "2 search with different timebudget" of 2026-12-22 where the two differ.
+- Assumption: the player changes the limits of a level, not of a seat: each search card of the level screen shows its 2 limits, and all seats of that card play with them. The level keeps its name when its limits change.
+- Assumption: the limits are chosen from menus, with no free number: 20, 40, 80, 200, 400 or 800 deals and 0.5 s, 1 s, 2 s or 4 s. The table gives a request 5 s and stops waiting at 10 s (INV-6), so no time limit is longer. "Search" starts with 40 deals and 1 s, "Search, strong" with 200 deals and 4 s. The app remembers changed limits while it runs, as it does for the levels.
 - Assumption: the ladder run of 1,000 matches per pair of levels takes too long for each commit, so a person starts it (E02-REQ-14). Each commit runs the gate of the heuristic bot and a short run of the search bot.
 - Assumption: the app remembers the chosen levels while it runs. E04 keeps them with the settings.
 - Assumption: the bot report counts from the last start of the session. After "Continue" it says so, because the snapshot of a saved match holds no thinking times.

@@ -238,6 +238,35 @@ void main() {
               await tester.tap(byKey('level-target-$soloTargetPoints'));
               await tester.pumpAndSettle();
               expect(tester.takeException(), isNull);
+
+              // E02-REQ-22: the menu of each limit shows its first line
+              // and every choice on the screen, with the longest value in
+              // the card.
+              for (final level in levels.where((level) => level.hasLimits)) {
+                final id = 'level-${level.level}';
+                // The entries of each menu. The last one is the widest
+                // value of its limit: the test leaves it in the card.
+                final menus = {
+                  '$id-deals': ['title', '20', '40', '80', '200', '400', '800'],
+                  '$id-time': ['title', '4000', '2000', '1000', '500'],
+                };
+                for (final MapEntry(key: menu, value: entries)
+                    in menus.entries) {
+                  await tester.tap(byKey(menu));
+                  await tester.pumpAndSettle();
+                  for (final entry in entries) {
+                    final key = '$menu-$entry';
+                    final rect = tester.getRect(byKey(key));
+                    expect(inside(screen, rect), isTrue, reason: '$key: $rect');
+                    if (entry == 'title') continue;
+                    expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                    expect(byKey(key).hitTestable(), findsOneWidget);
+                  }
+                  await tester.tap(byKey('$menu-${entries.last}'));
+                  await tester.pumpAndSettle();
+                  expect(tester.takeException(), isNull);
+                }
+              }
             }
 
             Rect? before;
@@ -268,6 +297,28 @@ void main() {
                 bottom = rect.bottom;
                 final text = tester.renderObject<RenderParagraph>(byKey(key));
                 expect(text.didExceedMaxLines, isFalse, reason: key);
+              }
+              // E02-REQ-22: the 2 limits of a search level lie between
+              // the texts and the seats, with room for a finger and with
+              // their whole label and value.
+              if (level.hasLimits) {
+                for (final limit in ['deals', 'time']) {
+                  final key = '$id-$limit';
+                  final rect = tester.getRect(byKey(key));
+                  expect(inside(card, rect), isTrue, reason: '$key: $rect');
+                  expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
+                  bottom = rect.bottom;
+                  expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                  expect(rect.width, greaterThanOrEqualTo(100), reason: key);
+                  expect(byKey(key).hitTestable(), findsOneWidget);
+                  for (final part in ['$key-label', '$key-value']) {
+                    final text = tester.renderObject<RenderParagraph>(
+                      byKey(part),
+                    );
+                    expect(text.didExceedMaxLines, isFalse, reason: part);
+                    expect(text.size.height, lessThan(26), reason: part);
+                  }
+                }
               }
               for (final place in botSeatPlaces) {
                 final key = '$id-seat-$place';

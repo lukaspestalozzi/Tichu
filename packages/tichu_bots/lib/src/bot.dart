@@ -76,19 +76,20 @@ final class BotSpec {
   /// bot plays out for one request: it deals the cards that it has not seen
   /// this many times and plays each of its candidate moves one time on each
   /// deal. A request with c candidate moves so costs `playouts * c`
-  /// playouts at most. With a count the search bot reads no clock, so it
-  /// gives the same move for the same seat view and seed (E02-REQ-13). With
-  /// no count the search bot deals until its time budget is nearly used,
-  /// see [budget]. The other bots do not read the value.
+  /// playouts at most. With a count and no [budget] the search bot reads no
+  /// clock, so it gives the same move for the same seat view and seed
+  /// (E02-REQ-13). With a count and a [budget] the count is the most deals
+  /// of a request, and the search bot stops at the first of the 2 limits
+  /// (E02-REQ-21). With no count the search bot deals until its time budget
+  /// is nearly used. The other bots do not read the value.
   final int? playouts;
 
   /// The time budget of the bot for one request, or null for "no budget of
   /// its own". A whole number of milliseconds, 1 or more.
   ///
-  /// A search bot with no playout count uses for a request the shorter one
-  /// of this budget and the budget of the request (E02-REQ-15). So 2 bot
-  /// levels can be one bot with 2 budgets. With a playout count the search
-  /// bot does not read the value, and the other bots never do.
+  /// A search bot uses for a request the shorter one of this budget and
+  /// the budget of the request (E02-REQ-15). So 2 bot levels can be one bot
+  /// with 2 budgets. The other bots do not read the value.
   final Duration? budget;
 
   /// The JSON form of the bot specification (AD-8). It carries no schema
