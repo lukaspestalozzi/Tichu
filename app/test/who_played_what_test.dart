@@ -210,7 +210,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await trickGoes(tester);
       for (var seat = 0; seat < seatCount; seat++) {
         expect(playAtSeat(tester, seat), isNull);
         expect(byKey('passed-seat-$seat'), findsNothing);

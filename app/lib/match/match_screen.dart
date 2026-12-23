@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart' show GameSession;
@@ -14,6 +17,7 @@ import 'seat_panel.dart';
 import 'styles.dart';
 import 'table_layout.dart';
 import 'texts.dart';
+import 'trick_on_table.dart';
 import 'trick_pile.dart';
 
 /// The table of one match, in landscape: the seats of the others at the
@@ -35,11 +39,36 @@ class MatchScreen extends StatefulWidget {
 
 class _MatchScreenState extends State<MatchScreen> {
   late final MatchController _controller = MatchController(widget.session);
-  late final Moments _moments = Moments(_controller);
+  late final TrickOnTable _trick = TrickOnTable(_controller);
+  late final Moments _moments = Moments(_controller, _trick);
+  late int? _turn;
+
+  @override
+  void initState() {
+    super.initState();
+    _turn = _controller.view.turn;
+    _controller.addListener(_vibrateAtTurn);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _trick.lessMotion = MediaQuery.disableAnimationsOf(context);
+  }
+
+  /// The phone vibrates one time when the turn comes to the player
+  /// (E05-REQ-38).
+  void _vibrateAtTurn() {
+    final turn = _controller.view.turn;
+    if (turn == _turn) return;
+    _turn = turn;
+    if (turn == _controller.seat) unawaited(HapticFeedback.vibrate());
+  }
 
   @override
   void dispose() {
     _moments.dispose();
+    _trick.dispose();
     _controller.dispose();
     widget.session.dispose();
     super.dispose();
@@ -183,11 +212,13 @@ class _MatchScreenState extends State<MatchScreen> {
           child: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) => ListenableBuilder(
-                listenable: Listenable.merge([_controller, _moments]),
+                listenable: Listenable.merge([_controller, _trick, _moments]),
                 builder: (context, _) {
                   final phase = _controller.view.phase;
+                  // The last trick of the round stays for its moment.
                   final ended =
-                      phase == Phase.roundEnd || phase == Phase.matchEnd;
+                      (phase == Phase.roundEnd || phase == Phase.matchEnd) &&
+                      !_trick.isBusy;
                   final layout = TableLayout(
                     constraints.biggest,
                     question: _controller.dragonTargets.isNotEmpty,
@@ -259,10 +290,14 @@ class _MatchScreenState extends State<MatchScreen> {
         top: position == 2 ? 5 : layout.seatTop,
         width: position == 2 ? null : TableLayout.seatWidth,
         height: position == 2 ? 28 : null,
-        child: SeatPlate(controller: _controller, position: position),
+        child: SeatPlate(
+          controller: _controller,
+          trick: _trick,
+          position: position,
+        ),
       ),
     Positioned.fill(
-      child: TrickPile(controller: _controller, layout: layout),
+      child: TrickPile(controller: _controller, trick: _trick, layout: layout),
     ),
     ..._own(layout),
     if (_controller.isExchanging)
@@ -278,7 +313,12 @@ class _MatchScreenState extends State<MatchScreen> {
     if (_moments.call case final moment?)
       CallMoment(controller: _controller, layout: layout, moment: moment),
     if (_moments.bomb case final index?)
-      BombMoment(controller: _controller, layout: layout, index: index),
+      BombMoment(
+        controller: _controller,
+        trick: _trick,
+        layout: layout,
+        index: index,
+      ),
     ..._messages(layout),
   ];
 
@@ -308,7 +348,11 @@ class _MatchScreenState extends State<MatchScreen> {
                 child: Row(
                   spacing: 8,
                   children: [
-                    WonTricks(controller: _controller, seat: seat),
+                    WonTricks(
+                      controller: _controller,
+                      trick: _trick,
+                      seat: seat,
+                    ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -569,7 +613,7 @@ class _MatchScreenState extends State<MatchScreen> {
       ];
     }
     final points = [
-      for (final play in view.trick)
+      for (final play in _trick.plays)
         for (final card in play.combination.cards) card.points,
     ].fold(0, (sum, each) => sum + each);
     final middle = layout.size.height * 0.36;
@@ -613,11 +657,11 @@ class _MatchScreenState extends State<MatchScreen> {
         final afterTrick = afterTrickText(l10n, view, _controller.positionOf);
         final firstLead = firstLeadText(l10n, view, _controller.positionOf);
         return [
-          if (free && afterTrick != null)
+          if (free && afterTrick != null && !_trick.isBusy)
             line('after-trick', afterTrick, middle),
           if (free && firstLead != null) line('first-lead', firstLead, middle),
           // The word for a bomb of the player has the place of the points.
-          if (view.trick.isNotEmpty && _moments.bombPosition != 0)
+          if (_trick.plays.isNotEmpty && _moments.bombPosition != 0)
             _points(layout, points),
         ];
       case Phase.roundEnd || Phase.matchEnd:

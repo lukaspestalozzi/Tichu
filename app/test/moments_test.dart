@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/match/moments.dart';
+import 'package:tichu_app/match/trick_on_table.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'support.dart';
@@ -231,7 +232,7 @@ void main() {
     });
 
     testWidgets('the end of the trick ends the moment; a bomb that ends the '
-        'round shows none', (tester) async {
+        'round shows too', (tester) async {
       final session = await pumpMatch(
         tester,
         seatView(hand: '2j 3s', turn: 1, trick: [trickPlay(3, 'As')]),
@@ -255,7 +256,10 @@ void main() {
           ),
         ),
       );
+      // The trick still lies on the table, and the word with it.
       await tester.pump();
+      expect(byKey('bomb-moment'), findsOneWidget);
+      await tester.pump(TrickOnTable.rest);
       expect(byKey('bomb-moment'), findsNothing);
 
       session.publish(
@@ -276,7 +280,12 @@ void main() {
           ),
         ),
       );
+      // The last trick of the round gives the bomb its moment.
       await tester.pump();
+      expect(byKey('result'), findsNothing);
+      expect(byKey('bomb-moment'), findsOneWidget);
+      await tester.pump(TrickOnTable.rest);
+      await tester.pump(TrickOnTable.leave);
       expect(byKey('result'), findsOneWidget);
       expect(byKey('bomb-moment'), findsNothing);
     });

@@ -7,6 +7,7 @@ import 'card_face.dart';
 import 'match_controller.dart';
 import 'seat_panel.dart';
 import 'table_layout.dart';
+import 'trick_on_table.dart';
 
 /// Where one play of the open trick lies on the table.
 final class PlacedPlay {
@@ -33,6 +34,21 @@ final class PlacedPlay {
 
   /// In degrees: the plays lie a little crooked.
   final double angle;
+
+  // Equal places: a play on its way does not start again at each view.
+  @override
+  bool operator ==(Object other) =>
+      other is PlacedPlay &&
+      other.position == position &&
+      other.count == count &&
+      other.centre == centre &&
+      other.cardWidth == cardWidth &&
+      other.step == step &&
+      other.angle == angle;
+
+  @override
+  int get hashCode =>
+      Object.hash(position, count, centre, cardWidth, step, angle);
 
   Size get size =>
       Size(cardWidth + step * (count - 1), CardFace.heightFor(cardWidth));
@@ -258,30 +274,161 @@ double _less(int count) => count < 4 ? 1 : math.min(0.5, 2.4 / count);
 /// last card keeps its left half in view.
 double _rowGap(int count, double step) => _card * 0.52 + step * (count - 1);
 
-/// The places of the plays of the open trick.
-List<PlacedPlay> placeTrick(MatchController controller, TableLayout layout) =>
-    layoutTrick([
-      for (final play in controller.view.trick)
-        (
-          position: controller.positionOf(play.seat),
-          count: play.combination.cards.length,
-        ),
-    ], layout);
+/// The places of the plays on the table.
+List<PlacedPlay> placeTrick(
+  MatchController controller,
+  TrickOnTable trick,
+  TableLayout layout,
+) => layoutTrick([
+  for (final play in trick.plays)
+    (
+      position: controller.positionOf(play.seat),
+      count: play.combination.cards.length,
+    ),
+], layout);
 
-/// The open trick on the table.
+/// A play of [count] cards at the seat at [position], small: a play comes
+/// from there, and a won trick goes there. The plays of the player come out
+/// of the hand.
+PlacedPlay _atSeat(
+  TableLayout layout,
+  int position,
+  int count, {
+  bool fromHand = false,
+}) {
+  final hand = position == 0 && fromHand;
+  final width = hand ? layout.handCard : 18.0;
+  const side = TableLayout.margin + 40;
+  return PlacedPlay(
+    position: position,
+    count: count,
+    centre: switch (position) {
+      0 =>
+        hand
+            ? Offset(layout.size.width / 2, layout.handTop + 20)
+            : Offset(side, layout.buttonTop + TableLayout.buttonHeight / 2),
+      1 => Offset(layout.size.width - side, layout.seatTop + 14),
+      2 => Offset(layout.size.width / 2, 18),
+      _ => Offset(side, layout.seatTop + 14),
+    },
+    cardWidth: width,
+    step: width * 0.3,
+    angle: 0,
+  );
+}
+
+/// The trick on the table, and under it the trick that goes to the seat
+/// that takes it (E05-REQ-35, E05-REQ-36).
 class TrickPile extends StatelessWidget {
-  const TrickPile({super.key, required this.controller, required this.layout});
+  const TrickPile({
+    super.key,
+    required this.controller,
+    required this.trick,
+    required this.layout,
+  });
+
+  /// How long a play moves from its seat to the middle, and the beaten play
+  /// back to its player.
+  static const Duration move = Duration(milliseconds: 250);
 
   final MatchController controller;
+  final TrickOnTable trick;
   final TableLayout layout;
 
   @override
   Widget build(BuildContext context) {
-    final trick = controller.view.trick;
-    final placed = placeTrick(controller, layout);
-    return Stack(
-      children: [
-        for (final (index, place) in placed.indexed)
+    final placed = placeTrick(controller, trick, layout);
+    final still = MediaQuery.disableAnimationsOf(context);
+    final leaving = trick.leaving;
+
+    // The key holds a play through its whole way: from the seat to the
+    // middle, back to its player and to the seat that takes the trick.
+    Widget play(
+      int id,
+      int index,
+      TrickPlay play,
+      PlacedPlay place, {
+      required Key key,
+      required Duration duration,
+      bool isTop = false,
+    }) => _MovingPlay(
+      key: ValueKey((id, index)),
+      from: trick.layBefore(id, index)
+          ? place
+          : _atSeat(layout, place.position, place.count, fromHand: true),
+      to: place,
+      duration: still ? Duration.zero : duration,
+      builder: (place) => ExcludeSemantics(
+        // A screen reader reads the trick on the table only.
+        excluding: id == trick.leaving?.id,
+        child: PilePlay(
+          key: key,
+          seat: play.seat,
+          cards: cardsInPlayOrder(play.combination),
+          place: place,
+          isTop: isTop,
+        ),
+      ),
+    );
+
+    // The cards take no tap that is meant for a seat.
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          if (leaving != null)
+            for (final (index, each) in leaving.trick.plays.indexed)
+              play(
+                leaving.id,
+                index,
+                each,
+                _atSeat(
+                  layout,
+                  controller.positionOf(leaving.trick.takenBy),
+                  each.combination.cards.length,
+                ),
+                key: Key('leaving-play-$index'),
+                duration: TrickOnTable.leave,
+              ),
+          for (final (index, place) in placed.indexed)
+            play(
+              trick.id,
+              index,
+              trick.plays[index],
+              place,
+              key: Key('trick-play-$index'),
+              duration: move,
+              isTop: index == placed.length - 1,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A play on its way to the place [to]. It starts at [from], and later at
+/// the place where it is when [to] changes.
+class _MovingPlay extends StatelessWidget {
+  const _MovingPlay({
+    super.key,
+    required this.from,
+    required this.to,
+    required this.duration,
+    required this.builder,
+  });
+
+  final PlacedPlay from;
+  final PlacedPlay to;
+  final Duration duration;
+  final Widget Function(PlacedPlay place) builder;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: TweenAnimationBuilder<PlacedPlay>(
+      tween: _PlaceTween(begin: from, end: to),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, place, _) => Stack(
+        children: [
           Positioned(
             left: place.centre.dx - place.size.width / 2,
             top: place.centre.dy - place.size.height / 2,
@@ -289,16 +436,30 @@ class TrickPile extends StatelessWidget {
             height: place.size.height,
             child: Transform.rotate(
               angle: place.angle * math.pi / 180,
-              child: PilePlay(
-                key: Key('trick-play-$index'),
-                seat: trick[index].seat,
-                cards: cardsInPlayOrder(trick[index].combination),
-                place: place,
-                isTop: index == trick.length - 1,
-              ),
+              child: builder(place),
             ),
           ),
-      ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _PlaceTween extends Tween<PlacedPlay> {
+  _PlaceTween({super.begin, super.end});
+
+  @override
+  PlacedPlay lerp(double t) {
+    final a = begin!;
+    final b = end!;
+    double between(double from, double to) => from + (to - from) * t;
+    return PlacedPlay(
+      position: b.position,
+      count: b.count,
+      centre: Offset.lerp(a.centre, b.centre, t)!,
+      cardWidth: between(a.cardWidth, b.cardWidth),
+      step: between(a.step, b.step),
+      angle: between(a.angle, b.angle),
     );
   }
 }

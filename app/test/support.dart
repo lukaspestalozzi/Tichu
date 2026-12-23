@@ -8,6 +8,7 @@ import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/memory_helper.dart';
+import 'package:tichu_app/match/trick_on_table.dart';
 import 'package:tichu_app/match/trick_pile.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
@@ -353,14 +354,23 @@ List<String> dimCards(WidgetTester tester) => [
 
 /// The plays of the open trick on the table, from the first to the play to
 /// beat.
-List<PilePlay> pilePlays(WidgetTester tester) =>
-    tester.widgetList<PilePlay>(find.byType(PilePlay)).toList();
+List<PilePlay> pilePlays(WidgetTester tester) => tester
+    .widgetList<PilePlay>(find.byType(PilePlay))
+    .where((play) => '${play.key}'.contains('trick-play'))
+    .toList();
 
 /// The cards of the last play of [seat] on the table, in the text form of
 /// the engine. Null when no play of the seat lies there.
 List<String>? playAtSeat(WidgetTester tester, int seat) {
   final play = pilePlays(tester).where((play) => play.seat == seat).lastOrNull;
   return play == null ? null : [for (final card in play.cards) '$card'];
+}
+
+/// Waits until a finished trick has gone to the seat that takes it.
+Future<void> trickGoes(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(TrickOnTable.rest);
+  await tester.pump(TrickOnTable.leave);
 }
 
 /// True when the last play of [seat] is the play to beat.

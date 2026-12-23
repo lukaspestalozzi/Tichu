@@ -11,6 +11,7 @@ import 'match_controller.dart';
 import 'styles.dart';
 import 'table_layout.dart';
 import 'texts.dart';
+import 'trick_on_table.dart';
 
 /// What the player may see of another seat, on the wood: its name, the
 /// number of its cards, its call, "passes" or its finish place, and its won
@@ -23,10 +24,12 @@ class SeatPlate extends StatelessWidget {
   const SeatPlate({
     super.key,
     required this.controller,
+    required this.trick,
     required this.position,
   });
 
   final MatchController controller;
+  final TrickOnTable trick;
 
   /// The place on the screen, see [MatchController.seatAt]: 1, 2 or 3.
   final int position;
@@ -42,7 +45,7 @@ class SeatPlate extends StatelessWidget {
       name: seatName(l10n, controller, position),
       atTurn: atTurn,
     );
-    final won = WonTricks(controller: controller, seat: seat);
+    final won = WonTricks(controller: controller, trick: trick, seat: seat);
     final count = CardsLeft(
       key: Key('seat-$seat-count'),
       count: view.cardCounts[seat],
@@ -196,9 +199,15 @@ class CardsLeft extends StatelessWidget {
 /// The won tricks of a seat: a small pile of face-down cards. Nothing for
 /// a seat with no trick.
 class WonTricks extends StatelessWidget {
-  const WonTricks({super.key, required this.controller, required this.seat});
+  const WonTricks({
+    super.key,
+    required this.controller,
+    required this.trick,
+    required this.seat,
+  });
 
   final MatchController controller;
+  final TrickOnTable trick;
   final int seat;
 
   /// More tricks do not make the pile higher.
@@ -207,8 +216,9 @@ class WonTricks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final count = controller.view.tricks
-        .where((trick) => trick.takenBy == seat)
+    // A trick that still lies on the table is not here yet.
+    final count = controller.view.tricks.indexed
+        .where((each) => each.$2.takenBy == seat && trick.hasArrived(each.$1))
         .length;
     if (count == 0) return const SizedBox.shrink();
     final shown = math.min(count, _most);

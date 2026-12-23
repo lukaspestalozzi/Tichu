@@ -319,7 +319,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await trickGoes(tester);
       expect(textOf(tester, 'after-trick'), 'Left: played the Dog');
       // The Dog lies in front of no seat: its trick is over.
       expect(playAtSeat(tester, 3), isNull);
@@ -392,7 +392,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await trickGoes(tester);
       expect(textOf(tester, 'after-trick'), 'Left: took the trick');
       // The table is clear for the next lead.
       expect(byKey('passed-seat-1'), findsNothing);
@@ -426,7 +426,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await trickGoes(tester);
       expect(textOf(tester, 'after-trick'), 'Partner: Stich gewonnen');
     });
 
@@ -456,7 +456,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await trickGoes(tester);
       expect(textOf(tester, 'after-trick'), 'Drachenstich: Rechts → Du');
     });
 
@@ -486,7 +486,7 @@ void main() {
       session.publish(
         sessionView(seatView(hand: '2j 9j Kp', turn: 0, tricks: [dog])),
       );
-      await tester.pump();
+      await trickGoes(tester);
       expect(byKey('after-trick'), findsOneWidget);
       session.answer = (_) => RejectReason.cannotPassOnLead;
       await tapHandCard(tester, '2j');
@@ -526,7 +526,7 @@ void main() {
         totals: [40, 60],
       );
       session.publish(sessionView(end));
-      await tester.pump();
+      await trickGoes(tester);
       expect(textOf(tester, 'last-play-seat'), 'Last play: Partner');
       expect(
         tester
