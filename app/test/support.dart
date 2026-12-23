@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/bot_levels.dart';
+import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/memory_helper.dart';
 import 'package:tichu_app/storage.dart';
@@ -413,9 +414,21 @@ Future<void> selectHandCards(WidgetTester tester, List<String> cards) async {
   }
 }
 
-/// Loads Roboto, the font of an Android phone, from the Flutter SDK. With
-/// it a text is as wide as on a phone. Call it through `tester.runAsync`.
+/// Loads the fonts of the app, and Roboto, the font of an Android phone,
+/// from the Flutter SDK. With them a text is as wide as on a phone. Call it
+/// through `tester.runAsync`.
 Future<void> loadPhoneFont() async {
+  for (final (family, files) in const [
+    (Look.font, ['AlegreyaSans-Medium', 'AlegreyaSans-Bold']),
+    (Look.brush, ['ReggaeOne-Regular']),
+  ]) {
+    final loader = FontLoader(family);
+    for (final file in files) {
+      final bytes = File('assets/fonts/$file.ttf').readAsBytesSync();
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await loader.load();
+  }
   final root = Platform.environment['FLUTTER_ROOT'];
   if (root == null) throw StateError('FLUTTER_ROOT is not set');
   final loader = FontLoader('Roboto');

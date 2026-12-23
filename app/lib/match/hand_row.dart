@@ -25,7 +25,6 @@ class HandRow extends StatelessWidget {
     final hand = controller.hand;
     final selected = controller.selected;
     final inSlot = controller.exchangeSlots.whereType<Card>().toSet();
-    final received = controller.receivedCards;
     final givers = controller.exchangeGivers;
     final l10n = AppLocalizations.of(context);
     final dimmed = controller.dimmedCards;
@@ -59,7 +58,6 @@ class HandRow extends StatelessWidget {
                         onTap: () => controller.tapCard(hand[i]),
                         child: CardFace(
                           card: hand[i],
-                          marked: received.contains(hand[i]),
                           dimmed: dimmed.contains(hand[i]),
                           inView: i == count - 1
                               ? 1

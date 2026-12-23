@@ -145,100 +145,15 @@ void main() {
       expect(faces.map((face) => face.card).toSet(), {...own, ...played});
     });
 
-    testWidgets('E01-REQ-45: the cards from the exchange are marked until '
-        'any seat plays the first card of the round', (tester) async {
-      final session = await pumpMatch(
-        tester,
-        seatView(hand: fullHand, received: '2j Kp Dra', turn: 1),
-      );
-      bool marked(String card) => tester
-          .widget<CardFace>(
-            find.descendant(
-              of: byKey('hand-$card'),
-              matching: find.byType(CardFace),
-            ),
-          )
-          .marked;
-      List<String> markedCards() => [
-        for (final card in handCards(tester))
-          if (marked(card)) card,
-      ];
-      // After the exchange and before the first play: the 3 cards.
-      expect(markedCards(), ['2j', 'Kp', 'Dra']);
-
-      // A Tichu call of another seat is no play: the mark stays.
-      session.publish(
-        sessionView(
-          seatView(
-            hand: fullHand,
-            received: '2j Kp Dra',
-            turn: 1,
-            calls: [
-              TichuCall.none,
-              TichuCall.none,
-              TichuCall.tichu,
-              TichuCall.none,
-            ],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(markedCards(), ['2j', 'Kp', 'Dra']);
-
-      // Another seat plays the first card. The player still holds all 14
-      // cards: the mark is gone all the same.
-      session.publish(
-        sessionView(
-          seatView(
-            hand: fullHand,
-            received: '2j Kp Dra',
-            turn: 2,
-            trick: [trickPlay(1, '4j')],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(handCards(tester), hasLength(14));
-      expect(markedCards(), isEmpty);
-    });
-
-    testWidgets('E01-REQ-45: a led Dog is the first card of the round, and '
-        'a match that resumes in the middle of a round shows no mark', (
-      tester,
-    ) async {
-      final session = await pumpMatch(
-        tester,
-        seatView(hand: fullHand, received: '2j Kp Dra', turn: 1),
-      );
-      bool anyMarked() => tester
+    testWidgets('E01-REQ-45: a match that resumes in the middle of a round '
+        'names no giver', (tester) async {
+      bool anyNamed() => tester
           .widgetList<CardFace>(
             find.descendant(of: byKey('hand'), matching: find.byType(CardFace)),
           )
-          .any((face) => face.marked);
-      expect(anyMarked(), isTrue);
-
-      // The Dog leaves no card on the table: it is a finished trick at
-      // once.
-      session.publish(
-        sessionView(
-          seatView(
-            hand: fullHand,
-            received: '2j Kp Dra',
-            turn: 3,
-            tricks: [
-              finishedTrick([trickPlay(1, 'Dog')]),
-            ],
-            cardCounts: [14, 13, 14, 14],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(anyMarked(), isFalse);
-      await tester.tap(byKey('leave'));
-      await tester.pumpAndSettle();
-
-      // "Continue" in the middle of a round: tricks are finished, no trick
-      // is open, and the player has not played a card yet.
+          .any((face) => face.giver != null);
+      // Tricks are finished, no trick is open, and the player has not
+      // played a card yet.
       await pumpMatch(
         tester,
         seatView(
@@ -252,13 +167,13 @@ void main() {
         ),
       );
       expect(handCards(tester), hasLength(14));
-      expect(anyMarked(), isFalse);
+      expect(anyNamed(), isFalse);
 
-      // No mark before the cards change hands either.
+      // No name before the cards change hands either.
       await tester.tap(byKey('leave'));
       await tester.pumpAndSettle();
       await pumpMatch(tester, seatView(phase: Phase.exchange, hand: fullHand));
-      expect(anyMarked(), isFalse);
+      expect(anyNamed(), isFalse);
     });
   });
 

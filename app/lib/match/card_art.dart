@@ -1,0 +1,360 @@
+// The drawings of the cards, made for this app in the design round of E05
+// (design/DESIGN.md in the epic folder). A path has the syntax of an SVG
+// path with the commands M, L, Q, C and Z and absolute coordinates.
+// dart format off
+
+/// The colour of a part of a drawing.
+enum ArtColour {
+  /// The colour of the suit of the card.
+  suit,
+  ink,
+  paper,
+  ochre,
+  jade,
+  pagoda,
+  star,
+}
+
+/// One part of a drawing: a path that is filled, has a line, or both. The
+/// line lies on the fill.
+final class ArtShape {
+  const ArtShape(
+    this.path, {
+    this.fill,
+    this.line,
+    this.width = 0,
+    this.evenOdd = false,
+  });
+
+  final String path;
+  final ArtColour? fill;
+  final ArtColour? line;
+
+  /// The width of the line.
+  final double width;
+
+  /// True when a path inside the outline is a hole.
+  final bool evenOdd;
+}
+
+/// The symbol of the suit Jade, in a box of 100 x 100.
+const List<ArtShape> jadeSymbol = [
+  ArtShape('M30 8L68 6Q80 8 86 20L95 46Q97 56 90 68L74 88Q68 95 56 95L32 94Q22 93 16 82L5 56Q3 47 9 36L20 15Q24 9 30 8ZM44 34L60 33L68 47L61 65L44 67L34 53Z', fill: ArtColour.suit, evenOdd: true),
+  ArtShape('M22 28Q34 16 50 16', line: ArtColour.paper, width: 4),
+];
+
+/// The symbol of the suit Sword, in a box of 100 x 100.
+const List<ArtShape> swordSymbol = [
+  ArtShape('M97 3Q99 30 82 49Q66 66 41 70L30 59Q52 47 66 31Q78 17 97 3Z', fill: ArtColour.suit),
+  ArtShape('M24 49Q29 47 32 53L47 73Q51 78 46 82Q42 85 38 80L22 59Q19 52 24 49Z', fill: ArtColour.suit),
+  ArtShape('M30 67L37 77L17 93Q9 99 5 93Q2 87 9 82Z', fill: ArtColour.suit),
+];
+
+/// The symbol of the suit Pagoda, in a box of 100 x 100.
+const List<ArtShape> pagodaSymbol = [
+  ArtShape('M50 0L54 10L46 10Z', fill: ArtColour.suit),
+  ArtShape('M43.8 8L56.2 8Q59.9 18.5 72 17.4Q68.9 25 63.6 25L36.4 25Q31.1 25 28 17.4Q40.1 18.5 43.8 8Z', fill: ArtColour.suit),
+  ArtShape('M40.8 26.5L59.2 26.5L59.2 32L40.8 32Z', fill: ArtColour.suit),
+  ArtShape('M40.8 33L59.2 33Q64.8 44.2 83 42.9Q78.4 51 70.5 51L29.5 51Q21.6 51 17 42.9Q35.1 44.2 40.8 33Z', fill: ArtColour.suit),
+  ArtShape('M36.1 52.5L63.9 52.5L63.9 58L36.1 58Z', fill: ArtColour.suit),
+  ArtShape('M37.1 60L62.9 60Q70.7 72.4 96 71Q89.6 80 78.5 80L21.5 80Q10.4 80 4 71Q29.3 72.4 37.1 60Z', fill: ArtColour.suit),
+  ArtShape('M30.7 81.5L69.3 81.5L69.3 97L30.7 97Z', fill: ArtColour.suit),
+  ArtShape('M43 98L43 88Q50 80 57 88L57 98Z', fill: ArtColour.paper),
+];
+
+/// The symbol of the suit Star, in a box of 100 x 100.
+const List<ArtShape> starSymbol = [
+  ArtShape('M53 3.1L63 37.2L98.4 40.4L69.1 60.5L76.9 95.1L48.8 73.5L18.2 91.6L30.2 58.2L3.5 34.7L39 35.7Z', fill: ArtColour.suit),
+];
+
+/// The jack, in a box of 100 x 120.
+const List<ArtShape> jackFigure = [
+  ArtShape('M14 120Q16 88 38 82L64 82Q88 88 90 120Z', fill: ArtColour.suit),
+  ArtShape('M88 4L88 118', line: ArtColour.suit, width: 3.6),
+  ArtShape('M88 -8Q97 4 88 18Q79 4 88 -8Z', fill: ArtColour.suit),
+  ArtShape('M88 20Q70 24 66 34Q76 32 80 40Q84 34 88 36Z', fill: ArtColour.suit),
+  ArtShape('M40 70L62 70L60 90L50 96L42 88Z', fill: ArtColour.suit),
+  ArtShape('M32 40Q32 26 50 25Q69 26 70 44Q70 62 62 71Q52 80 43 74Q35 70 34 60L28 57Q32 50 32 40Z', fill: ArtColour.suit),
+  ArtShape('M37 47Q50 40 63 47Q64 60 57 68Q50 73 44 68Q38 63 37 47Z', fill: ArtColour.paper),
+  ArtShape('M42 25Q36 12 50 7Q64 12 58 25Z', fill: ArtColour.suit),
+  ArtShape('M37 22L63 22', line: ArtColour.paper, width: 2.6),
+  ArtShape('M34 16L68 11', line: ArtColour.suit, width: 3),
+  ArtShape('M40 51Q44 48 47 51', line: ArtColour.suit, width: 2.2),
+  ArtShape('M54 51Q58 48 61 51', line: ArtColour.suit, width: 2.2),
+  ArtShape('M50 53L48 60L51 60', line: ArtColour.suit, width: 1.6),
+  ArtShape('M46 65Q50 67 54 65', line: ArtColour.suit, width: 2),
+  ArtShape('M42 88L56 104L56 120', line: ArtColour.paper, width: 2.6),
+  ArtShape('M62 86L46 104', line: ArtColour.paper, width: 2.6),
+  ArtShape('M22 104Q28 98 34 104Q28 110 22 104', line: ArtColour.paper, width: 2),
+  ArtShape('M68 104Q74 98 80 104Q74 110 68 104', line: ArtColour.paper, width: 2),
+];
+
+/// The queen, in a box of 100 x 120.
+const List<ArtShape> queenFigure = [
+  ArtShape('M10 120Q14 92 38 84L62 84Q86 92 92 120Z', fill: ArtColour.suit),
+  ArtShape('M42 68L60 68L60 88L42 88Z', fill: ArtColour.suit),
+  ArtShape('M24 46Q22 26 36 20Q30 8 42 4Q51 -2 60 4Q72 8 66 20Q80 26 78 46Q79 60 71 66Q66 60 66 50Q52 48 46 38Q42 48 36 50Q36 60 31 66Q23 60 24 46Z', fill: ArtColour.suit),
+  ArtShape('M36 48Q44 46 47 37Q54 47 66 49Q67 62 59 70Q51 77 43 70Q35 62 36 48Z', fill: ArtColour.paper),
+  ArtShape('M36 50Q35 62 43 70Q51 77 59 70Q67 62 66 50', line: ArtColour.suit, width: 1.8),
+  ArtShape('M40 55Q44 52 47 55', line: ArtColour.suit, width: 2.2),
+  ArtShape('M55 55Q58 52 62 55', line: ArtColour.suit, width: 2.2),
+  ArtShape('M51 57L50 62', line: ArtColour.suit, width: 1.5),
+  ArtShape('M46.5 67Q51 63.5 55.5 67Q51 71 46.5 67Z', fill: ArtColour.suit),
+  ArtShape('M35 21Q51 28 67 21', line: ArtColour.paper, width: 2.4),
+  ArtShape('M43 8Q51 14 59 8', line: ArtColour.paper, width: 2),
+  ArtShape('M72 18L90 10', line: ArtColour.suit, width: 2.6),
+  ArtShape('M94 10C94 12.2 92.2 14 90 14C87.8 14 86 12.2 86 10C86 7.8 87.8 6 90 6C92.2 6 94 7.8 94 10Z', fill: ArtColour.suit),
+  ArtShape('M90 15L90 30', line: ArtColour.suit, width: 1.6),
+  ArtShape('M92.3 32C92.3 33.3 91.3 34.3 90 34.3C88.7 34.3 87.7 33.3 87.7 32C87.7 30.7 88.7 29.7 90 29.7C91.3 29.7 92.3 30.7 92.3 32Z', fill: ArtColour.suit),
+  ArtShape('M30 18L13 10', line: ArtColour.suit, width: 2.6),
+  ArtShape('M17 10C17 12.2 15.2 14 13 14C10.8 14 9 12.2 9 10C9 7.8 10.8 6 13 6C15.2 6 17 7.8 17 10Z', fill: ArtColour.suit),
+  ArtShape('M40 86Q50 102 62 86', line: ArtColour.paper, width: 2.6),
+  ArtShape('M51 96L51 120', line: ArtColour.paper, width: 2.4),
+  ArtShape('M6 92Q2 66 24 62Q46 66 42 92Q24 100 6 92Z', fill: ArtColour.suit, line: ArtColour.paper, width: 2.6),
+  ArtShape('M24 96L24 118', line: ArtColour.paper, width: 5),
+  ArtShape('M24 96L24 118', line: ArtColour.suit, width: 2.6),
+  ArtShape('M24 92L10 73.5', line: ArtColour.paper, width: 1.5),
+  ArtShape('M24 92L17 71.8', line: ArtColour.paper, width: 1.5),
+  ArtShape('M24 92L24 70', line: ArtColour.paper, width: 1.5),
+  ArtShape('M24 92L31 71.8', line: ArtColour.paper, width: 1.5),
+  ArtShape('M24 92L38 73.5', line: ArtColour.paper, width: 1.5),
+];
+
+/// The king, in a box of 100 x 120.
+const List<ArtShape> kingFigure = [
+  ArtShape('M4 120Q8 92 34 84L66 84Q92 92 96 120Z', fill: ArtColour.suit),
+  ArtShape('M14 8Q50 -2 86 8L84 16Q50 7 16 16Z', fill: ArtColour.suit),
+  ArtShape('M32 18Q50 13 68 18L69 36Q50 31 31 36Z', fill: ArtColour.suit),
+  ArtShape('M36 26Q50 22 64 26', line: ArtColour.paper, width: 2.4),
+  ArtShape('M53.4 24C53.4 25.9 51.9 27.4 50 27.4C48.1 27.4 46.6 25.9 46.6 24C46.6 22.1 48.1 20.6 50 20.6C51.9 20.6 53.4 22.1 53.4 24Z', fill: ArtColour.paper),
+  ArtShape('M18 14L18 34', line: ArtColour.suit, width: 1.4),
+  ArtShape('M20.2 20C20.2 21.2 19.2 22.2 18 22.2C16.8 22.2 15.8 21.2 15.8 20C15.8 18.8 16.8 17.8 18 17.8C19.2 17.8 20.2 18.8 20.2 20Z', fill: ArtColour.suit),
+  ArtShape('M20.2 27C20.2 28.2 19.2 29.2 18 29.2C16.8 29.2 15.8 28.2 15.8 27C15.8 25.8 16.8 24.8 18 24.8C19.2 24.8 20.2 25.8 20.2 27Z', fill: ArtColour.suit),
+  ArtShape('M20.2 34C20.2 35.2 19.2 36.2 18 36.2C16.8 36.2 15.8 35.2 15.8 34C15.8 32.8 16.8 31.8 18 31.8C19.2 31.8 20.2 32.8 20.2 34Z', fill: ArtColour.suit),
+  ArtShape('M24 14L24 34', line: ArtColour.suit, width: 1.4),
+  ArtShape('M26.2 20C26.2 21.2 25.2 22.2 24 22.2C22.8 22.2 21.8 21.2 21.8 20C21.8 18.8 22.8 17.8 24 17.8C25.2 17.8 26.2 18.8 26.2 20Z', fill: ArtColour.suit),
+  ArtShape('M26.2 27C26.2 28.2 25.2 29.2 24 29.2C22.8 29.2 21.8 28.2 21.8 27C21.8 25.8 22.8 24.8 24 24.8C25.2 24.8 26.2 25.8 26.2 27Z', fill: ArtColour.suit),
+  ArtShape('M26.2 34C26.2 35.2 25.2 36.2 24 36.2C22.8 36.2 21.8 35.2 21.8 34C21.8 32.8 22.8 31.8 24 31.8C25.2 31.8 26.2 32.8 26.2 34Z', fill: ArtColour.suit),
+  ArtShape('M76 14L76 34', line: ArtColour.suit, width: 1.4),
+  ArtShape('M78.2 20C78.2 21.2 77.2 22.2 76 22.2C74.8 22.2 73.8 21.2 73.8 20C73.8 18.8 74.8 17.8 76 17.8C77.2 17.8 78.2 18.8 78.2 20Z', fill: ArtColour.suit),
+  ArtShape('M78.2 27C78.2 28.2 77.2 29.2 76 29.2C74.8 29.2 73.8 28.2 73.8 27C73.8 25.8 74.8 24.8 76 24.8C77.2 24.8 78.2 25.8 78.2 27Z', fill: ArtColour.suit),
+  ArtShape('M78.2 34C78.2 35.2 77.2 36.2 76 36.2C74.8 36.2 73.8 35.2 73.8 34C73.8 32.8 74.8 31.8 76 31.8C77.2 31.8 78.2 32.8 78.2 34Z', fill: ArtColour.suit),
+  ArtShape('M82 14L82 34', line: ArtColour.suit, width: 1.4),
+  ArtShape('M84.2 20C84.2 21.2 83.2 22.2 82 22.2C80.8 22.2 79.8 21.2 79.8 20C79.8 18.8 80.8 17.8 82 17.8C83.2 17.8 84.2 18.8 84.2 20Z', fill: ArtColour.suit),
+  ArtShape('M84.2 27C84.2 28.2 83.2 29.2 82 29.2C80.8 29.2 79.8 28.2 79.8 27C79.8 25.8 80.8 24.8 82 24.8C83.2 24.8 84.2 25.8 84.2 27Z', fill: ArtColour.suit),
+  ArtShape('M84.2 34C84.2 35.2 83.2 36.2 82 36.2C80.8 36.2 79.8 35.2 79.8 34C79.8 32.8 80.8 31.8 82 31.8C83.2 31.8 84.2 32.8 84.2 34Z', fill: ArtColour.suit),
+  ArtShape('M31 38Q50 32 69 38Q71 54 66 64L70 92Q60 114 50 118Q40 114 30 92L34 64Q29 54 31 38Z', fill: ArtColour.suit),
+  ArtShape('M35 43Q50 37 65 43Q66 54 61 63Q56 60 50 62Q44 60 39 63Q34 54 35 43Z', fill: ArtColour.paper),
+  ArtShape('M38 47Q43 43 47 47', line: ArtColour.suit, width: 2.8),
+  ArtShape('M53 47Q57 43 62 47', line: ArtColour.suit, width: 2.8),
+  ArtShape('M44.7 51.5C44.7 52.4 43.9 53.2 43 53.2C42.1 53.2 41.3 52.4 41.3 51.5C41.3 50.6 42.1 49.8 43 49.8C43.9 49.8 44.7 50.6 44.7 51.5Z', fill: ArtColour.suit),
+  ArtShape('M58.7 51.5C58.7 52.4 57.9 53.2 57 53.2C56.1 53.2 55.3 52.4 55.3 51.5C55.3 50.6 56.1 49.8 57 49.8C57.9 49.8 58.7 50.6 58.7 51.5Z', fill: ArtColour.suit),
+  ArtShape('M50 50L48 58L52 58', line: ArtColour.suit, width: 1.7),
+  ArtShape('M50 61Q42 60 36 70Q45 68 50 64Q55 68 64 70Q58 60 50 61Z', fill: ArtColour.suit, line: ArtColour.paper, width: 1.8),
+  ArtShape('M40.4 75Q38 86 42.8 96', line: ArtColour.paper, width: 1.8),
+  ArtShape('M45.2 75Q44 86 46.4 106', line: ArtColour.paper, width: 1.8),
+  ArtShape('M50 75Q50 86 50 111', line: ArtColour.paper, width: 1.8),
+  ArtShape('M54.8 75Q56 86 53.6 106', line: ArtColour.paper, width: 1.8),
+  ArtShape('M59.6 75Q62 86 57.2 96', line: ArtColour.paper, width: 1.8),
+  ArtShape('M20 98Q18 108 20 120', line: ArtColour.paper, width: 2.4),
+  ArtShape('M80 98Q82 108 80 120', line: ArtColour.paper, width: 2.4),
+];
+
+/// The bird on the 1, on the whole card of 100 x 146.
+const List<ArtShape> mahJongPicture = [
+  ArtShape('M19 17L87 17L87 129L19 129Z', fill: ArtColour.ochre, line: ArtColour.ink, width: 2.6),
+  ArtShape('M30 19L30 30', line: ArtColour.ink, width: 3.4),
+  ArtShape('M30 35L30 46', line: ArtColour.ink, width: 3.4),
+  ArtShape('M30 51L30 62', line: ArtColour.ink, width: 3.4),
+  ArtShape('M30 67L30 78', line: ArtColour.ink, width: 3.4),
+  ArtShape('M30 83L30 94', line: ArtColour.ink, width: 3.4),
+  ArtShape('M30 99L30 110', line: ArtColour.ink, width: 3.4),
+  ArtShape('M30 115L30 126', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 19L77 30', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 35L77 46', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 51L77 62', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 67L77 78', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 83L77 94', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 99L77 110', line: ArtColour.ink, width: 3.4),
+  ArtShape('M77 115L77 126', line: ArtColour.ink, width: 3.4),
+  ArtShape('M52.3 98L51.1 59.1L38.1 56.8L38.1 56.2L61.4 48.1L59.7 98Z', fill: ArtColour.ink),
+  ArtShape('M42.8 28.2L63 39.3L57.5 44.8L39.1 37.4Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M13.4 20.9Q17 11.7 25.3 13.5Q33.6 15.4 35.4 22.7Q48.3 26.4 50.2 35.6Q42.8 44.8 29.9 41.1Q17 37.4 13.4 20.9Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.1),
+  ArtShape('M26.2 24.6Q41 24.6 52 37.4Q37.3 39.3 28.1 32.8Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M31.8 29.2Q39.1 30.1 44.6 35.6', line: ArtColour.paper, width: 1),
+  ArtShape('M14.3 18.1L5.1 20L13.4 23.6Z', fill: ArtColour.ink),
+  ArtShape('M21.6 19C21.6 20.1 20.8 20.9 19.8 20.9C18.8 20.9 18 20.1 18 19C18 18 18.8 17.2 19.8 17.2C20.8 17.2 21.6 18 21.6 19Z', fill: ArtColour.paper),
+  ArtShape('M20.4 19C20.4 19.5 20 20 19.5 20C19 20 18.6 19.5 18.6 19C18.6 18.5 19 18.1 19.5 18.1C20 18.1 20.4 18.5 20.4 19Z', fill: ArtColour.ink),
+  ArtShape('M29.9 41.1L29 47.6M35.4 42L35.4 47.6', line: ArtColour.ink, width: 1.5),
+];
+
+/// The dog, on the whole card.
+const List<ArtShape> dogPicture = [
+  ArtShape('M19 17L87 17L87 129L19 129Z', fill: ArtColour.ochre, line: ArtColour.ink, width: 2.6),
+  ArtShape('M75.4 115.7L75.9 115.5L76.6 115.3L77.4 115.1L78.4 114.8L79.5 114.5L80.7 114.1L81.9 113.7L83.2 113.2L84.6 112.7L85.9 112.1L87.2 111.5L88.5 110.7L89.7 109.9L90.8 108.9L91.7 107.8L92.5 106.8L93.3 105.7L93.9 104.5L94.5 103.3L95 102.1L95.5 100.9L95.9 99.7L96.3 98.4L96.6 97.2L96.8 96L97 94.8L97.1 93.6L97.2 92.4L97.2 91.1L97.1 89.8L96.9 88.5L96.6 87.3L96.2 86.1L95.8 84.9L95.4 83.7L95 82.6L94.5 81.6L94.1 80.6L93.8 79.8L93.4 79L93.2 78.4L93 77.8L91 78.2L91 78.8L91.1 79.5L91.1 80.4L91.2 81.3L91.2 82.4L91.3 83.4L91.3 84.5L91.4 85.7L91.4 86.8L91.3 87.9L91.2 88.9L91.1 89.9L91 90.8L90.8 91.6L90.5 92.4L90.3 93.4L90 94.3L89.6 95.3L89.3 96.2L88.9 97.2L88.5 98.1L88.1 99L87.6 99.9L87.2 100.7L86.7 101.4L86.2 102.1L85.7 102.7L85.2 103.1L84.7 103.5L84.1 103.9L83.4 104.4L82.5 104.8L81.5 105.2L80.4 105.7L79.3 106L78.2 106.4L77.1 106.8L76 107.1L75 107.4L74.1 107.7L73.3 108L72.6 108.3Z', fill: ArtColour.pagoda, line: ArtColour.paper, width: 1.4),
+  ArtShape('M40 52Q58 48 64 64Q80 78 81 104Q82 120 76 127L48 127Q46 120 56 118L52 100L46 127L28 127Q25 121 35 119Q37 100 34 84Q32 66 40 52Z', fill: ArtColour.pagoda, line: ArtColour.paper, width: 1.4),
+  ArtShape('M77 122Q60 122 58 108Q59 95 70 94', line: ArtColour.paper, width: 1.6),
+  ArtShape('M50 118L53 98', line: ArtColour.paper, width: 1.4),
+  ArtShape('M33 121.5L32 126', line: ArtColour.paper, width: 1.3),
+  ArtShape('M38 121.5L37 126', line: ArtColour.paper, width: 1.3),
+  ArtShape('M55 121.5L54 126', line: ArtColour.paper, width: 1.3),
+  ArtShape('M60 121.5L59 126', line: ArtColour.paper, width: 1.3),
+  ArtShape('M58 24Q48 14 36 18Q30 21 27 29L9 35Q3 37 5 43Q8 51 18 51L30 51Q36 60 48 58Q62 54 62 38Q62 29 58 24Z', fill: ArtColour.pagoda, line: ArtColour.paper, width: 1.4),
+  ArtShape('M9 34.5Q2 34 2 39.5Q4 44 10 42Z', fill: ArtColour.ink),
+  ArtShape('M10 46Q18 48 27 44', line: ArtColour.paper, width: 1.6),
+  ArtShape('M36.4 30C36.4 31.9 34.9 33.4 33 33.4C31.1 33.4 29.6 31.9 29.6 30C29.6 28.1 31.1 26.6 33 26.6C34.9 26.6 36.4 28.1 36.4 30Z', fill: ArtColour.paper),
+  ArtShape('M34.2 30.3C34.2 31.3 33.3 32.2 32.3 32.2C31.3 32.2 30.4 31.3 30.4 30.3C30.4 29.3 31.3 28.4 32.3 28.4C33.3 28.4 34.2 29.3 34.2 30.3Z', fill: ArtColour.ink),
+  ArtShape('M29 24Q33 21.5 37 24', line: ArtColour.ink, width: 2),
+  ArtShape('M46 19Q60 14 68 28Q74 44 68 56Q60 62 55 52Q53 38 45 31Q42 24 46 19Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.4),
+  ArtShape('M37 58Q50 64 62 54L64 60Q50 71 37 65Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.4),
+  ArtShape('M46.8 70C46.8 72.1 45.1 73.8 43 73.8C40.9 73.8 39.2 72.1 39.2 70C39.2 67.9 40.9 66.2 43 66.2C45.1 66.2 46.8 67.9 46.8 70Z', fill: ArtColour.ochre, line: ArtColour.ink, width: 1.4),
+  ArtShape('M66 72Q79 82 79 98Q68 92 66 72Z', fill: ArtColour.ink),
+];
+
+/// The phoenix, on the whole card.
+const List<ArtShape> phoenixPicture = [
+  ArtShape('M19 17L87 17L87 129L19 129Z', fill: ArtColour.ochre, line: ArtColour.ink, width: 2.6),
+  ArtShape('M4 84Q30 78 52 82Q76 86 98 74', line: ArtColour.ink, width: 4.5),
+  ArtShape('M70 84Q80 92 90 91', line: ArtColour.ink, width: 2.6),
+  ArtShape('M6 77Q12 70 18 77Q12 81 6 77Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M82 70Q88 63 94 70Q88 74 82 70Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M84 95Q90 88 96 95Q90 99 84 95Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M59.4 73.4L59.8 74.3L60.4 75.4L61.1 76.6L61.9 77.9L62.7 79.3L63.6 80.8L64.4 82.4L65.3 84L66.1 85.6L66.8 87.1L67.4 88.7L67.9 90.1L68.3 91.4L68.5 92.6L68.7 93.8L68.8 95L68.8 96.3L68.7 97.5L68.6 98.8L68.4 100.1L68.2 101.4L67.9 102.7L67.6 104L67.2 105.3L66.8 106.6L66.3 107.9L65.7 109.2L65.1 110.4L64.5 111.7L63.7 113L62.7 114.4L61.6 115.9L60.4 117.4L59.2 118.9L57.9 120.4L56.6 121.9L55.3 123.3L54.1 124.6L53 125.8L52.1 126.9L51.2 127.8L50.5 128.6L53.5 131.4L54.2 130.7L55 129.9L56.1 128.9L57.4 127.9L58.7 126.7L60.1 125.4L61.6 124.1L63.1 122.7L64.6 121.2L66.1 119.7L67.4 118.2L68.7 116.7L69.9 115.1L70.9 113.6L71.7 112.1L72.4 110.6L73.1 109.1L73.7 107.5L74.2 106L74.6 104.4L75 102.8L75.3 101.2L75.6 99.6L75.7 98L75.8 96.4L75.8 94.7L75.7 93.1L75.5 91.4L75.1 89.7L74.5 87.8L73.8 86L72.9 84.3L72 82.5L71.1 80.8L70.1 79.1L69.1 77.5L68.1 76L67.2 74.6L66.4 73.3L65.6 72.2L65.1 71.3L64.6 70.6Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M68.2 82.4L69.1 84L69.9 85.7L70.6 87.4L71.2 89L71.7 90.5L72 92L72.2 93.4L72.3 94.9L72.3 96.3L72.2 97.8L72.1 99.2L71.9 100.7L71.6 102.1L71.3 103.6L70.9 105L70.4 106.4L69.9 107.8L69.3 109.2L68.7 110.6L68 112L67.2 113.4L66.2 114.8', line: ArtColour.paper, width: 1),
+  ArtShape('M57.6 130C57.6 133.1 55.1 135.6 52 135.6C48.9 135.6 46.4 133.1 46.4 130C46.4 126.9 48.9 124.4 52 124.4C55.1 124.4 57.6 126.9 57.6 130Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M55.2 130C55.2 131.8 53.8 133.2 52 133.2C50.2 133.2 48.8 131.8 48.8 130C48.8 128.2 50.2 126.8 52 126.8C53.8 126.8 55.2 128.2 55.2 130Z', fill: ArtColour.ochre),
+  ArtShape('M53.5 130C53.5 130.8 52.8 131.5 52 131.5C51.2 131.5 50.5 130.8 50.5 130C50.5 129.2 51.2 128.5 52 128.5C52.8 128.5 53.5 129.2 53.5 130Z', fill: ArtColour.ink),
+  ArtShape('M61.8 72.1L62.6 72.9L63.6 74L64.8 75.2L66.1 76.5L67.5 77.9L69 79.5L70.6 81L72.1 82.7L73.5 84.3L74.9 85.9L76.2 87.5L77.3 89L78.2 90.4L78.9 91.6L79.4 92.8L79.9 94L80.3 95.3L80.6 96.5L80.8 97.7L81 99L81.1 100.2L81.2 101.5L81.2 102.8L81.2 104.1L81.2 105.4L81.1 106.8L80.9 108.1L80.8 109.5L80.6 110.8L80.3 112.2L79.9 113.7L79.5 115.3L78.9 116.9L78.4 118.5L77.7 120.2L77.1 121.8L76.5 123.3L75.9 124.7L75.4 126.1L74.9 127.3L74.5 128.3L74.2 129.2L77.8 130.8L78.2 130L78.7 129.1L79.3 128L80.1 126.7L80.8 125.4L81.7 123.9L82.5 122.3L83.3 120.7L84.2 119L85 117.3L85.7 115.6L86.3 113.9L86.8 112.2L87.2 110.5L87.5 109L87.7 107.5L87.9 106L88 104.5L88.1 102.9L88.1 101.4L88.1 99.8L88 98.2L87.8 96.6L87.5 94.9L87 93.3L86.5 91.7L85.9 90.1L85.1 88.4L84.1 86.7L82.9 84.9L81.6 83.2L80.1 81.5L78.5 79.8L76.9 78.1L75.2 76.5L73.6 74.9L72 73.4L70.5 72L69.1 70.7L67.9 69.6L66.9 68.7L66.2 67.9Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M74.5 80.4L76 82L77.5 83.7L78.9 85.4L80.1 87L81.2 88.5L82 90L82.7 91.4L83.2 92.9L83.7 94.3L84 95.7L84.3 97.1L84.5 98.6L84.6 100L84.7 101.4L84.7 102.9L84.6 104.3L84.5 105.7L84.4 107.1L84.2 108.6L84 110L83.7 111.5L83.3 113', line: ArtColour.paper, width: 1),
+  ArtShape('M81.6 130C81.6 133.1 79.1 135.6 76 135.6C72.9 135.6 70.4 133.1 70.4 130C70.4 126.9 72.9 124.4 76 124.4C79.1 124.4 81.6 126.9 81.6 130Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M79.2 130C79.2 131.8 77.8 133.2 76 133.2C74.2 133.2 72.8 131.8 72.8 130C72.8 128.2 74.2 126.8 76 126.8C77.8 126.8 79.2 128.2 79.2 130Z', fill: ArtColour.ochre),
+  ArtShape('M77.5 130C77.5 130.8 76.8 131.5 76 131.5C75.2 131.5 74.5 130.8 74.5 130C74.5 129.2 75.2 128.5 76 128.5C76.8 128.5 77.5 129.2 77.5 130Z', fill: ArtColour.ink),
+  ArtShape('M57 73.8L56.9 74.7L56.9 75.8L56.8 77L56.7 78.4L56.7 79.9L56.6 81.4L56.5 83L56.4 84.6L56.2 86.2L56 87.7L55.7 89.2L55.5 90.5L55.1 91.7L54.7 92.7L54.3 93.7L53.8 94.6L53.2 95.6L52.6 96.6L51.8 97.5L51.1 98.5L50.3 99.4L49.5 100.3L48.6 101.2L47.7 102.1L46.8 103L45.9 103.8L44.9 104.6L44 105.4L43.1 106.2L42.1 106.9L41.1 107.6L39.9 108.4L38.7 109.1L37.4 109.8L36.2 110.5L35 111.2L33.8 111.8L32.6 112.4L31.6 112.9L30.6 113.4L29.8 113.8L29.1 114.2L30.9 117.8L31.5 117.6L32.3 117.3L33.3 117L34.4 116.6L35.6 116.2L36.9 115.7L38.3 115.3L39.7 114.7L41.2 114.2L42.6 113.6L44 112.9L45.4 112.2L46.8 111.4L48 110.6L49.1 109.8L50.2 108.9L51.2 108L52.3 107.1L53.4 106.2L54.4 105.2L55.5 104.1L56.4 103L57.4 101.8L58.3 100.6L59.1 99.4L59.9 98.1L60.6 96.7L61.3 95.3L61.8 93.7L62.2 92L62.5 90.3L62.7 88.6L62.9 86.8L63 85L63 83.3L63 81.6L63 80L63 78.5L63 77.1L63 75.9L63 75L63 74.2Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M59.7 84.8L59.5 86.5L59.4 88.1L59.1 89.8L58.8 91.3L58.5 92.7L58 94L57.5 95.2L56.8 96.4L56.2 97.5L55.4 98.6L54.6 99.7L53.8 100.7L52.9 101.8L51.9 102.7L51 103.7L50 104.6L49 105.5L48 106.4L47 107.2L46 108L44.9 108.8L43.8 109.5', line: ArtColour.paper, width: 1),
+  ArtShape('M35.6 116C35.6 119.1 33.1 121.6 30 121.6C26.9 121.6 24.4 119.1 24.4 116C24.4 112.9 26.9 110.4 30 110.4C33.1 110.4 35.6 112.9 35.6 116Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M33.2 116C33.2 117.8 31.8 119.2 30 119.2C28.2 119.2 26.8 117.8 26.8 116C26.8 114.2 28.2 112.8 30 112.8C31.8 112.8 33.2 114.2 33.2 116Z', fill: ArtColour.ochre),
+  ArtShape('M31.5 116C31.5 116.8 30.8 117.5 30 117.5C29.2 117.5 28.5 116.8 28.5 116C28.5 115.2 29.2 114.5 30 114.5C30.8 114.5 31.5 115.2 31.5 116Z', fill: ArtColour.ink),
+  ArtShape('M27 24Q35 19 40 27Q40 38 48 43Q66 46 72 72Q60 84 46 76Q32 68 32 48Q32 36 27 24Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M43.1 53.7L43.7 54.2L44.6 54.8L45.5 55.5L46.6 56.3L47.8 57.1L49 58L50.2 59L51.5 59.9L52.8 60.9L54 61.9L55.2 62.9L56.3 63.9L57.3 64.8L58.2 65.7L59 66.5L59.8 67.5L60.6 68.5L61.5 69.6L62.3 70.7L63.1 71.8L63.9 72.9L64.7 74.1L65.5 75.1L66.3 76.2L67 77.2L67.8 78.2L68.5 79.1L69.1 79.9L69.7 80.5L70.3 81L70.9 81.5L71.5 82.1L72.2 82.6L72.8 83.1L73.4 83.6L74 84L74.5 84.5L75.1 85L75.6 85.4L76 85.8L76.4 86.2L76.7 86.5L79.3 85.5L79.3 85.1L79.4 84.6L79.5 84L79.6 83.4L79.7 82.7L79.8 81.9L79.9 81L79.9 80.1L79.8 79.1L79.7 78L79.5 76.9L79.2 75.8L78.7 74.7L78.2 73.6L77.6 72.6L76.9 71.6L76.2 70.5L75.4 69.4L74.5 68.3L73.5 67.1L72.5 66L71.4 64.8L70.3 63.7L69.1 62.6L67.9 61.5L66.7 60.4L65.4 59.4L64.1 58.5L62.7 57.6L61.3 56.7L59.7 55.9L58.1 55.2L56.5 54.5L54.9 53.9L53.3 53.3L51.8 52.7L50.3 52.2L49 51.7L47.7 51.3L46.6 50.9L45.7 50.6L44.9 50.3Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M56.1 58.6L57.5 59.4L58.8 60.3L60 61.2L61.1 62.1L62.2 63L63.2 64L64.3 65L65.3 66.1L66.3 67.2L67.3 68.3L68.2 69.4L69.1 70.6L70 71.7L70.8 72.8L71.6 73.9L72.4 74.9L73 75.8L73.7 76.7L74.2 77.6L74.8 78.4L75.2 79.2L75.6 80L76 80.8L76.3 81.6', line: ArtColour.paper, width: 0.9),
+  ArtShape('M43.2 53.7L43.7 54.1L44.5 54.6L45.3 55.2L46.2 55.8L47.2 56.5L48.2 57.2L49.2 57.9L50.3 58.7L51.4 59.5L52.4 60.3L53.4 61L54.4 61.8L55.2 62.5L55.9 63.2L56.6 63.9L57.3 64.6L58 65.4L58.7 66.2L59.4 67.1L60.2 68L60.9 68.8L61.6 69.7L62.3 70.6L63 71.4L63.6 72.2L64.3 72.9L65 73.6L65.6 74.1L66.1 74.6L66.6 74.9L67.2 75.3L67.7 75.6L68.3 75.9L68.9 76.3L69.5 76.6L70.1 76.9L70.6 77.2L71.1 77.5L71.6 77.8L72.1 78.1L72.5 78.4L72.8 78.6L75.2 77.4L75.2 77L75.3 76.6L75.4 76.1L75.5 75.6L75.6 75L75.7 74.3L75.7 73.5L75.8 72.7L75.7 71.8L75.6 70.9L75.4 70L75 69.1L74.6 68.1L74.1 67.2L73.6 66.4L73 65.6L72.3 64.7L71.5 63.9L70.7 63L69.8 62.1L68.9 61.2L67.9 60.4L66.9 59.5L65.8 58.6L64.7 57.8L63.6 57L62.5 56.3L61.3 55.6L60.1 54.9L58.8 54.3L57.5 53.8L56.1 53.3L54.7 52.8L53.3 52.4L52 52L50.7 51.7L49.4 51.4L48.2 51.1L47.2 50.9L46.3 50.6L45.5 50.4L44.8 50.3Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M54.3 56.8L55.4 57.4L56.6 58.1L57.6 58.7L58.6 59.4L59.5 60.1L60.5 60.8L61.4 61.6L62.3 62.4L63.2 63.3L64 64.2L64.9 65L65.7 65.9L66.5 66.8L67.2 67.6L68 68.5L68.6 69.2L69.3 70L69.8 70.7L70.4 71.3L70.8 72L71.3 72.6L71.7 73.3L72 73.9L72.3 74.5', line: ArtColour.paper, width: 0.9),
+  ArtShape('M43.3 53.8L43.7 54.1L44.3 54.5L44.9 54.9L45.6 55.3L46.4 55.8L47.2 56.4L48 56.9L48.8 57.5L49.6 58.1L50.4 58.7L51.1 59.3L51.8 59.8L52.4 60.3L52.9 60.8L53.4 61.3L54 61.8L54.5 62.4L55 62.9L55.6 63.6L56.1 64.2L56.7 64.8L57.3 65.4L57.8 66L58.4 66.6L58.9 67.1L59.4 67.7L60 68.1L60.4 68.5L60.9 68.7L61.3 68.9L61.8 69.1L62.2 69.2L62.7 69.3L63.3 69.5L63.8 69.6L64.3 69.8L64.8 69.9L65.3 70.1L65.8 70.3L66.2 70.4L66.5 70.6L66.8 70.7L69.2 69.3L69.2 69L69.3 68.7L69.4 68.3L69.5 67.8L69.6 67.3L69.7 66.7L69.8 66.1L69.8 65.4L69.8 64.7L69.7 64L69.5 63.2L69.3 62.4L68.9 61.7L68.5 61L68 60.3L67.5 59.7L67 59.1L66.3 58.5L65.7 57.9L64.9 57.3L64.1 56.7L63.3 56L62.5 55.5L61.6 54.9L60.7 54.3L59.8 53.8L58.8 53.3L57.9 52.8L56.8 52.4L55.8 52L54.7 51.7L53.6 51.4L52.5 51.2L51.4 51L50.3 50.9L49.3 50.7L48.3 50.6L47.4 50.5L46.5 50.4L45.8 50.4L45.2 50.3L44.7 50.2Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M52 55.1L52.9 55.5L53.8 55.9L54.6 56.3L55.4 56.8L56.1 57.3L56.9 57.8L57.6 58.3L58.3 58.9L59 59.5L59.7 60.1L60.4 60.7L61.1 61.3L61.7 62L62.3 62.6L62.9 63.1L63.5 63.7L64 64.2L64.5 64.7L64.9 65.2L65.3 65.7L65.6 66.1L66 66.6L66.3 67L66.5 67.4', line: ArtColour.paper, width: 0.9),
+  ArtShape('M40 50Q50 42 60 52Q58 62 48 62Q41 60 40 50Z', fill: ArtColour.star, line: ArtColour.paper, width: 1.3),
+  ArtShape('M45.5 51.6Q48 55.7 50.5 51.6', line: ArtColour.paper, width: 1.2),
+  ArtShape('M51.5 52.6Q54 56.7 56.5 52.6', line: ArtColour.paper, width: 1.2),
+  ArtShape('M47.5 56.6Q50 60.7 52.5 56.6', line: ArtColour.paper, width: 1.2),
+  ArtShape('M34.2 50.4Q37 55 39.8 50.4', line: ArtColour.paper, width: 1.2),
+  ArtShape('M35.2 58.4Q38 63 40.8 58.4', line: ArtColour.paper, width: 1.2),
+  ArtShape('M38.2 65.4Q41 70 43.8 65.4', line: ArtColour.paper, width: 1.2),
+  ArtShape('M44 77L43 83M51 79L51 84', line: ArtColour.ink, width: 2.2),
+  ArtShape('M35.2 18.6Q34.3 12.4 36.3 9.8', line: ArtColour.star, width: 2),
+  ArtShape('M34.5 12Q34.1 5.4 39.6 3.2Q40.7 9.8 37.4 13.1Z', fill: ArtColour.star),
+  ArtShape('M35.2 18.6Q37 13.3 42.9 10.9', line: ArtColour.star, width: 2),
+  ArtShape('M41.1 13.1Q40.7 6.5 46.2 4.3Q47.3 10.9 44 14.2Z', fill: ArtColour.star),
+  ArtShape('M35.2 18.6Q39.6 16.8 49.5 15.3', line: ArtColour.star, width: 2),
+  ArtShape('M47.7 17.5Q47.3 10.9 52.8 8.7Q53.9 15.3 50.6 18.6Z', fill: ArtColour.star),
+  ArtShape('M26.4 21.9Q16.5 21.9 14.3 29.6Q20.9 26.9 27.5 27.9Z', fill: ArtColour.ink),
+  ArtShape('M41 23C41 27.4 37.4 31 33 31C28.6 31 25 27.4 25 23C25 18.6 28.6 15 33 15C37.4 15 41 18.6 41 23Z', fill: ArtColour.star),
+  ArtShape('M33.7 21.9C33.7 23.2 32.6 24.2 31.4 24.2C30.1 24.2 29 23.2 29 21.9C29 20.6 30.1 19.6 31.4 19.6C32.6 19.6 33.7 20.6 33.7 21.9Z', fill: ArtColour.paper),
+  ArtShape('M32.2 21.9C32.2 22.6 31.7 23.1 31 23.1C30.4 23.1 29.8 22.6 29.8 21.9C29.8 21.2 30.4 20.7 31 20.7C31.7 20.7 32.2 21.2 32.2 21.9Z', fill: ArtColour.ink),
+];
+
+/// The dragon, on the whole card.
+const List<ArtShape> dragonPicture = [
+  ArtShape('M19 17L87 17L87 129L19 129Z', fill: ArtColour.ochre, line: ArtColour.ink, width: 2.6),
+  ArtShape('M79.7 52.4L80.2 52.2L80.8 51.9L81.7 51.6L82.7 51.2L83.8 50.7L85 50.2L86.3 49.7L87.6 49.1L88.8 48.5L90.1 47.9L91.3 47.1L92.5 46.3L93.6 45.4L94.6 44.3L95.4 43.1L96 41.8L96.3 40.6L96.5 39.3L96.7 38.1L96.7 36.9L96.7 35.8L96.6 34.7L96.5 33.7L96.4 32.7L96.4 31.9L96.3 31.2L96.2 30.7L96.2 30.2L91.8 29.8L91.7 30.3L91.6 31.1L91.5 31.9L91.4 32.7L91.3 33.6L91.2 34.5L91.1 35.5L90.9 36.4L90.7 37.2L90.5 38L90.2 38.7L89.9 39.2L89.6 39.5L89.4 39.7L89.1 39.9L88.5 40.1L87.7 40.5L86.8 40.8L85.8 41.1L84.7 41.5L83.5 41.8L82.3 42.1L81.1 42.4L80 42.6L78.9 42.9L77.9 43.1L77 43.3L76.3 43.6Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M95.6 28.7Q88 27.6 88 22.6Q94 30 92.4 31.3Z', fill: ArtColour.ink),
+  ArtShape('M96.1 30.3Q95.1 23.6 95.6 20.6Q94 30 91.9 29.7Z', fill: ArtColour.ink),
+  ArtShape('M95.1 31.8Q100.5 29.7 102.1 25Q94 30 92.9 28.2Z', fill: ArtColour.ink),
+  ArtShape('M40.9 83.3L40.1 83.2L39 83.1L37.8 83L36.5 82.9L35.2 82.8L33.7 82.6L32.2 82.5L30.7 82.3L29.3 82.1L27.9 81.9L26.6 81.7L25.4 81.4L24.4 81.2L23.7 80.9L23 80.6L22.4 80.3L21.7 79.8L21.1 79.2L20.5 78.6L19.8 77.9L19.2 77.2L18.6 76.5L18.1 75.8L17.6 75.1L17.1 74.4L16.7 73.7L16.2 73.1L15.8 72.7L12.2 75.3L12.4 75.7L12.6 76.2L12.9 76.8L13.2 77.6L13.6 78.4L14 79.3L14.5 80.3L15.1 81.3L15.7 82.3L16.4 83.3L17.2 84.3L18.1 85.3L19.2 86.2L20.3 87.1L21.6 87.8L23 88.4L24.5 89L26 89.5L27.6 89.9L29.2 90.4L30.8 90.8L32.3 91.1L33.8 91.5L35.2 91.8L36.5 92L37.6 92.3L38.4 92.5L39.1 92.7Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M14.1 71.9Q8.2 76.9 4.5 73.6Q14 74 13.9 76.1Z', fill: ArtColour.ink),
+  ArtShape('M15.6 72.7Q9.9 68.9 8.1 66.6Q14 74 12.4 75.3Z', fill: ArtColour.ink),
+  ArtShape('M16.1 74.4Q18.1 69 15.7 64.6Q14 74 11.9 73.6Z', fill: ArtColour.ink),
+  ArtShape('M66 68.3L66.8 68.6L67.8 69L68.9 69.3L70.1 69.7L71.4 70.2L72.7 70.6L74.1 71.1L75.4 71.6L76.8 72.1L78 72.6L79.2 73.1L80.2 73.6L81 74.1L81.5 74.5L82 74.8L82.4 75.3L82.8 75.9L83.2 76.6L83.6 77.4L84 78.2L84.3 79.1L84.5 80L84.8 80.9L85 81.7L85.2 82.5L85.4 83.3L85.6 84L85.8 84.6L90.2 83.4L90.1 83L90.1 82.5L90 81.8L90 80.9L89.9 80L89.8 79L89.7 77.9L89.6 76.8L89.3 75.6L89 74.4L88.6 73.1L88.1 71.9L87.4 70.7L86.5 69.5L85.4 68.5L84.3 67.5L83 66.6L81.7 65.7L80.3 64.9L78.9 64.1L77.4 63.4L76 62.7L74.7 62L73.4 61.4L72.3 60.9L71.3 60.4L70.6 60L70 59.7Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M87.2 85.9Q94.5 83.3 96.8 87.7Q88 84 88.8 82.1Z', fill: ArtColour.ink),
+  ArtShape('M86 84.7Q90.1 90.2 91 93Q88 84 90 83.3Z', fill: ArtColour.ink),
+  ArtShape('M86.2 82.9Q82.4 87.3 83.2 92.2Q88 84 89.8 85.1Z', fill: ArtColour.ink),
+  ArtShape('M65.1 75.3Q68.8 81.5 65.6 84.5Q60.8 78.1 60.8 78.1Z', fill: ArtColour.ink),
+  ArtShape('M59.2 79.5Q64.2 84.6 60.8 89Q55.2 83.5 55.2 83.5Z', fill: ArtColour.ink),
+  ArtShape('M53.3 85.5Q58.6 90.3 57.2 93.3Q50.4 89.2 50.4 89.2Z', fill: ArtColour.ink),
+  ArtShape('M49.7 90.5Q56.3 93.3 57.3 92.1Q49.4 92.3 49.4 92.3Z', fill: ArtColour.ink),
+  ArtShape('M49.6 93.8Q56.6 92.5 58.1 94.6Q50.8 97.7 50.8 97.7Z', fill: ArtColour.ink),
+  ArtShape('M51.8 99.7Q58.1 96.4 60.4 98.6Q54 103.4 54 103.4Z', fill: ArtColour.ink),
+  ArtShape('M55 104.6Q60 99.5 63 100.9Q58.6 107.5 58.6 107.5Z', fill: ArtColour.ink),
+  ArtShape('M60.9 109.1Q64.6 103.2 70.5 106.1Q66.1 112.5 66.1 112.5Z', fill: ArtColour.ink),
+  ArtShape('M68.6 114.5Q72.9 109.3 77.8 112.9Q72.5 118.3 72.5 118.3Z', fill: ArtColour.ink),
+  ArtShape('M44.3 41.9L45.2 41.7L46.3 41.5L47.4 41.2L48.6 41L49.8 40.7L51.1 40.4L52.4 40.2L53.6 40L54.8 39.9L55.8 39.9L56.7 39.9L57.4 40L57.8 40.1L58 40.2L58.4 40.5L59.1 40.8L59.8 41.3L60.7 41.9L61.5 42.5L62.3 43.2L63.1 43.9L63.9 44.7L64.6 45.4L65.1 46.1L65.6 46.8L65.8 47.3L66 47.7L66 47.8L65.9 47.9L65.9 48.1L65.9 48.5L65.8 49.1L65.7 49.7L65.6 50.5L65.3 51.3L65.1 52.1L64.7 53L64.4 53.8L63.9 54.7L63.5 55.5L63 56.2L62.7 56.8L62.4 57.1L62.1 57.4L61.6 57.8L60.9 58.4L60 59L59 59.6L57.8 60.3L56.5 61.1L55.2 61.9L53.7 62.8L52.3 63.8L50.7 65L49.2 66.2L47.8 67.5L46.6 68.6L45.6 69.7L44.5 70.8L43.3 71.9L42.1 73.2L40.9 74.5L39.7 75.8L38.6 77.3L37.4 78.8L36.4 80.4L35.3 82.2L34.4 84.1L33.7 86.2L33.1 88.4L32.9 90.6L32.8 92.7L33 94.8L33.2 96.8L33.7 98.7L34.2 100.6L34.8 102.4L35.5 104.1L36.2 105.8L37 107.4L37.9 109L38.8 110.5L39.8 111.9L40.8 113.4L42.1 115L43.6 116.5L45.1 117.8L46.6 119L48.1 120L49.6 121L51 121.9L52.4 122.7L53.7 123.5L54.9 124.2L56.1 124.9L57 125.5L57.9 126L58.6 126.5L59.3 127.1L60.1 127.8L60.9 128.5L61.7 129.2L62.5 130L63.3 130.7L64.1 131.4L64.8 132.1L65.5 132.8L66.1 133.4L66.7 134.1L67.3 134.6L67.8 135.2L68.3 135.6L79.7 124.4L79.4 124L79 123.6L78.5 123.1L78 122.4L77.4 121.7L76.7 120.9L75.9 120.1L75.2 119.2L74.3 118.3L73.4 117.3L72.5 116.4L71.5 115.4L70.5 114.5L69.4 113.5L68.2 112.4L66.8 111.4L65.5 110.5L64.2 109.6L62.9 108.7L61.7 107.9L60.5 107.1L59.4 106.3L58.4 105.6L57.4 104.9L56.7 104.2L56 103.6L55.6 103.1L55.2 102.6L54.7 101.8L54.1 100.9L53.6 100L53 99L52.5 98.1L52.1 97.1L51.7 96.1L51.4 95.2L51.2 94.3L51 93.6L50.9 92.9L50.8 92.3L50.8 91.9L50.9 91.6L50.9 91.4L51 91.1L51.3 90.6L51.6 89.9L52.1 89.2L52.8 88.3L53.5 87.4L54.3 86.5L55.2 85.5L56.2 84.5L57.2 83.5L58.2 82.5L59.3 81.4L60.2 80.5L60.9 79.8L61.6 79.3L62.5 78.7L63.5 78L64.6 77.3L65.9 76.6L67.2 75.8L68.6 74.9L70 74L71.5 73L73 71.8L74.5 70.5L76 68.9L77.3 67.2L78.3 65.6L79.2 64.1L80 62.5L80.7 60.9L81.4 59.2L81.9 57.5L82.4 55.7L82.8 53.9L83 52.1L83.2 50.2L83.2 48.3L83 46.3L82.7 44.3L82 42.2L81.2 40.2L80.1 38.5L78.9 36.9L77.7 35.4L76.3 34L74.9 32.8L73.5 31.6L72 30.5L70.4 29.4L68.8 28.5L67.2 27.7L65.5 26.9L63.8 26.3L62 25.8L59.8 25.4L57.7 25.4L55.8 25.5L53.9 25.9L52.1 26.3L50.5 26.8L48.9 27.3L47.4 27.8L46 28.4L44.8 28.9L43.7 29.3L42.8 29.7L42.2 30L41.7 30.1Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.3),
+  ArtShape('M47.5 37.3L48.7 37L50 36.7L51.3 36.3L52.7 36L54 35.8L55.2 35.7L56.4 35.6L57.5 35.6L58.4 35.7L59.2 35.9L60.1 36.2L61 36.7L62.1 37.2L63.1 37.9L64.2 38.6L65.2 39.4L66.2 40.2L67.2 41.1L68.1 42L68.9 42.9L69.6 43.8L70.1 44.7L70.5 45.4L70.8 46.1L71 46.8L71.1 47.6L71.1 48.5L71 49.4L70.9 50.4L70.7 51.5L70.5 52.6L70.1 53.7L69.7 54.8L69.3 56L68.8 57L68.2 58.1L67.6 59L67.1 59.9L66.5 60.6L65.8 61.3L65 62L64.1 62.8L63 63.5L61.9 64.2L60.6 65L59.3 65.7L58 66.6L56.7 67.4L55.3 68.3L54 69.3L52.7 70.3L51.5 71.4L50.4 72.5L49.4 73.5L48.3 74.6L47.2 75.7L46.1 76.9L45 78.1L43.9 79.3L42.8 80.6L41.9 81.9L40.9 83.3L40.1 84.7L39.4 86.2L38.8 87.7L38.5 89.4L38.3 91L38.2 92.6L38.3 94.2L38.6 95.8L38.9 97.4L39.3 99L39.9 100.5L40.5 102L41.1 103.5L41.8 104.9L42.6 106.3L43.4 107.6L44.2 108.9L45.1 110.2L46.2 111.4L47.3 112.6L48.6 113.7L49.8 114.7L51.2 115.7L52.5 116.6L53.9 117.5L55.2 118.3L56.5 119.1L57.7 119.8L58.9 120.6L60 121.3', line: ArtColour.paper, width: 1.3),
+  ArtShape('M50.1 36.9L50.9 39.7', line: ArtColour.paper, width: 1.1),
+  ArtShape('M49.4 34.5Q52.4 31.3 48.1 30.2', line: ArtColour.paper, width: 1.2),
+  ArtShape('M55.3 35.9L55.7 39', line: ArtColour.paper, width: 1.1),
+  ArtShape('M54.9 33.3Q58.6 30.3 54.3 28.5', line: ArtColour.paper, width: 1.2),
+  ArtShape('M59.1 36.2L58.3 39.4', line: ArtColour.paper, width: 1.1),
+  ArtShape('M59.9 33.4Q64.7 32.1 61.2 28.5', line: ArtColour.paper, width: 1.2),
+  ArtShape('M62.9 38.1L61.2 41.1', line: ArtColour.paper, width: 1.1),
+  ArtShape('M64.5 35.6Q69.8 35.7 67.3 31', line: ArtColour.paper, width: 1.2),
+  ArtShape('M67 41.3L64.6 44', line: ArtColour.paper, width: 1.1),
+  ArtShape('M69.1 39.1Q74.4 40.2 72.8 35', line: ArtColour.paper, width: 1.2),
+  ArtShape('M69.8 44.8L66.7 46.8', line: ArtColour.paper, width: 1.1),
+  ArtShape('M72.5 43.2Q77.5 45.8 77.4 40.2', line: ArtColour.paper, width: 1.2),
+  ArtShape('M70.7 47.6L67 48', line: ArtColour.paper, width: 1.1),
+  ArtShape('M74 47.3Q77.4 51.9 79.8 46.6', line: ArtColour.paper, width: 1.2),
+  ArtShape('M70.4 51.4L66.6 50.7', line: ArtColour.paper, width: 1.1),
+  ArtShape('M73.7 52.1Q75.6 57.7 79.5 53.3', line: ArtColour.paper, width: 1.2),
+  ArtShape('M68.9 55.8L65.3 54.3', line: ArtColour.paper, width: 1.1),
+  ArtShape('M72.1 57.2Q72.8 63.1 77.6 59.5', line: ArtColour.paper, width: 1.2),
+  ArtShape('M66.8 59.7L63.6 57.4', line: ArtColour.paper, width: 1.1),
+  ArtShape('M69.6 61.7Q69 67.7 74.5 65.2', line: ArtColour.paper, width: 1.2),
+  ArtShape('M63.8 62.5L61.5 59.2', line: ArtColour.paper, width: 1.1),
+  ArtShape('M65.9 65.2Q63.4 70.8 69.5 70.2', line: ArtColour.paper, width: 1.2),
+  ArtShape('M59.2 65.4L57.1 62', line: ArtColour.paper, width: 1.1),
+  ArtShape('M60.9 68.4Q58 73.7 64.1 73.6', line: ArtColour.paper, width: 1.2),
+  ArtShape('M53.8 69L51.4 65.8', line: ArtColour.paper, width: 1.1),
+  ArtShape('M55.9 71.7Q53.6 77.3 59.6 76.6', line: ArtColour.paper, width: 1.2),
+  ArtShape('M49.1 73.2L46.4 70.4', line: ArtColour.paper, width: 1.1),
+  ArtShape('M51.5 75.7Q50 81.5 55.8 80', line: ArtColour.paper, width: 1.2),
+  ArtShape('M44.7 77.8L41.7 75.2', line: ArtColour.paper, width: 1.1),
+  ArtShape('M47.2 80.1Q46 86 51.8 84.2', line: ArtColour.paper, width: 1.2),
+  ArtShape('M40.6 83.1L37.3 81', line: ArtColour.paper, width: 1.1),
+  ArtShape('M43.5 84.9Q43.4 90.9 48.7 88.1', line: ArtColour.paper, width: 1.2),
+  ArtShape('M38.1 89.3L34.2 88.6', line: ArtColour.paper, width: 1.1),
+  ArtShape('M41.5 89.9Q43.6 95.6 47.5 91', line: ArtColour.paper, width: 1.2),
+  ArtShape('M38.2 95.9L34.3 96.6', line: ArtColour.paper, width: 1.1),
+  ArtShape('M41.6 95.3Q45.5 99.8 47.6 94.2', line: ArtColour.paper, width: 1.2),
+  ArtShape('M40.1 102.1L36.5 103.7', line: ArtColour.paper, width: 1.1),
+  ArtShape('M43.3 100.8Q48.1 104.4 48.9 98.4', line: ArtColour.paper, width: 1.2),
+  ArtShape('M43.1 107.8L39.7 109.9', line: ArtColour.paper, width: 1.1),
+  ArtShape('M46 106Q51.4 108.8 51.2 102.8', line: ArtColour.paper, width: 1.2),
+  ArtShape('M47.1 112.9L44.3 115.7', line: ArtColour.paper, width: 1.1),
+  ArtShape('M49.4 110.4Q55.3 111.8 53.7 106.1', line: ArtColour.paper, width: 1.2),
+  ArtShape('M52.3 116.9L50.2 120.1', line: ArtColour.paper, width: 1.1),
+  ArtShape('M54.2 114.1Q60.1 114.4 57.5 109.1', line: ArtColour.paper, width: 1.2),
+  ArtShape('M57.5 120.1L55.5 123.3', line: ArtColour.paper, width: 1.1),
+  ArtShape('M59.3 117.3Q65.1 117.5 62.4 112.4', line: ArtColour.paper, width: 1.2),
+  ArtShape('M59.2 130.3Q52.9 130.3 54 124Q56 117.7 63.4 119.8Q66.5 111.4 76 113.5Q84.4 113.5 85.5 120.8Q94.9 117.7 97 125Q97 130.3 90.7 130.3Z', fill: ArtColour.paper, line: ArtColour.ink, width: 1.7),
+  ArtShape('M67.6 125Q69.7 118.8 76 120.8Q79.2 124 75 126.1', line: ArtColour.ink, width: 1.5),
+  ArtShape('M14 126Q8 126 9 120Q11 114 18 116Q21 108 30 110Q38 110 39 117Q48 114 50 121Q50 126 44 126Z', fill: ArtColour.paper, line: ArtColour.ink, width: 1.6),
+  ArtShape('M22 121Q24 115 30 117Q33 120 29 122', line: ArtColour.ink, width: 1.4),
+  ArtShape('M34.6 137.9Q27.7 137.9 28.9 131Q31.2 124.1 39.2 126.4Q42.6 117.2 53 119.5Q62.2 119.5 63.4 127.5Q73.7 124.1 76 132.2Q76 137.9 69.1 137.9Z', fill: ArtColour.paper, line: ArtColour.ink, width: 1.8),
+  ArtShape('M43.8 132.2Q46.1 125.2 53 127.5Q56.5 131 51.9 133.3', line: ArtColour.ink, width: 1.6),
+  ArtShape('M44.5 29.4L44.9 29.3L45.4 29.1L45.8 28.8L46.4 28.6L47.1 28.2L47.7 27.9L48.4 27.6L49.1 27.2L49.7 27L50.4 26.7L51 26.5L51.6 26.3L52.2 26.2L52.6 26.1L53 26L53.5 26L54 25.9L54.5 25.9L55.1 26L55.7 26L56.2 26L56.8 26L57.4 26.1L58 26.1L58.5 26.1L59 26.1L59.5 26.1L59.9 26L60.3 26L60.5 25.9L60.8 25.8L61.1 25.7L61.5 25.6L61.8 25.4L62.3 25.3L62.6 25.2L63 25.1L63.3 25L63.7 25L64 25L64.4 25L64.7 24.9L65.2 23.3L65.1 23.1L65 22.8L64.8 22.6L64.7 22.3L64.5 22L64.2 21.6L64 21.2L63.6 20.8L63.2 20.5L62.8 20L62.3 19.7L61.8 19.4L61 19.2L60.4 19.1L59.9 19L59.3 18.9L58.7 18.8L58.1 18.8L57.4 18.8L56.6 18.9L55.9 19L55.2 19.1L54.4 19.2L53.6 19.4L52.8 19.6L52.1 19.9L51.3 20.1L50.5 20.5L49.7 20.9L49 21.4L48.3 21.9L47.7 22.5L47.1 23L46.4 23.6L45.9 24.3L45.4 24.9L44.9 25.4L44.4 25.9L44 26.5L43.6 26.9L43.4 27.2L43.1 27.5Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M46 34.9L46.4 34.9L46.9 34.7L47.4 34.6L48 34.6L48.7 34.5L49.4 34.3L50.1 34.2L50.8 34.1L51.6 34L52.3 33.9L53 33.8L53.6 33.8L54.1 33.9L54.5 33.9L54.9 34L55.3 34.1L55.9 34.2L56.4 34.4L56.9 34.6L57.4 34.7L58 34.9L58.5 35.1L59 35.3L59.5 35.4L60 35.6L60.5 35.8L61 35.9L61.4 36L61.7 36L62 36L62.3 36L62.6 36L63 36L63.4 36L63.8 36L64.1 36L64.6 36L64.9 36L65.3 36L65.6 36.1L65.9 36.1L66.2 36.2L67.2 34.8L67.1 34.6L67.1 34.4L67 34.1L66.9 33.8L66.9 33.4L66.8 33L66.6 32.5L66.4 32L66.2 31.6L65.8 31.1L65.4 30.6L65 30.2L64.5 29.8L64 29.4L63.4 29.2L62.9 28.9L62.3 28.7L61.7 28.6L61 28.4L60.3 28.2L59.6 28L58.8 28L58.1 27.9L57.4 27.8L56.6 27.8L55.8 27.8L54.9 27.9L54.1 28L53.2 28.1L52.4 28.4L51.6 28.7L50.8 29.1L50.1 29.4L49.3 29.9L48.6 30.3L48 30.7L47.4 31.1L46.8 31.5L46.3 31.8L45.8 32.2L45.5 32.4L45.1 32.6Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M44.7 40.3L45.1 40.4L45.6 40.4L46.2 40.4L46.7 40.5L47.4 40.6L48 40.7L48.7 40.8L49.4 41L50.1 41.1L50.8 41.2L51.4 41.3L51.9 41.5L52.3 41.7L52.7 41.9L53 42L53.4 42.3L53.8 42.6L54.2 42.8L54.6 43.1L55 43.4L55.4 43.8L55.9 44.1L56.2 44.4L56.6 44.8L57 45L57.4 45.4L57.8 45.6L58.1 45.8L58.4 45.9L58.7 46L58.9 46L59.3 46.1L59.6 46.2L60 46.3L60.3 46.4L60.7 46.6L61 46.7L61.3 46.9L61.7 47L61.9 47.1L62.2 47.3L62.5 47.4L63.9 46.5L64 46.3L64 46.1L64 45.8L64 45.5L64.1 45L64.1 44.6L64.1 44.1L64.1 43.6L64 43.1L64 42.6L63.8 42L63.4 41.5L63.1 40.9L62.7 40.4L62.4 40L61.9 39.7L61.5 39.3L61 39L60.4 38.5L59.8 38.2L59.2 37.8L58.6 37.5L57.9 37.2L57.2 36.9L56.5 36.7L55.8 36.4L55 36.2L54.2 36L53.4 36L52.5 36L51.7 36L50.8 36.1L50 36.3L49.3 36.5L48.6 36.7L47.8 36.8L47.1 37.1L46.4 37.3L45.9 37.5L45.4 37.6L44.9 37.7L44.7 37.8Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M41.8 44.7L42 44.8L42.5 45L43 45.2L43.5 45.5L44.1 45.7L44.7 46L45.2 46.3L45.8 46.5L46.4 46.9L47 47.1L47.4 47.5L47.8 47.8L48.2 48L48.5 48.3L48.6 48.5L48.9 48.8L49.1 49.2L49.3 49.5L49.6 49.9L49.9 50.2L50.1 50.7L50.4 51.1L50.7 51.4L50.8 51.9L51.1 52.2L51.4 52.6L51.6 52.9L51.9 53.2L52.1 53.4L52.3 53.5L52.5 53.6L52.8 53.7L53 53.9L53.4 54.2L53.7 54.4L53.9 54.6L54.2 54.9L54.4 55.1L54.7 55.3L54.9 55.6L55.1 55.8L55.2 55.9L57 55.6L57.1 55.4L57.2 55.2L57.4 55L57.5 54.7L57.7 54.4L57.9 54L58.1 53.6L58.1 53.1L58.3 52.6L58.3 52.1L58.4 51.4L58.3 50.8L58.1 50.2L58 49.7L57.7 49.2L57.5 48.7L57.2 48.3L56.9 47.8L56.5 47.2L56.1 46.8L55.7 46.3L55.2 45.7L54.6 45.3L54.1 44.8L53.5 44.3L52.9 44L52.2 43.5L51.5 43.2L50.8 42.8L50 42.6L49.3 42.5L48.5 42.3L47.7 42.3L46.9 42.2L46.2 42.2L45.5 42.2L44.8 42.2L44.2 42.2L43.5 42.2L43.1 42.2L42.7 42.3L42.3 42.2Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M38.5 24.1Q45.6 14.4 58.8 12.6Q62.3 7.4 68.4 7.4Q64.9 11.8 64 14.4Q68.4 15.3 72 18.8Q63.2 18.8 57 18.8Q49.1 20.6 45.6 27.6Z', fill: ArtColour.ink, line: ArtColour.paper, width: 1.1),
+  ArtShape('M13.9 33.8L17.4 44.3L38.5 44.3L42 33.8Z', fill: ArtColour.star),
+  ArtShape('M36.8 37.3Q28 43.4 17.4 41.7Q11.2 41.7 13 47Q15.6 50.5 24.4 50.5Q40.3 51.4 46.4 42.6L45.6 33.8Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.1),
+  ArtShape('M16.5 42.6L17.8 37.3L20.5 42.6Z', fill: ArtColour.paper),
+  ArtShape('M23.6 43L24.9 39L27.1 42.6Z', fill: ArtColour.paper),
+  ArtShape('M48.2 24.1Q40.3 20.6 31.5 24.1Q26.2 27.6 21.8 25.8Q17.4 20.6 11.2 23.2Q5.1 26.7 7.7 32Q9.5 35.5 15.6 34.6L28 36.4Q35 38.2 38.5 41.7Q50.8 42.6 50.8 33.8Q51.7 27.6 48.2 24.1Z', fill: ArtColour.jade, line: ArtColour.paper, width: 1.1),
+  ArtShape('M11.2 34.5L13 40.8L16.1 34.6Z', fill: ArtColour.paper),
+  ArtShape('M20 35.1L21.8 39.5L24 35.5Z', fill: ArtColour.paper),
+  ArtShape('M28.8 32Q33.2 26.7 41.2 26.3Q40.3 32.9 34.1 33.8Q30.6 33.8 28.8 32Z', fill: ArtColour.paper),
+  ArtShape('M37.4 30.2C37.4 31.3 36.5 32.2 35.4 32.2C34.4 32.2 33.5 31.3 33.5 30.2C33.5 29.2 34.4 28.3 35.4 28.3C36.5 28.3 37.4 29.2 37.4 30.2Z', fill: ArtColour.ink),
+  ArtShape('M26.2 30.7Q32.4 25 43.8 22.8L44.7 25.8Q35 26.7 28 32.9Z', fill: ArtColour.ink),
+  ArtShape('M12.4 28C12.4 28.7 11.9 29.2 11.2 29.2C10.6 29.2 10.1 28.7 10.1 28C10.1 27.4 10.6 26.9 11.2 26.9C11.9 26.9 12.4 27.4 12.4 28Z', fill: ArtColour.paper),
+  ArtShape('M9.5 25.8Q-0.2 19.7 5.1 10.9Q8.6 7.4 11.2 10.9', line: ArtColour.ink, width: 1.7),
+  ArtShape('M13.9 35.5Q3.3 44.3 8.6 56.6Q11.2 61 14.8 58.4', line: ArtColour.ink, width: 1.7),
+];

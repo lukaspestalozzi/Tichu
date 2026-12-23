@@ -5,6 +5,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart' show BotHolder, HumanHolder;
 
 import '../l10n/app_localizations.dart';
+import '../look.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
 import 'styles.dart';
@@ -37,7 +38,7 @@ class SeatPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
+    final colors = paperTheme.colorScheme;
     final view = controller.view;
     final seat = controller.seatAt(position);
     final holder = controller.holders[seat];
@@ -78,11 +79,7 @@ class SeatPanel extends StatelessWidget {
           style: smallText,
         ),
       if (atTurn)
-        Text(
-          l10n.atTurn,
-          key: Key('seat-$seat-turn'),
-          style: strongText.copyWith(color: colors.primary),
-        ),
+        Text(l10n.atTurn, key: Key('seat-$seat-turn'), style: strongText),
     ];
     final information = holder is BotHolder
         ? Text(
@@ -95,51 +92,53 @@ class SeatPanel extends StatelessWidget {
           )
         : null;
 
-    return Container(
-      key: Key('seat-$seat'),
-      margin: const EdgeInsets.all(2),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      clipBehavior: Clip.hardEdge,
-      decoration: BoxDecoration(
-        color: atTurn ? colors.primaryContainer : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: atTurn ? colors.primary : colors.outlineVariant,
-          width: atTurn ? 2 : 1,
+    return OnPaper(
+      child: Container(
+        key: Key('seat-$seat'),
+        margin: const EdgeInsets.all(2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        clipBehavior: Clip.hardEdge,
+        decoration: BoxDecoration(
+          color: atTurn ? colors.primaryContainer : colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(
+            color: atTurn ? colors.primary : colors.outlineVariant,
+            width: atTurn ? 2 : 1,
+          ),
         ),
-      ),
-      child: wide
-          ? SingleChildScrollView(
-              physics: const NeverScrollableScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: information == null
-                    ? [Wrap(spacing: 10, children: facts)]
-                    : [
-                        // One line each, so that the information stays
-                        // inside the panel.
-                        _OneLine(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 10,
-                            children: facts,
+        child: wide
+            ? SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: information == null
+                      ? [Wrap(spacing: 10, children: facts)]
+                      : [
+                          // One line each, so that the information stays
+                          // inside the panel.
+                          _OneLine(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 10,
+                              children: facts,
+                            ),
                           ),
-                        ),
-                        _OneLine(child: information),
-                      ],
+                          _OneLine(child: information),
+                        ],
+                ),
+              )
+            : SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    facts.first,
+                    ?information,
+                    Wrap(spacing: 10, children: facts.sublist(1)),
+                  ],
+                ),
               ),
-            )
-          : SingleChildScrollView(
-              physics: const NeverScrollableScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  facts.first,
-                  ?information,
-                  Wrap(spacing: 10, children: facts.sublist(1)),
-                ],
-              ),
-            ),
+      ),
     );
   }
 }

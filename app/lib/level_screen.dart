@@ -3,6 +3,7 @@ import 'package:tichu_bots/tichu_bots.dart' show InformationAccess;
 
 import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
+import 'look.dart';
 import 'match/texts.dart';
 import 'solo.dart';
 
@@ -112,88 +113,94 @@ class _LevelScreenState extends State<LevelScreen> {
       maxScaleFactor: 1.15,
       child: Scaffold(
         key: const Key('level-screen'),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.levelTitle,
-                        key: const Key('level-title'),
-                        style: theme.textTheme.titleMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _TargetPoints(
-                      points: _targetPoints,
-                      onChoose: (points) =>
-                          setState(() => _targetPoints = points),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: Wood(
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      for (var index = 0; index < levels.length; index++) ...[
-                        if (index > 0) const SizedBox(width: 8),
-                        Expanded(
-                          child: _LevelCard(
-                            level: levels[index],
-                            // The seats that have this level.
-                            chosen: [
-                              for (final chosen in _chosen) chosen == index,
-                            ],
-                            showInformation: !allSeatView,
-                            onChoose: (seatIndex) => _choose(seatIndex, index),
-                            onDeals: (deals) => _limit(index, deals: deals),
-                            onBudget: (budget) => _limit(index, budget: budget),
-                          ),
+                      Expanded(
+                        child: Text(
+                          l10n.levelTitle,
+                          key: const Key('level-title'),
+                          style: theme.textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 8),
+                      _TargetPoints(
+                        points: _targetPoints,
+                        onChoose: (points) =>
+                            setState(() => _targetPoints = points),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: allSeatView
-                          ? Text(
-                              l10n.levelAllSeatView,
-                              key: const Key('level-information'),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var index = 0; index < levels.length; index++) ...[
+                          if (index > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: OnPaper(
+                              child: _LevelCard(
+                                level: levels[index],
+                                // The seats that have this level.
+                                chosen: [
+                                  for (final chosen in _chosen) chosen == index,
+                                ],
+                                showInformation: !allSeatView,
+                                onChoose: (seatIndex) =>
+                                    _choose(seatIndex, index),
+                                onDeals: (deals) => _limit(index, deals: deals),
+                                onBudget: (budget) =>
+                                    _limit(index, budget: budget),
                               ),
-                            )
-                          : const SizedBox.shrink(),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    // Little room around "Back": on a small phone the line
-                    // on the left then fits in one line, also in German.
-                    TextButton(
-                      key: const Key('level-back'),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: allSeatView
+                            ? Text(
+                                l10n.levelAllSeatView,
+                                key: const Key('level-information'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text(l10n.levelBack),
-                    ),
-                    const SizedBox(width: 4),
-                    FilledButton(
-                      key: const Key('level-start'),
-                      onPressed: _start,
-                      child: Text(l10n.levelStart),
-                    ),
-                  ],
-                ),
-              ],
+                      // Little room around "Back": on a small phone the line
+                      // on the left then fits in one line, also in German.
+                      TextButton(
+                        key: const Key('level-back'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(l10n.levelBack),
+                      ),
+                      const SizedBox(width: 4),
+                      FilledButton(
+                        key: const Key('level-start'),
+                        onPressed: _start,
+                        child: Text(l10n.levelStart),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -303,7 +310,7 @@ class _LevelCard extends StatelessWidget {
       color: marked ? scheme.primaryContainer : scheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(4),
         side: BorderSide(
           color: marked ? scheme.primary : scheme.outlineVariant,
           width: marked ? 2 : 1,

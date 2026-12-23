@@ -5,6 +5,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart' show GameSession;
 
 import '../l10n/app_localizations.dart';
+import '../look.dart';
 import 'card_face.dart';
 import 'hand_row.dart';
 import 'match_controller.dart';
@@ -70,111 +71,108 @@ class _MatchScreenState extends State<MatchScreen> {
 
   /// True for the lower reading, false for the higher one, null when the
   /// player closed the question.
-  Future<bool?> _askPhoenix(PlayChoice choice) => showDialog<bool>(
-    context: context,
-    builder: (context) {
-      final l10n = AppLocalizations.of(context);
-      return AlertDialog(
-        title: Text(l10n.phoenixTitle),
-        actions: [
-          OutlinedButton(
-            key: const Key('phoenix-lower'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              l10n.phoenixAs(rankText(l10n, choice.lowerPhoenixRank!)),
-            ),
+  Future<bool?> _askPhoenix(PlayChoice choice) => showPaper<bool>(context, (
+    context,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.phoenixTitle),
+      actions: [
+        OutlinedButton(
+          key: const Key('phoenix-lower'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(l10n.phoenixAs(rankText(l10n, choice.lowerPhoenixRank!))),
+        ),
+        // The higher reading is the default (rules: the higher reading
+        // counts when the player names none).
+        FilledButton(
+          key: const Key('phoenix-higher'),
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(
+            l10n.phoenixAs(rankText(l10n, choice.higherPhoenixRank!)),
           ),
-          // The higher reading is the default (rules: the higher reading
-          // counts when the player names none).
-          FilledButton(
-            key: const Key('phoenix-higher'),
-            autofocus: true,
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(
-              l10n.phoenixAs(rankText(l10n, choice.higherPhoenixRank!)),
-            ),
-          ),
-        ],
-      );
-    },
-  );
+        ),
+      ],
+    );
+  });
 
   static const int _noWish = 0;
 
   /// The wished rank, [_noWish], or null when the player closed the
   /// question.
-  Future<int?> _askWish() => showDialog<int>(
-    context: context,
-    builder: (context) {
-      final l10n = AppLocalizations.of(context);
-      return AlertDialog(
-        // A phone in landscape is low: the dialog uses most of its height,
-        // and the 13 ranks lie in 2 rows.
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        title: Text(l10n.wishTitle),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (var rank = 2; rank <= Card.aceRank; rank++)
-                  SizedBox(
-                    width: 54,
-                    child: OutlinedButton(
-                      key: Key('wish-$rank'),
-                      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
-                      onPressed: () => Navigator.of(context).pop(rank),
-                      child: Text(rankText(l10n, rank)),
-                    ),
+  Future<int?> _askWish() => showPaper<int>(context, (context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      // A phone in landscape is low: the dialog uses most of its height,
+      // and the 13 ranks lie in 2 rows.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      title: Text(l10n.wishTitle),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var rank = 2; rank <= Card.aceRank; rank++)
+                SizedBox(
+                  width: 54,
+                  child: OutlinedButton(
+                    key: Key('wish-$rank'),
+                    style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () => Navigator.of(context).pop(rank),
+                    child: Text(rankText(l10n, rank)),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
-        actions: [
-          FilledButton(
-            key: const Key('wish-none'),
-            onPressed: () => Navigator.of(context).pop(_noWish),
-            child: Text(l10n.noWish),
-          ),
-        ],
-      );
-    },
-  );
+      ),
+      actions: [
+        FilledButton(
+          key: const Key('wish-none'),
+          onPressed: () => Navigator.of(context).pop(_noWish),
+          child: Text(l10n.noWish),
+        ),
+      ],
+    );
+  });
 
   @override
   Widget build(BuildContext context) {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: Scaffold(
-        body: SafeArea(
-          child: ListenableBuilder(
-            listenable: _controller,
-            builder: (context, _) {
-              final phase = _controller.view.phase;
-              final ended = phase == Phase.roundEnd || phase == Phase.matchEnd;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _ScoreLine(controller: _controller, onLeave: _leave),
-                  if (ended)
-                    Expanded(
-                      child: ResultView(
-                        controller: _controller,
-                        onHome: _leave,
-                      ),
-                    )
-                  else ...[
-                    Expanded(child: _TableArea(controller: _controller)),
-                    _MessageLine(controller: _controller),
-                    _ActionBar(controller: _controller, onPlay: _play),
-                    HandRow(controller: _controller),
+        body: Wood(
+          child: SafeArea(
+            child: ListenableBuilder(
+              listenable: _controller,
+              builder: (context, _) {
+                final phase = _controller.view.phase;
+                final ended =
+                    phase == Phase.roundEnd || phase == Phase.matchEnd;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _ScoreLine(controller: _controller, onLeave: _leave),
+                    if (ended)
+                      Expanded(
+                        child: ResultView(
+                          controller: _controller,
+                          onHome: _leave,
+                        ),
+                      )
+                    else ...[
+                      Expanded(child: _TableArea(controller: _controller)),
+                      _MessageLine(controller: _controller),
+                      _ActionBar(controller: _controller, onPlay: _play),
+                      HandRow(controller: _controller),
+                    ],
                   ],
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -421,7 +419,7 @@ class _ActionBar extends StatelessWidget {
         OutlinedButton(
           key: const Key('call-tichu'),
           onPressed: unlessSending(controller.callTichu),
-          child: Text(l10n.callTichuButton),
+          child: Text(l10n.callTichuButton, style: brushLabel),
         ),
     ];
     switch (failure == null ? view.phase : null) {
@@ -436,7 +434,7 @@ class _ActionBar extends StatelessWidget {
                 onPressed: unlessSending(
                   () => controller.decideGrandTichu(true),
                 ),
-                child: Text(l10n.grandTichuYes),
+                child: Text(l10n.grandTichuYes, style: brushLabel),
               ),
             )
             ..add(
