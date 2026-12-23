@@ -51,15 +51,15 @@ This is the first story of the epic that needs real phones. Nothing of the Bluet
 | E03-REQ-37 | A frame that is cut, doubled or from the middle of a message | The receiver reports a broken link for that peer and gives no wrong message to the table | Unit test |
 | E03-REQ-31 | The transport on a fake of the Bluetooth plugin: a joiner connects, both sides send, the joiner leaves | The events and messages of the link interface, as the in-memory link gives them in story 1 | Unit test with a fake plugin |
 | E03-REQ-31, INV-4 | A host and 2 joiners on the fake plugin play a match with the table host and table joiner of story 2 | Every game session shows the state version of the host after each move | Unit test with a fake plugin |
-| E03-REQ-32 | 2 hosts advertise; a joiner looks for tables | The list has both tables with the names of their host players; a table that stops advertising leaves the list | Unit test with a fake plugin |
+| E03-REQ-32 | 2 hosts advertise; a joiner looks for tables | The list has both tables with the names of their host players, each cut to the 8 bytes that an advertisement holds | Unit test with a fake plugin |
 | E03-REQ-33 | The fake plugin breaks the connection of a joiner; later the host is in range again | The joiner end gives "peer disconnected", tries again until it is connected and gives "peer connected"; after `close` it tries no more | Unit test with a fake plugin and a test timer |
 | E03-REQ-34 | A phone opens or joins a table in the link test; then it leaves | The screen lock is off while the phone is at the table and on again after | Widget test with a fake of the wake lock |
 | E03-REQ-35 | The link test on the fake plugin: one host, 2 joiners, a bot at every seat, target 250 points | The match reaches its end on all 3; the log names the end and the score | Widget or unit test |
 | E03-REQ-36 | The same run | The log has a line for each connect with its time, for each table snapshot with its size in bytes and its delay, and for each drop and rejoin; "Copy log" gives the whole log | Unit test with a fixed clock |
 | INV-3 | The release APK of CI | No INTERNET permission; the Bluetooth permissions are there | CI step |
-| E03-REQ-38, H1 | Q: iPhone as host and Android as joiner play a link-test match; 20 connects; the roles swapped | The match ends on both phones with the same score; 20 of 20 connects in each direction | Q on 2 phones, log pasted into the thread |
+| E03-REQ-38, H1 | Q: iPhone as host and Android as joiner play a short link-test match (target 250 points); then "Reconnect 20 times" on the joiner; the roles swapped | The match ends on both phones with the same score; 20 of 20 reconnects give the seat back, in each direction | Q on 2 phones, log pasted into the thread |
 | E03-REQ-38, H2 | The same run | Median time from "join" to "seated" under 10 s | Q, from the log |
-| E03-REQ-38, H3 | One host and 2 joiners play link-test matches for 60 minutes, with each device as host | Every match ends; every drop recovers by itself within 15 s | Q, from the log |
+| E03-REQ-38, H3 | One host and 2 joiners play a long link-test match (target 5,000 points) for 60 minutes, with each device as host | The log shows no session that lost the table; every drop recovers by itself within 15 s | Q, from the log |
 | E03-REQ-38, H4 | A joiner turns Bluetooth off for 10 s and on; a joiner walks out of range and back | The joiner has its seat back within 15 s each time | Q, from the log |
 | E03-REQ-38, H6 | The same as H3 with 3 joiners | Same as H3 | Q, when a fourth device is there |
 | E03-REQ-36, AD-8 | The logs of the H3 run | The largest table snapshot in bytes and the longest delay are known; a delay above 1 s leads to packed bytes in this story | Q's log, read by the builder |
@@ -80,6 +80,8 @@ Verify: Q installs the build on an iPhone and an Android phone, runs the link te
 - Question for Q: which devices run the gate. An iPhone needs a build from the Mac (free account: the install lasts 7 days). 2 Android phones can run everything except the mixed table of H1.
 - Assumption: in the link test a bot plays every seat, also the seats of the host player and of the joiners: the bot of a joiner runs on the phone of the joiner and sends its moves as proposals. So the test has the traffic of a real match and needs no player.
 - Assumption: the delay of a table snapshot is measured on the host: the time from the send of a snapshot to a short receipt of the joiner. The receipt is a message of the link test and not of the table protocol.
+- Assumption: the list of tables shows the first 8 bytes of the name of the host player, because a Bluetooth advertisement has no room for more next to the service id. The full name comes with the seating after the join. A table that is gone stays in the list until the player looks again.
+- Assumption: one table plays one match. The link test has 2 lengths: 250 points for a short match and 5,000 points for the hour of H3. The bots move about once a second, like the bots of a solo match.
 - Assumption: H5 (screen lock and background) has no pass mark. The log of the link test shows what happens, and Q notes it.
 - Assumption: the Mac is no test device of this story. The app has no macOS build; H3 runs with phones.
 - From the review of story 2: the drop gate of CI never plays a rejoin while a message is on its way. The H3 and H4 runs do. A fault there gets a test over the in-memory link first.
