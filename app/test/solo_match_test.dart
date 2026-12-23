@@ -276,7 +276,7 @@ void main() {
     expect(session.view.view.phase, Phase.dragonGift);
     expect(textOf(tester, 'prompt'), 'Who gets the Dragon trick? 40 points');
     await tester.tap(byKey('dragon-3'));
-    await tester.pump();
+    await trickGoes(tester);
     expect(session.view.view.phase, Phase.playing);
     expect(session.view.view.won[3], parseCards('Mah 5j Kj Dra'));
     // The trick is finished: no play lies on the table, the line says who

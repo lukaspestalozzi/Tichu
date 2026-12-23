@@ -10,6 +10,7 @@ import 'match_controller.dart';
 import 'styles.dart';
 import 'table_layout.dart';
 import 'texts.dart';
+import 'trick_on_table.dart';
 import 'trick_pile.dart';
 
 /// The big moments of a match: a Tichu call (E05-REQ-32) and a bomb
@@ -18,14 +19,21 @@ import 'trick_pile.dart';
 /// A moment is what changed from one view to the next: a match that
 /// resumes shows none.
 class Moments extends ChangeNotifier {
-  Moments(this._controller) : _before = _controller.view {
-    _controller.addListener(_onView);
+  Moments(this._controller, this._trick) : _before = _controller.view {
+    _trickId = _trick.id;
+    _plays = _trick.plays.length;
+    _trick.addListener(_onTable);
   }
 
   static const Duration duration = Duration(milliseconds: 1500);
 
   final MatchController _controller;
+  final TrickOnTable _trick;
   SeatView _before;
+
+  /// The trick on the table and the number of its plays, as they were.
+  late int _trickId;
+  late int _plays;
 
   /// The calls that did not show yet, and the one on the screen, first.
   final List<({int seat, TichuCall call})> _calls = [];
@@ -37,20 +45,21 @@ class Moments extends ChangeNotifier {
   ({int seat, TichuCall call})? get call =>
       _callTimer == null ? null : _calls.first;
 
-  /// The index of the bomb in the open trick, or null.
+  /// The index of the bomb in the trick on the table, or null.
   int? get bomb => _bomb;
 
   /// The place on the screen of the seat that played the [bomb], or null.
-  int? get bombPosition => _bomb == null
-      ? null
-      : _controller.positionOf(_controller.view.trick[_bomb!].seat);
+  int? get bombPosition =>
+      _bomb == null ? null : _controller.positionOf(_trick.plays[_bomb!].seat);
 
-  void _onView() {
+  void _onTable() {
     final view = _controller.view;
     final before = _before;
     _before = view;
-    if (view.phase == Phase.roundEnd || view.phase == Phase.matchEnd) {
+    final ended = view.phase == Phase.roundEnd || view.phase == Phase.matchEnd;
+    if (ended && !_trick.isBusy) {
       _clear();
+      notifyListeners();
       return;
     }
     if (view.roundIndex == before.roundIndex) {
@@ -62,16 +71,15 @@ class Moments extends ChangeNotifier {
       }
     }
 
+    final plays = _trick.plays;
     final sameTrick =
-        view.roundIndex == before.roundIndex &&
-        view.tricks.length == before.tricks.length;
-    if (!sameTrick) _endBomb();
-    for (
-      var i = sameTrick ? before.trick.length : 0;
-      i < view.trick.length;
-      i++
-    ) {
-      if (!view.trick[i].combination.isBomb) continue;
+        view.roundIndex == before.roundIndex && _trick.id == _trickId;
+    if (!sameTrick || plays.isEmpty) _endBomb();
+    final known = sameTrick ? _plays : 0;
+    _trickId = _trick.id;
+    _plays = plays.length;
+    for (var i = known; i < plays.length; i++) {
+      if (!plays[i].combination.isBomb) continue;
       _bomb = i;
       _bombTimer?.cancel();
       _bombTimer = Timer(duration, () {
@@ -123,7 +131,7 @@ class Moments extends ChangeNotifier {
   @override
   void dispose() {
     _clear();
-    _controller.removeListener(_onView);
+    _trick.removeListener(_onTable);
     super.dispose();
   }
 }
@@ -197,14 +205,16 @@ class BombMoment extends StatelessWidget {
   const BombMoment({
     super.key,
     required this.controller,
+    required this.trick,
     required this.layout,
     required this.index,
   });
 
   final MatchController controller;
+  final TrickOnTable trick;
   final TableLayout layout;
 
-  /// The bomb in the open trick.
+  /// The bomb in the trick.
   final int index;
 
   @override
@@ -220,8 +230,8 @@ class BombMoment extends StatelessWidget {
     painter.dispose();
     final centre = bombCentre(
       layout,
-      controller.positionOf(controller.view.trick[index].seat),
-      placeTrick(controller, layout)[index].bounds,
+      controller.positionOf(trick.plays[index].seat),
+      placeTrick(controller, trick, layout)[index].bounds,
       size,
     );
     return Positioned(

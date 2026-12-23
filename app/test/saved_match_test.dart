@@ -759,7 +759,7 @@ void main() {
     // ends the match, and the result names the levels.
     await tapHandCard(tester, 'As');
     await tester.tap(byKey('play'));
-    await tester.pump();
+    await trickGoes(tester);
     expect(textOf(tester, 'winner'), 'Your team wins the match');
     expect(
       textOf(tester, 'bot-levels'),
@@ -903,7 +903,7 @@ void main() {
 
     await tapHandCard(tester, 'As');
     await tester.tap(byKey('play'));
-    await tester.pump();
+    await trickGoes(tester);
     expect(sessions.last.view.view.phase, Phase.matchEnd);
     expect(textOf(tester, 'winner'), 'Your team wins the match');
     expect(
@@ -964,7 +964,7 @@ void main() {
     // The last play: a double victory, and the match is over.
     await tapHandCard(tester, 'As');
     await tester.tap(byKey('play'));
-    await tester.pump();
+    await trickGoes(tester);
     expect(session.view.stateVersion, 418);
     expect(session.view.view.phase, Phase.matchEnd);
     expect(session.view.view.totals, [320, 80]);
