@@ -9,12 +9,6 @@ import 'package:tichu_engine/tichu_engine.dart';
 import 'support.dart';
 
 /// The cards of the hand that the player has selected.
-/// Matches a rectangle that holds [point].
-Matcher rectContains(Offset point) => predicate<Rect>(
-  (rect) => rect.contains(point),
-  'a rectangle that holds $point',
-);
-
 List<String> raisedCards(WidgetTester tester) => [
   for (final card in handCards(tester))
     if (isRaised(tester, card)) card,
@@ -41,210 +35,144 @@ Set<String> overviewCards(WidgetTester tester, OverviewStatus status) => {
     if (overviewStatus(tester, '$card') == status) '$card',
 };
 
+/// Matches a rectangle that holds [point].
+Matcher rectContains(Offset point) => predicate<Rect>(
+  (rect) => rect.contains(point),
+  'a rectangle that holds $point',
+);
+
 void main() {
-  group('E01-REQ-42 plays at the seats', () {
-    // Seat 1 leads the 5, seat 2 plays the 7, seat 3 the 9, the player
-    // passes, seat 1 plays the Jack and seat 2 passes. Seat 3 is at turn.
-    SeatView openTrick() => seatView(
-      hand: '2j 9j Kp',
-      turn: 3,
-      trick: [
-        trickPlay(1, '5s'),
-        trickPlay(2, '7p'),
-        trickPlay(3, '9s'),
-        trickPlay(1, 'Js'),
-      ],
-      passes: [2],
-      cardCounts: [3, 12, 13, 13],
-    );
-
-    testWidgets('the last play of each seat lies in front of that seat, the '
-        'highest play is marked, and "passed" shows at the seat that '
-        'passed', (tester) async {
-      await pumpMatch(tester, openTrick());
-
-      // Seat 1 played twice: only its last play shows, as the top play.
-      expect(playAtSeat(tester, 1), ['Js']);
-      expect(isTopPlay(tester, 1), isTrue);
-      expect(isFadedPlay(tester, 1), isFalse);
-      // The play of seat 3 lies under the top play: faded, with no mark.
-      expect(playAtSeat(tester, 3), ['9s']);
-      expect(isTopPlay(tester, 3), isFalse);
-      expect(isFadedPlay(tester, 3), isTrue);
-      // One play has the mark, and no other.
-      expect(byKey('top-play'), findsOneWidget);
-      // Seat 2 passed since its play: "passed" on its 7, which stays.
-      expect(playAtSeat(tester, 2), ['7p']);
-      expect(isFadedPlay(tester, 2), isTrue);
-      expect(textOf(tester, 'passed-seat-2'), 'passed');
-      // The pass of the player was before the top play: it is over.
-      expect(playAtSeat(tester, 0), isNull);
-      expect(byKey('passed-seat-0'), findsNothing);
-      expect(byKey('passed-seat-1'), findsNothing);
-      expect(byKey('passed-seat-3'), findsNothing);
-
-      // The cards of the trick that show are these 3 and no other: the 5
-      // of seat 1 lies under its Jack.
-      final hand = handCards(tester).toSet();
-      final faces = tester.widgetList<CardFace>(find.byType(CardFace));
-      expect({for (final face in faces) '${face.card}'}.difference(hand), {
-        'Js',
-        '9s',
-        '7p',
-      });
-
-      // Each one lies at its own seat: seat 3 on the left, seat 2 at the
-      // top and seat 1 on the right.
-      expect(nearestSeat(tester, 'play-seat-3'), 3);
-      expect(nearestSeat(tester, 'passed-seat-2'), 2);
-      expect(nearestSeat(tester, 'play-seat-1'), 1);
-      final left = tester.getRect(byKey('play-seat-3'));
-      final top = tester.getRect(byKey('passed-seat-2'));
-      final right = tester.getRect(byKey('play-seat-1'));
-      expect(
-        left.left,
-        greaterThanOrEqualTo(tester.getRect(byKey('seat-3')).right),
-      );
-      expect(
-        top.top,
-        greaterThanOrEqualTo(tester.getRect(byKey('seat-2')).bottom),
-      );
-      expect(
-        right.right,
-        lessThanOrEqualTo(tester.getRect(byKey('seat-1')).left),
-      );
-      expect(left.right, lessThan(top.left));
-      expect(top.right, lessThan(right.left));
-      // All of it is above the hand of the player.
-      final hands = tester.getRect(byKey('hand'));
-      for (final rect in [left, top, right]) {
-        expect(rect.bottom, lessThanOrEqualTo(hands.top));
-      }
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the cards of a seat stay in front of it for the whole '
-        'trick: a seat that passes keeps its last play, with "passed" on '
-        'it only until the next play', (tester) async {
-      // Seat 1 leads the 5, seat 2 plays the 7, seat 3 the 9. The player
-      // and seat 1 pass.
+  group('E05-REQ-25 the whole trick', () {
+    testWidgets('every play of the trick shows, the play to beat on top; '
+        '"passes" shows at the seat that passed until the next play', (
+      tester,
+    ) async {
+      // Seat 1 leads the 5, seat 2 plays the 7, seat 3 the 9, the player
+      // passes, seat 1 plays the Jack and seat 2 passes.
       final plays = [
         trickPlay(1, '5s'),
         trickPlay(2, '7p'),
         trickPlay(3, '9s'),
+        trickPlay(1, 'Js'),
       ];
       final session = await pumpMatch(
         tester,
         seatView(
           hand: '2j 9j Kp',
-          turn: 2,
+          turn: 3,
           trick: plays,
-          passes: [0, 1],
-          cardCounts: [3, 13, 13, 13],
+          passes: [2],
+          cardCounts: [3, 12, 13, 13],
         ),
       );
-      expect(cardsIn(tester, 'play-seat-1'), ['5s']);
-      expect(textOf(tester, 'passed-seat-1'), 'passed');
-      expect(
-        tester.getRect(byKey('play-seat-1')),
-        rectContains(tester.getCenter(byKey('passed-seat-1'))),
-      );
-      // The player has no play in this trick: only the word.
-      expect(byKey('play-seat-0'), findsNothing);
-      expect(textOf(tester, 'passed-seat-0'), 'passed');
+      List<(int, String, bool)> table() => [
+        for (final play in pilePlays(tester))
+          (play.seat, play.cards.join(' '), play.isTop),
+      ];
+      expect(table(), [
+        (1, '5s', false),
+        (2, '7p', false),
+        (3, '9s', false),
+        (1, 'Js', true),
+      ]);
+      expect(textOf(tester, 'passed-seat-2'), 'passes');
+      for (final seat in [0, 1, 3]) {
+        expect(byKey('passed-seat-$seat'), findsNothing);
+      }
+      // Seat 3 on the left, seat 2 at the top and seat 1 on the right.
+      final [right, top, left, highest] = [
+        for (var i = 0; i < plays.length; i++)
+          tester.getCenter(byKey('trick-play-$i')),
+      ];
+      expect(left.dx, lessThan(highest.dx));
+      expect(right.dx, greaterThan(highest.dx));
+      expect(top.dy, lessThan(highest.dy));
 
-      // Seat 2 plays the Jack: every seat may play again. The 5 of seat 1
-      // still lies in front of it.
+      // Seat 3 plays the Ace: every seat may play again.
       session.publish(
         sessionView(
           seatView(
             hand: '2j 9j Kp',
-            turn: 3,
-            trick: [...plays, trickPlay(2, 'Js')],
-            cardCounts: [3, 13, 12, 13],
+            turn: 0,
+            trick: [...plays, trickPlay(3, 'As')],
+            cardCounts: [3, 12, 13, 12],
           ),
         ),
       );
       await tester.pump();
-      expect(cardsIn(tester, 'play-seat-1'), ['5s']);
-      expect(byKey('passed-seat-1'), findsNothing);
-      expect(byKey('passed-seat-0'), findsNothing);
-      expect(cardsIn(tester, 'play-seat-2'), ['Js']);
+      expect(table().skip(3), [(1, 'Js', false), (3, 'As', true)]);
+      expect(byKey('passed-seat-2'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the play of the player lies above the hand, at the panel '
-        'of the player', (tester) async {
-      final session = await pumpMatch(
+    testWidgets('a beaten play of the player lies between the play to beat '
+        'and the hand', (tester) async {
+      await pumpMatch(
         tester,
         seatView(
           hand: '2j 3s Kp',
+          turn: 3,
+          trick: [
+            trickPlay(3, '5s 5j'),
+            trickPlay(0, '9j 9s'),
+            trickPlay(1, 'Qj Qs'),
+          ],
+          passes: [2, 0],
+          cardCounts: [3, 12, 14, 12],
+        ),
+      );
+      final own = tester.getRect(byKey('trick-play-1'));
+      expect(
+        own.center.dy,
+        greaterThan(tester.getCenter(byKey('trick-play-2')).dy),
+      );
+      expect(own.bottom, lessThan(tester.getRect(byKey('hand')).top));
+      expect(textOf(tester, 'passed-seat-0'), 'passes');
+    });
+
+    testWidgets('E05-REQ-28: the points of all cards in the trick', (
+      tester,
+    ) async {
+      final session = await pumpMatch(
+        tester,
+        seatView(
+          hand: '2j 3s',
+          turn: 0,
+          trick: [trickPlay(2, '5s 5j'), trickPlay(3, 'Kj Ks')],
+        ),
+      );
+      expect(textOf(tester, 'trick-points'), '30 points');
+      session.publish(sessionView(seatView(hand: '2j 3s', turn: 0)));
+      await tester.pump();
+      expect(byKey('trick-points'), findsNothing);
+    });
+
+    testWidgets('E05-REQ-26: the won tricks lie at the seat that took them', (
+      tester,
+    ) async {
+      await pumpMatch(
+        tester,
+        seatView(
+          hand: '2j 3s',
           turn: 1,
-          trick: [trickPlay(3, '5s 5j'), trickPlay(0, '9j 9s')],
-          cardCounts: [3, 14, 14, 12],
+          calls: [
+            TichuCall.tichu,
+            TichuCall.none,
+            TichuCall.none,
+            TichuCall.none,
+          ],
+          tricks: [
+            finishedTrick([trickPlay(1, 'As')]),
+            finishedTrick([trickPlay(1, 'Kj')]),
+            // The Dragon trick goes to the seat that got it.
+            finishedTrick([trickPlay(0, 'Dra')], takenBy: 3),
+          ],
         ),
       );
-      expect(playAtSeat(tester, 0), ['9j', '9s']);
-      expect(isTopPlay(tester, 0), isTrue);
-      expect(isFadedPlay(tester, 3), isTrue);
-      expect(nearestSeat(tester, 'play-seat-0'), 0);
-      expect(nearestSeat(tester, 'play-seat-3'), 3);
-      final own = tester.getRect(byKey('play-seat-0'));
-      expect(own.bottom, lessThanOrEqualTo(tester.getRect(byKey('hand')).top));
-      expect(
-        own.left,
-        greaterThanOrEqualTo(tester.getRect(byKey('seat-0')).right),
-      );
-      // The buttons keep their place beside the play.
-      expect(own.right, lessThanOrEqualTo(tester.getRect(byKey('pass')).left));
-      expect(byKey('play').hitTestable(), findsOneWidget);
-
-      // Seat 1 plays higher: the play of the player fades, the mark moves.
-      session.publish(
-        sessionView(
-          seatView(
-            hand: '2j 3s Kp',
-            turn: 2,
-            trick: [
-              trickPlay(3, '5s 5j'),
-              trickPlay(0, '9j 9s'),
-              trickPlay(1, 'Qj Qs'),
-            ],
-            cardCounts: [3, 12, 14, 12],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(isTopPlay(tester, 0), isFalse);
-      expect(isFadedPlay(tester, 0), isTrue);
-      expect(isTopPlay(tester, 1), isTrue);
-      expect(byKey('top-play'), findsOneWidget);
-
-      // The player passes: "passed" on the pair, which stays.
-      session.publish(
-        sessionView(
-          seatView(
-            hand: '2j 3s Kp',
-            turn: 3,
-            trick: [
-              trickPlay(3, '5s 5j'),
-              trickPlay(0, '9j 9s'),
-              trickPlay(1, 'Qj Qs'),
-            ],
-            passes: [2, 0],
-            cardCounts: [3, 12, 14, 12],
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(playAtSeat(tester, 0), ['9j', '9s']);
-      expect(textOf(tester, 'passed-seat-0'), 'passed');
-      expect(textOf(tester, 'passed-seat-2'), 'passed');
-      expect(nearestSeat(tester, 'passed-seat-0'), 0);
-      expect(
-        tester.getRect(byKey('passed-seat-0')).bottom,
-        lessThanOrEqualTo(tester.getRect(byKey('hand')).top),
-      );
-      expect(tester.takeException(), isNull);
+      expect(labelOf(tester, 'won-1'), '2 tricks won');
+      expect(labelOf(tester, 'won-3'), '1 trick won');
+      expect(byKey('won-0'), findsNothing);
+      expect(byKey('won-2'), findsNothing);
     });
 
     testWidgets('a Dragon trick that waits for its gift still lies at the '
@@ -263,9 +191,8 @@ void main() {
       );
       expect(playAtSeat(tester, 2), ['Dra']);
       expect(isTopPlay(tester, 2), isTrue);
-      expect(nearestSeat(tester, 'play-seat-2'), 2);
       for (final seat in [3, 0, 1]) {
-        expect(textOf(tester, 'passed-seat-$seat'), 'gepasst');
+        expect(textOf(tester, 'passed-seat-$seat'), 'passt');
       }
 
       session.publish(
@@ -288,7 +215,6 @@ void main() {
         expect(playAtSeat(tester, seat), isNull);
         expect(byKey('passed-seat-$seat'), findsNothing);
       }
-      expect(byKey('top-play'), findsNothing);
       expect(textOf(tester, 'after-trick'), 'Drachenstich: Partner → Rechts');
     });
 
@@ -312,9 +238,6 @@ void main() {
       // The Phoenix as the 9, at the upper end.
       expect(playAtSeat(tester, 3), ['4j', '5j', '6r', '7j', '8j', 'Phx']);
       expect(isTopPlay(tester, 3), isTrue);
-      for (final seat in [1, 2, 3]) {
-        expect(nearestSeat(tester, 'play-seat-$seat'), seat);
-      }
       expect(tester.takeException(), isNull);
     });
 
@@ -360,39 +283,6 @@ void main() {
       ]);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('a 10 under the next card of a tight play keeps both of its '
-        'digits in view', (tester) async {
-      await tester.runAsync(loadPhoneFont);
-      await pumpMatch(
-        tester,
-        seatView(
-          hand: '2j 3s',
-          turn: 0,
-          trick: [trickPlay(3, 'Mah 2j 3s 4p 5r 6j 7s 8p 9r Tj Js Qp Kr Aj')],
-          cardCounts: [2, 9, 9, 0],
-          finishOrder: [3],
-        ),
-        size: const Size(568, 320),
-      );
-      final play = byKey('play-seat-3');
-      Finder faceOf(String rank) => find.descendant(
-        of: play,
-        matching: find.widgetWithText(CardFace, rank),
-      );
-      final ten = find.descendant(of: faceOf('10'), matching: find.text('10'));
-      final jack = tester.getRect(faceOf('J'));
-      expect(tester.getRect(faceOf('10')).right, greaterThan(jack.left));
-      expect(tester.getRect(ten).right, lessThanOrEqualTo(jack.left));
-      // The last card of the play has nothing on it: its rank is not
-      // shrunk.
-      final ace = find.descendant(of: faceOf('A'), matching: find.text('A'));
-      expect(
-        tester.getRect(ace).height,
-        greaterThan(tester.getRect(ten).height),
-      );
-      expect(tester.takeException(), isNull);
-    });
   });
 
   group('E01-REQ-43 memory helper', () {
@@ -423,7 +313,7 @@ void main() {
         'the tricks of the round in order, each play with its seat and '
         'cards and the seat that took the trick', (tester) async {
       await pumpMatch(tester, withTricks(count: 2));
-      expect(tricksButtonText(tester), 'Tricks: 2');
+      expect(tricksButtonText(tester), 'Tricks');
       expect(byKey('tricks-panel'), findsNothing);
       await openHelper(tester);
       expect(find.text('Memory helper'), findsOneWidget);
@@ -546,7 +436,7 @@ void main() {
     testWidgets('with no finished trick the helper says so, and the cards '
         'of the open trick are marked', (tester) async {
       await pumpMatch(tester, withTricks(count: 0));
-      expect(tricksButtonText(tester), 'Tricks: 0');
+      expect(tricksButtonText(tester), 'Tricks');
       await openHelper(tester);
       expect(
         textOf(tester, 'tricks-empty'),
@@ -605,7 +495,7 @@ void main() {
       expect(byKey('tricks-panel'), findsNothing);
       expect(find.byType(MatchScreen), findsOneWidget);
       expect(handCards(tester), ['2j', '3s', 'Kp', 'Phx']);
-      expect(tricksButtonText(tester), 'Tricks: 3');
+      expect(tricksButtonText(tester), 'Tricks');
       expect(session.sent, isEmpty);
       expect(session.disposed, isFalse);
 
@@ -691,7 +581,7 @@ void main() {
         ),
       );
       expect(byKey('result'), findsOneWidget);
-      expect(tricksButtonText(tester), 'Tricks: 3');
+      expect(tricksButtonText(tester), 'Tricks');
       await openHelper(tester);
       for (final row in [1, 2, 3]) {
         expect(byKey('trick-row-$row'), findsOneWidget);
@@ -702,7 +592,7 @@ void main() {
 
     testWidgets('German texts (INV-7)', (tester) async {
       await pumpMatch(tester, withTricks(), locale: const Locale('de'));
-      expect(tricksButtonText(tester), 'Stiche: 3');
+      expect(tricksButtonText(tester), 'Stiche');
       await openHelper(tester);
       expect(find.text('Merkhilfe'), findsOneWidget);
       expect(find.text('Schliessen'), findsOneWidget);
@@ -952,8 +842,9 @@ void main() {
       expect(raisedCards(tester), ['9j']);
       expect(dimCards(tester), isEmpty);
 
-      // "Pass" is not the marked button while the player cannot pass.
-      expect(tester.widget(byKey('pass')), isA<OutlinedButton>());
+      // The turn of another seat: no "Pass" and no "Play".
+      expect(byKey('pass'), findsNothing);
+      expect(byKey('play'), findsNothing);
 
       // The Dragon trick of another seat, and the end of a trick with
       // another seat at the lead.

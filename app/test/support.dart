@@ -8,6 +8,7 @@ import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/memory_helper.dart';
+import 'package:tichu_app/match/trick_pile.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -350,40 +351,49 @@ List<String> dimCards(WidgetTester tester) => [
     if (isDim(tester, card)) card,
 ];
 
-/// The cards of the play that lies in front of [seat], in the text form of
-/// the engine. Null when the seat shows no play.
+/// The plays of the open trick on the table, from the first to the play to
+/// beat.
+List<PilePlay> pilePlays(WidgetTester tester) =>
+    tester.widgetList<PilePlay>(find.byType(PilePlay)).toList();
+
+/// The cards of the last play of [seat] on the table, in the text form of
+/// the engine. Null when no play of the seat lies there.
 List<String>? playAtSeat(WidgetTester tester, int seat) {
-  final play = find.byKey(Key('play-seat-$seat'));
-  if (play.evaluate().isEmpty) return null;
-  return [
-    for (final face in tester.widgetList<CardFace>(
-      find.descendant(of: play, matching: find.byType(CardFace)),
-    ))
-      '${face.card}',
-  ];
+  final play = pilePlays(tester).where((play) => play.seat == seat).lastOrNull;
+  return play == null ? null : [for (final card in play.cards) '$card'];
 }
 
-/// True when the play in front of [seat] has the mark of the top play.
-bool isTopPlay(WidgetTester tester, int seat) => find
-    .descendant(
-      of: find.byKey(Key('play-seat-$seat')),
-      matching: find.byKey(const Key('top-play')),
-    )
-    .evaluate()
-    .isNotEmpty;
-
-/// True when the play in front of [seat] is faded: a play under the top
-/// play.
-bool isFadedPlay(WidgetTester tester, int seat) =>
-    tester.widget<Opacity>(find.byKey(Key('play-seat-$seat'))).opacity < 1;
+/// True when the last play of [seat] is the play to beat.
+bool isTopPlay(WidgetTester tester, int seat) =>
+    pilePlays(tester).lastWhere((play) => play.seat == seat).isTop;
 
 /// What the overview of the memory helper says about [card] (the text form
 /// of the engine): played, in the hand of the player, or plain.
 OverviewStatus overviewStatus(WidgetTester tester, String card) =>
     tester.widget<OverviewCard>(find.byKey(Key('overview-$card'))).status;
 
-/// The label of the button of the memory helper, with the number of
-/// finished tricks.
+/// What a screen reader says for the widget with [key], for example
+/// "1 card" for the small card back with a 1.
+String labelOf(WidgetTester tester, String key) => tester
+    .widget<Semantics>(
+      find
+          .descendant(
+            of: byKey(key),
+            matching: find.byType(Semantics),
+            matchRoot: true,
+          )
+          .first,
+    )
+    .properties
+    .label!;
+
+/// True when the name of [seat] lies on ochre. The turn of the player shows
+/// through "Pass" and "Play".
+bool isAtTurn(WidgetTester tester, int seat) => seat == 0
+    ? byKey('play').evaluate().isNotEmpty
+    : labelOf(tester, 'seat-$seat-name').contains(',');
+
+/// The label of the button of the memory helper.
 String tricksButtonText(WidgetTester tester) => tester
     .widget<Text>(
       find.descendant(
@@ -441,28 +451,3 @@ Future<void> loadPhoneFont() async {
 }
 
 Finder byKey(String key) => find.byKey(Key(key));
-
-/// The room between 2 rectangles: 0 when they touch or overlap.
-double gap(Rect a, Rect b) {
-  final dx = [a.left - b.right, b.left - a.right, 0.0].reduce(_max);
-  final dy = [a.top - b.bottom, b.top - a.bottom, 0.0].reduce(_max);
-  return Offset(dx, dy).distance;
-}
-
-double _max(double a, double b) => a > b ? a : b;
-
-/// The seat whose panel lies nearest to the widget with [key].
-int nearestSeat(WidgetTester tester, String key) {
-  final rect = tester.getRect(byKey(key));
-  final gaps = [
-    for (var seat = 0; seat < seatCount; seat++)
-      gap(rect, tester.getRect(byKey('seat-$seat'))),
-  ];
-  var nearest = 0;
-  for (var seat = 1; seat < seatCount; seat++) {
-    if (gaps[seat] < gaps[nearest]) nearest = seat;
-  }
-  // Nearer than to any other panel, not as near.
-  expect(gaps.where((each) => each == gaps[nearest]), hasLength(1));
-  return nearest;
-}

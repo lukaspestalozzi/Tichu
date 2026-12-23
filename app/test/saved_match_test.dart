@@ -326,13 +326,15 @@ void main() {
     expect(trickOnScreen(tester), trick);
     expect(textOf(tester, 'score-totals'), totals);
     expect(textOf(tester, 'score-target'), 'Target 1000');
-    expect(textOf(tester, 'seat-0-turn'), 'at turn');
+    expect(isAtTurn(tester, 0), isTrue);
     expect(byKey('passed-seat-3'), findsNothing);
-    expect(textOf(tester, 'seat-0-name'), 'You');
     for (final seat in [1, 2, 3]) {
-      expect(textOf(tester, 'seat-$seat-name'), endsWith('· Bot'));
       expect(
-        textOf(tester, 'seat-$seat-count'),
+        labelOf(tester, 'seat-$seat-name'),
+        startsWith(const ['Right', 'Partner', 'Left'][seat - 1]),
+      );
+      expect(
+        labelOf(tester, 'seat-$seat-count'),
         '${before.view.cardCounts[seat]} cards',
       );
     }
@@ -354,7 +356,7 @@ void main() {
     await tester.pump();
     expect(session.view.stateVersion, 13);
     expect(storage.snapshot.stateVersion, 13);
-    expect(textOf(tester, 'passed-seat-1'), 'passed');
+    expect(textOf(tester, 'passed-seat-1'), 'passes');
     expect(session.failure, isNull);
 
     // The phone closes the app again, now with a pass in the open trick:
@@ -370,7 +372,7 @@ void main() {
     expect(sessions.last.view.stateVersion, 13);
     expect(sessions.last.view.view, withPass.view);
     expect(trickOnScreen(tester), trickWithPass);
-    expect(textOf(tester, 'passed-seat-1'), 'passed');
+    expect(textOf(tester, 'passed-seat-1'), 'passes');
   });
 
   testWidgets('E01-REQ-38: a match that stopped while a bot was at turn '
@@ -405,7 +407,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 999));
     expect(session.view.stateVersion, 9);
     expect(trickOnScreen(tester), trick);
-    expect(textOf(tester, 'seat-2-turn'), 'at turn');
+    expect(isAtTurn(tester, 2), isTrue);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
     expect(session.view.stateVersion, 10);
@@ -446,7 +448,7 @@ void main() {
     expect(second.view.stateVersion, 4);
     expect(second.view.view, first.view.view);
     expect(handCards(tester), hand);
-    expect(textOf(tester, 'prompt'), 'Choose one card for each other player');
+    expect(textOf(tester, 'prompt'), 'One card for each player');
 
     // The match goes on, and the back button of the phone leaves it the
     // same way.
@@ -949,15 +951,15 @@ void main() {
     // The saved table: round 3, 120 to 80, the last card in the hand.
     expect(session.view.stateVersion, 417);
     expect(handCards(tester), ['As']);
-    expect(textOf(tester, 'score-totals'), 'Your team 120 : 80 Opponents');
+    expect(textOf(tester, 'score-totals'), '120 : 80');
     expect(textOf(tester, 'score-target'), 'Target 300');
     expect(find.text('Round 3'), findsOneWidget);
-    expect(textOf(tester, 'seat-2-place'), 'Finished: place 1');
+    expect(textOf(tester, 'seat-2-place'), 'Place 1');
     expect(storage.operations, ['write 417']);
     // E01-REQ-42: the line after a trick comes from the finished tricks of
     // the saved game state, so it shows after a resume too.
     expect(textOf(tester, 'after-trick'), 'Partner: took the trick');
-    expect(tricksButtonText(tester), 'Tricks: 2');
+    expect(tricksButtonText(tester), 'Tricks');
 
     // The last play: a double victory, and the match is over.
     await tapHandCard(tester, 'As');
@@ -1043,7 +1045,7 @@ void main() {
 
     // The memory helper: the 3 tricks of the round, and their cards
     // marked as played.
-    expect(tricksButtonText(tester), 'Tricks: 3');
+    expect(tricksButtonText(tester), 'Tricks');
     await tester.tap(byKey('tricks-button'));
     await tester.pumpAndSettle();
     for (final row in [1, 2, 3]) {
@@ -1063,7 +1065,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.view.view.roundIndex, 3);
     expect(session.view.view.tricks, isEmpty);
-    expect(tricksButtonText(tester), 'Tricks: 0');
+    expect(tricksButtonText(tester), 'Tricks');
     expect(byKey('last-play'), findsNothing);
     expect(session.failure, isNull);
   });

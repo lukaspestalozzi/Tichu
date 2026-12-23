@@ -71,8 +71,8 @@ These requirements replace parts of earlier ones: E05-REQ-25 replaces "the last 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants |
 | --- | --- | --- | --- |
 | **S1** | The app has its own cards on a wooden table | E05-REQ-21 to E05-REQ-24 | INV-3, INV-7 |
-| **S2** | The match screen shows the whole trick | E05-REQ-25 to E05-REQ-29 | INV-1, INV-2, INV-7 |
-| **S3** | Exchange, questions and big moments happen on the table | E05-REQ-30 to E05-REQ-34 | INV-1, INV-7 |
+| **S2** | The match screen shows the whole trick | E05-REQ-25 to E05-REQ-30 | INV-1, INV-2, INV-7 |
+| **S3** | Questions and big moments happen on the table | E05-REQ-31 to E05-REQ-34 | INV-1, INV-7 |
 | **S4** | Cards move and the phone vibrates at the player's turn | E05-REQ-35 to E05-REQ-38 | INV-1 |
 | **S5** | The player looks up tricks and scores and plays again | E05-REQ-39 to E05-REQ-43 | INV-3, INV-7 |
 | **S6** | Home, the choice of the bots and the reports have the new look | E05-REQ-44 | INV-2, INV-7 |

@@ -107,14 +107,14 @@ void main() {
           locales[const Locale('en')]!,
           InformationAccess.seatView,
         ),
-        'sees what a player in this seat sees',
+        'It sees only what a player in this seat sees.',
       );
       expect(
         informationText(
           locales[const Locale('de')]!,
           InformationAccess.seatView,
         ),
-        'sieht, was ein Spieler auf diesem Platz sieht',
+        'Er sieht nur, was ein Spieler auf diesem Platz sieht.',
       );
     });
 

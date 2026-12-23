@@ -1,10 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The 2 text styles of the match screen. The table has little room, so the
-/// texts are small.
+import '../look.dart';
+
+/// The texts on the sheets: the results, the tricks and the bot report.
 const TextStyle smallText = TextStyle(fontSize: 13, height: 1.2);
 const TextStyle strongText = TextStyle(
   fontSize: 15,
   height: 1.2,
+  fontWeight: FontWeight.w700,
+);
+
+/// A short text on the table, for example "passes".
+const TextStyle tableText = TextStyle(fontSize: 16, height: 1.25);
+
+/// The name of a seat.
+const TextStyle nameStyle = TextStyle(
+  fontSize: 18,
+  height: 1.15,
+  fontWeight: FontWeight.w700,
+);
+
+/// The score at the top left.
+const TextStyle scoreStyle = TextStyle(
+  fontSize: 21,
+  height: 1.15,
+  fontWeight: FontWeight.w700,
+);
+
+/// A call at a seat.
+const TextStyle callStyle = TextStyle(
+  fontFamily: Look.brush,
+  fontSize: 18,
+  height: 1.15,
+  fontWeight: FontWeight.w400,
+);
+
+/// What the table says to the player, on the wood.
+const TextStyle messageStyle = TextStyle(
+  fontSize: 19,
+  height: 1.15,
   fontWeight: FontWeight.w700,
 );

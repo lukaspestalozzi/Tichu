@@ -43,6 +43,8 @@ abstract final class Look {
 
   static const Color cardShadow = Color(0x59000000);
 
+  static const Color sheetShadow = Color(0x73000000);
+
   /// The table behind a sheet that asks something.
   static const Color shade = Color(0x7319110C);
 
@@ -115,6 +117,9 @@ ThemeData _theme(ColorScheme colors) {
   const shape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(6)),
   );
+  const padding = WidgetStatePropertyAll<EdgeInsetsGeometry>(
+    EdgeInsets.symmetric(horizontal: 14),
+  );
   // A button that is not the main one, and the main button when it is off:
   // an outline on the ground.
   BorderSide outline(Set<WidgetState> states) => BorderSide(
@@ -150,6 +155,7 @@ ThemeData _theme(ColorScheme colors) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: ButtonStyle(
+        padding: padding,
         shape: const WidgetStatePropertyAll(shape),
         textStyle: const WidgetStatePropertyAll(label),
         backgroundColor: WidgetStateProperty.resolveWith(
@@ -170,6 +176,7 @@ ThemeData _theme(ColorScheme colors) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: ButtonStyle(
+        padding: padding,
         shape: const WidgetStatePropertyAll(shape),
         textStyle: const WidgetStatePropertyAll(label),
         foregroundColor: WidgetStateProperty.resolveWith(faint),
@@ -233,6 +240,15 @@ const TextStyle brushLabel = TextStyle(
   fontFamily: Look.brush,
   fontSize: 17,
   fontWeight: FontWeight.w400,
+);
+
+/// The paper of a sheet that lies free on the wood.
+const BoxDecoration sheetDecoration = BoxDecoration(
+  color: Look.paper,
+  borderRadius: BorderRadius.all(Radius.circular(4)),
+  boxShadow: [
+    BoxShadow(color: Look.sheetShadow, offset: Offset(0, 3), blurRadius: 10),
+  ],
 );
 
 /// Gives [child] the theme of a paper sheet. The child draws the sheet

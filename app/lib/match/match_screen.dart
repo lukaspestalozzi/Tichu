@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart' show GameSession;
@@ -13,13 +11,14 @@ import 'memory_helper.dart';
 import 'result_view.dart';
 import 'seat_panel.dart';
 import 'styles.dart';
-import 'table_plays.dart';
+import 'table_layout.dart';
 import 'texts.dart';
+import 'trick_pile.dart';
 
-/// The table of one match, in landscape: the seat on the left, the partner
-/// at the top, the seat on the right, the last play of each seat in front
-/// of that seat and the hand of the player in one row at the bottom. The
-/// score line opens the memory helper: the finished tricks of the round.
+/// The table of one match, in landscape: the seats of the others at the
+/// left, at the top and at the right, the open trick as a pile in the
+/// middle and the hand of the player in one row at the bottom. Each button
+/// has one fixed place (E05-REQ-27, [TableLayout]).
 ///
 /// The screen reads the view of [session] and sends each move of the player
 /// to it (AD-6). It never calls `apply` of the rules engine. The screen
@@ -146,47 +145,494 @@ class _MatchScreenState extends State<MatchScreen> {
       child: Scaffold(
         body: Wood(
           child: SafeArea(
-            child: ListenableBuilder(
-              listenable: _controller,
-              builder: (context, _) {
-                final phase = _controller.view.phase;
-                final ended =
-                    phase == Phase.roundEnd || phase == Phase.matchEnd;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ScoreLine(controller: _controller, onLeave: _leave),
-                    if (ended)
-                      Expanded(
-                        child: ResultView(
-                          controller: _controller,
-                          onHome: _leave,
-                        ),
-                      )
-                    else ...[
-                      Expanded(child: _TableArea(controller: _controller)),
-                      _MessageLine(controller: _controller),
-                      _ActionBar(controller: _controller, onPlay: _play),
-                      HandRow(controller: _controller),
+            child: LayoutBuilder(
+              builder: (context, constraints) => ListenableBuilder(
+                listenable: _controller,
+                builder: (context, _) {
+                  final phase = _controller.view.phase;
+                  final ended =
+                      phase == Phase.roundEnd || phase == Phase.matchEnd;
+                  final layout = TableLayout(
+                    constraints.biggest,
+                    question: _controller.dragonTargets.isNotEmpty,
+                  );
+                  return Stack(
+                    children: [
+                      if (ended)
+                        Positioned.fill(
+                          top: 36,
+                          child: ResultView(
+                            controller: _controller,
+                            onHome: _leave,
+                          ),
+                        )
+                      else
+                        ..._table(layout),
+                      _TopLine(
+                        controller: _controller,
+                        layout: layout,
+                        ended: ended,
+                        onLeave: _leave,
+                      ),
                     ],
-                  ],
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  List<Widget> _table(TableLayout layout) => [
+    Positioned(
+      left: TableLayout.margin,
+      top: 36,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_controller.view.wish case final wish?)
+            Text(
+              AppLocalizations.of(context)
+                  .openWish(rankText(AppLocalizations.of(context), wish)),
+              key: const Key('score-wish'),
+              style: tableText.copyWith(
+                color: Look.wish,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          _Target(controller: _controller),
+        ],
+      ),
+    ),
+    for (final position in const [3, 2, 1])
+      Positioned(
+        left: switch (position) {
+          3 => TableLayout.margin,
+          2 => layout.size.width / 2 - layout.partnerHalf,
+          _ => null,
+        },
+        right: switch (position) {
+          1 => TableLayout.margin,
+          2 => layout.size.width / 2 - layout.partnerHalf,
+          _ => null,
+        },
+        top: position == 2 ? 5 : layout.seatTop,
+        width: position == 2 ? null : TableLayout.seatWidth,
+        height: position == 2 ? 28 : null,
+        child: SeatPlate(controller: _controller, position: position),
+      ),
+    Positioned.fill(
+      child: TrickPile(controller: _controller, layout: layout),
+    ),
+    ..._own(layout),
+    if (_controller.isExchanging)
+      for (final slot in MatchController.slotsOnScreen)
+        _exchangeSlot(layout, slot),
+    ..._buttons(layout),
+    Positioned(
+      left: 0,
+      right: 0,
+      bottom: 7,
+      child: HandRow(controller: _controller, cardWidth: layout.handCard),
+    ),
+    ..._messages(layout),
+  ];
+
+  /// What the player sees of the own seat: the call, "passes" or the finish
+  /// place, and the won tricks, at the bottom left. "Tichu" has the same
+  /// place while the player may still call it.
+  List<Widget> _own(TableLayout layout) {
+    final l10n = AppLocalizations.of(context);
+    final seat = _controller.seat;
+    final offer = _controller.canCallTichu && _controller.failure == null;
+    return [
+      Positioned(
+        key: Key('seat-$seat'),
+        left: TableLayout.margin,
+        top: layout.buttonTop,
+        height: TableLayout.buttonHeight,
+        width: TableLayout.seatWidth,
+        child: offer
+            ? OutlinedButton(
+                key: const Key('call-tichu'),
+                onPressed: _unlessSending(_controller.callTichu),
+                child: Text(l10n.callTichuButton, style: brushLabel),
+              )
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    WonTricks(controller: _controller, seat: seat),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ?seatCall(l10n, _controller.view, seat),
+                        ?seatState(l10n, _controller.view, seat),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    ];
+  }
+
+  VoidCallback? _unlessSending(VoidCallback action) =>
+      _controller.sending ? null : action;
+
+  /// The buttons of the moves. A button shows when the legal moves hold its
+  /// move; "Pass" and "Play" also show, faint, for the whole turn of the
+  /// player. "Play" sends any selection, so the reason of the engine reaches
+  /// the player.
+  List<Widget> _buttons(TableLayout layout) {
+    if (_controller.failure != null) return const [];
+    final l10n = AppLocalizations.of(context);
+    final view = _controller.view;
+    switch (view.phase) {
+      case Phase.grandTichu:
+        if (!_controller.canDecideGrandTichu) return const [];
+        return [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: layout.size.height * 0.33 + 34,
+            height: TableLayout.buttonHeight,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 24,
+              children: [
+                OutlinedButton(
+                  key: const Key('grand-tichu-yes'),
+                  onPressed: _unlessSending(
+                    () => _controller.decideGrandTichu(true),
+                  ),
+                  child: Text(l10n.grandTichuYes, style: brushLabel),
+                ),
+                FilledButton(
+                  key: const Key('grand-tichu-no'),
+                  onPressed: _unlessSending(
+                    () => _controller.decideGrandTichu(false),
+                  ),
+                  child: Text(l10n.grandTichuNo),
+                ),
+              ],
+            ),
+          ),
+        ];
+      case Phase.exchange:
+        if (!_controller.isExchanging) return const [];
+        return [
+          Positioned(
+            right: TableLayout.margin,
+            top: layout.buttonTop,
+            height: TableLayout.buttonHeight,
+            child: FilledButton(
+              key: const Key('give-cards'),
+              onPressed: _controller.exchangeReady && !_controller.sending
+                  ? _controller.giveCards
+                  : null,
+              child: Text(l10n.giveCards),
+            ),
+          ),
+        ];
+      case Phase.playing:
+        final own = view.turn == _controller.seat;
+        if (view.hand.isEmpty || !(own || _controller.canPlayCards)) {
+          return const [];
+        }
+        // The main button is the one for the usual move: "Pass" when the
+        // player can only pass (E01-REQ-46), "Play" otherwise.
+        final passOnly = _controller.canOnlyPass;
+        final onPlay = _controller.selected.isEmpty || _controller.sending
+            ? null
+            : _play;
+        final onPass = _controller.canPass && !_controller.sending
+            ? _controller.pass
+            : null;
+        const pass = Key('pass');
+        const play = Key('play');
+        return [
+          // Nothing to pass: a lead, or a bomb out of turn.
+          if (own && view.trick.isNotEmpty)
+            Positioned(
+              right: layout.passRight,
+              top: layout.buttonTop,
+              width: layout.passWidth,
+              height: TableLayout.buttonHeight,
+              child: passOnly
+                  ? FilledButton(
+                      key: pass,
+                      onPressed: onPass,
+                      child: Text(l10n.pass),
+                    )
+                  : OutlinedButton(
+                      key: pass,
+                      onPressed: onPass,
+                      child: Text(l10n.pass),
+                    ),
+            ),
+          Positioned(
+            right: TableLayout.margin,
+            top: layout.buttonTop,
+            width: layout.playWidth,
+            height: TableLayout.buttonHeight,
+            child: passOnly
+                ? OutlinedButton(
+                    key: play,
+                    onPressed: onPlay,
+                    child: Text(l10n.play),
+                  )
+                : FilledButton(
+                    key: play,
+                    onPressed: onPlay,
+                    child: Text(l10n.play),
+                  ),
+          ),
+        ];
+      case Phase.dragonGift:
+        return [
+          for (final target in _controller.dragonTargets)
+            _dragonButton(layout, target),
+        ];
+      case Phase.roundEnd || Phase.matchEnd:
+        return const [];
+    }
+  }
+
+  /// Each answer to the Dragon question lies on the side of its seat.
+  Widget _dragonButton(TableLayout layout, int target) {
+    final l10n = AppLocalizations.of(context);
+    final position = _controller.positionOf(target);
+    final inset = layout.dragonInset;
+    return Positioned(
+      left: position == 3 ? inset : null,
+      right: position == 1 ? inset : null,
+      top: layout.dragonTop,
+      width: TableLayout.dragonWidth,
+      height: TableLayout.buttonHeight,
+      child: FilledButton(
+        key: Key('dragon-$target'),
+        onPressed: _unlessSending(() => _controller.giveDragonTrick(target)),
+        child: Text(l10n.dragonTo(seatText(l10n, position))),
+      ),
+    );
+  }
+
+  /// The place for the exchange card of one seat, in front of that seat
+  /// (E05-REQ-30). [slot] is the index in [MatchController.exchangeSlots].
+  Widget _exchangeSlot(TableLayout layout, int slot) {
+    final position = slot + 1;
+    final width = layout.narrow ? 44.0 : 50.0;
+    final height = CardFace.heightFor(width);
+    final aside = layout.narrow ? 130.0 : 190.0;
+    final centre = Offset(
+      layout.size.width / 2 +
+          switch (position) {
+            3 => -aside,
+            1 => aside,
+            _ => 0,
+          },
+      layout.size.height * 0.36 + (position == 2 ? -14 : 8),
+    );
+    final card = _controller.exchangeSlots[slot];
+    final active = _controller.activeSlot == slot && card == null;
+    return Positioned(
+      left: centre.dx - width / 2,
+      top: centre.dy - height / 2,
+      width: width,
+      height: height,
+      child: Semantics(
+        button: true,
+        label: seatText(AppLocalizations.of(context), position),
+        child: GestureDetector(
+          key: Key('slot-${_controller.seatAt(position)}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _controller.tapSlot(slot),
+          child: card == null
+              ? CustomPaint(painter: _EmptySlotPainter(active: active))
+              : CardFace(card: card, width: width),
+        ),
+      ),
+    );
+  }
+
+  /// The texts on the table: what the screen asks of the player, what
+  /// happened to the trick that has just ended and the points in the open
+  /// trick; and on paper, over the table, why a move was rejected.
+  List<Widget> _messages(TableLayout layout) {
+    final l10n = AppLocalizations.of(context);
+    final view = _controller.view;
+    final seat = _controller.seat;
+    Widget line(String key, String text, double centre) => Positioned(
+      left: layout.pile.left,
+      right: layout.pile.left,
+      top: centre - 26,
+      height: 52,
+      child: Center(
+        child: Text(
+          text,
+          key: Key(key),
+          style: messageStyle,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+        ),
+      ),
+    );
+
+    final failure = _controller.failure;
+    final rejection = _controller.rejection;
+    if (failure != null || rejection != null) {
+      return [
+        Positioned(
+          left: 60,
+          right: 60,
+          bottom: layout.size.height - layout.buttonTop + 6,
+          child: Center(
+            child: OnPaper(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 440),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: sheetDecoration,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      failure != null
+                          ? l10n.matchFailed
+                          : rejectReasonText(l10n, rejection!),
+                      key: Key(failure != null ? 'failure' : 'rejection'),
+                      style: strongText,
+                      textAlign: TextAlign.center,
+                    ),
+                    // The error itself, for a bug report. No move is
+                    // offered.
+                    if (failure != null)
+                      Text(
+                        '$failure',
+                        style: tableText,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+    final points = [
+      for (final play in view.trick)
+        for (final card in play.combination.cards) card.points,
+    ].fold(0, (sum, each) => sum + each);
+    final middle = layout.size.height * 0.36;
+    switch (view.phase) {
+      case Phase.grandTichu:
+        return [
+          line(
+            'prompt',
+            _controller.canDecideGrandTichu
+                ? l10n.grandTichuQuestion
+                : l10n.waitingForOthers,
+            layout.size.height * 0.33,
+          ),
+        ];
+      case Phase.exchange:
+        return view.exchanged[seat]
+            ? [line('prompt', l10n.waitingForOthers, middle)]
+            : [line('prompt', l10n.exchangePrompt, layout.buttonTop - 2)];
+      case Phase.dragonGift:
+        return [
+          if (_controller.dragonTargets.isNotEmpty)
+            Positioned(
+              left: layout.pile.left,
+              right: layout.pile.left,
+              top: layout.handTop - TableLayout.raise - 23,
+              height: 22,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  l10n.dragonPrompt(points),
+                  key: const Key('prompt'),
+                  style: messageStyle,
+                ),
+              ),
+            ),
+        ];
+      case Phase.playing:
+        final afterTrick = afterTrickText(l10n, view, _controller.positionOf);
+        return [
+          if (afterTrick != null) line('after-trick', afterTrick, middle),
+          if (view.trick.isNotEmpty) _points(layout, points),
+        ];
+      case Phase.roundEnd || Phase.matchEnd:
+        return const [];
+    }
+  }
+
+  /// The points in the open trick, beside the pile (E05-REQ-28).
+  Widget _points(TableLayout layout, int points) => Positioned(
+    left: layout.pointsLeft,
+    top: layout.pointsTop,
+    child: Text(
+      AppLocalizations.of(context).trickPoints(points),
+      key: const Key('trick-points'),
+      style: tableText,
+    ),
+  );
 }
 
-// ---------------------------------------------------------------------------
-// The score line
+/// The dashed outline of an empty place for an exchange card. The place
+/// that gets the next tapped card is stronger.
+class _EmptySlotPainter extends CustomPainter {
+  const _EmptySlotPainter({required this.active});
 
-class _ScoreLine extends StatelessWidget {
-  const _ScoreLine({required this.controller, required this.onLeave});
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Look.onWood.withValues(alpha: active ? 1 : 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = active ? 2.4 : 1.6;
+    final outline = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(5)),
+      );
+    for (final metric in outline.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 9) {
+        canvas.drawPath(metric.extractPath(at, at + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EmptySlotPainter oldDelegate) =>
+      oldDelegate.active != active;
+}
+
+/// The line at the top: the score with the own team first and the round on
+/// the left; the tricks and the way out on the right.
+class _TopLine extends StatelessWidget {
+  const _TopLine({
+    required this.controller,
+    required this.layout,
+    required this.ended,
+    required this.onLeave,
+  });
 
   final MatchController controller;
+  final TableLayout layout;
+
+  /// The result of the round is on the screen, not the table.
+  final bool ended;
   final VoidCallback onLeave;
 
   @override
@@ -194,431 +640,84 @@ class _ScoreLine extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final view = controller.view;
     final own = controller.ownTeam;
-    final wish = view.wish;
-    const gap = SizedBox(width: 16);
-    return SizedBox(
-      height: 30,
+    final totals = (view.totals[own], view.totals[1 - own]);
+    // The partner has the middle of the line.
+    final side = ended
+        ? layout.size.width / 2
+        : layout.size.width / 2 - layout.partnerHalf - TableLayout.margin - 4;
+    final style = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(44, 36),
+      textStyle: const TextStyle(
+        fontFamily: Look.font,
+        fontSize: 17,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    return Positioned(
+      left: TableLayout.margin,
+      right: TableLayout.margin - 8,
+      top: 2,
+      height: 36,
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          IconButton(
-            key: const Key('leave'),
-            padding: EdgeInsets.zero,
-            iconSize: 20,
-            tooltip: l10n.leaveMatch,
-            onPressed: onLeave,
-            icon: const Icon(Icons.arrow_back),
-          ),
-          Expanded(
+          SizedBox(
+            width: side,
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Row(
+                spacing: 10,
                 children: [
                   Text(
-                    l10n.scoreTotals(view.totals[own], view.totals[1 - own]),
+                    l10n.scoreTotals(totals.$1, totals.$2),
                     key: const Key('score-totals'),
-                    style: strongText,
+                    semanticsLabel: l10n.scoreTotalsLabel(totals.$1, totals.$2),
+                    style: scoreStyle,
                   ),
-                  gap,
-                  Text(
-                    l10n.scoreTarget(view.targetPoints),
-                    key: const Key('score-target'),
-                    style: smallText,
-                  ),
-                  gap,
-                  Text(l10n.roundNumber(view.roundIndex + 1), style: smallText),
-                  if (wish != null) ...[
-                    gap,
-                    Text(
-                      l10n.openWish(rankText(l10n, wish)),
-                      key: const Key('score-wish'),
-                      style: strongText.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ],
+                  Text(l10n.roundNumber(view.roundIndex + 1), style: tableText),
+                  if (ended) _Target(controller: controller),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          // The memory helper is always on: the switch for it comes with
-          // the settings screen (E04).
-          TextButton(
-            key: const Key('tricks-button'),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              minimumSize: const Size(0, 28),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              // With the font of the theme: a button takes its text style
-              // whole, not on top of the style around it.
-              textStyle: Theme.of(context).textTheme.labelLarge
-                  ?.merge(strongText),
-            ),
-            onPressed: () => showMemoryHelper(context, controller),
-            child: Text(l10n.tricksButton(view.tricks.length)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The memory helper is always on: the switch for it comes with
+              // the settings screen (E04).
+              TextButton(
+                key: const Key('tricks-button'),
+                style: style,
+                onPressed: () => showMemoryHelper(context, controller),
+                child: Text(l10n.tricksButton),
+              ),
+              TextButton(
+                key: const Key('leave'),
+                style: style,
+                onPressed: onLeave,
+                child: Text(l10n.leave),
+              ),
+            ],
           ),
-          const SizedBox(width: 4),
         ],
       ),
     );
   }
 }
 
-// ---------------------------------------------------------------------------
-// The other seats and their plays in the open trick
-
-class _TableArea extends StatelessWidget {
-  const _TableArea({required this.controller});
-
-  final MatchController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final side = (constraints.maxWidth * 0.2).clamp(110.0, 180.0);
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: side,
-              child: SeatPanel(controller: controller, position: 3),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: 50,
-                    child: SeatPanel(
-                      controller: controller,
-                      position: 2,
-                      wide: true,
-                    ),
-                  ),
-                  Expanded(child: TablePlays(controller: controller)),
-                ],
-              ),
-            ),
-            SizedBox(
-              width: side,
-              child: SeatPanel(controller: controller, position: 1),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The player: message, actions, hand
-
-/// One line of text above the actions: the reason of a rejected move, what
-/// the screen asks of the player, or what happened to the trick that has
-/// just ended.
-class _MessageLine extends StatelessWidget {
-  const _MessageLine({required this.controller});
+/// The target points of the match. They move to the scores of the rounds
+/// with story 5 of E05.
+class _Target extends StatelessWidget {
+  const _Target({required this.controller});
 
   final MatchController controller;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
-    final view = controller.view;
-    final rejection = controller.rejection;
-    final seat = controller.seat;
-
-    Widget? text;
-    if (controller.failure != null) {
-      text = Text(
-        l10n.matchFailed,
-        key: const Key('failure'),
-        style: strongText.copyWith(color: colors.error),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-      );
-    } else if (rejection != null) {
-      text = Text(
-        rejectReasonText(l10n, rejection),
-        key: const Key('rejection'),
-        style: strongText.copyWith(color: colors.error),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-      );
-    } else {
-      final prompt = switch (view.phase) {
-        Phase.grandTichu =>
-          controller.canDecideGrandTichu
-              ? l10n.grandTichuQuestion
-              : l10n.waitingForOthers,
-        Phase.exchange =>
-          view.exchanged[seat] ? l10n.waitingForOthers : l10n.exchangePrompt,
-        Phase.dragonGift =>
-          controller.dragonTargets.isEmpty ? null : l10n.dragonPrompt,
-        Phase.playing || Phase.roundEnd || Phase.matchEnd => null,
-      };
-      final afterTrick = afterTrickText(l10n, view, controller.positionOf);
-      if (prompt != null) {
-        text = Text(
-          prompt,
-          key: const Key('prompt'),
-          style: strongText,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-        );
-      } else if (afterTrick != null) {
-        text = Text(
-          afterTrick,
-          key: const Key('after-trick'),
-          style: strongText,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-        );
-      }
-    }
-    return SizedBox(
-      height: 32,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Center(child: text),
-      ),
-    );
-  }
-}
-
-/// The panel of the player, the last play of the player in the open trick
-/// and the buttons of the moves. A button shows when the legal moves hold
-/// its move. "Play" sends any selection, so the reason of the engine
-/// reaches the player.
-class _ActionBar extends StatelessWidget {
-  const _ActionBar({required this.controller, required this.onPlay});
-
-  final MatchController controller;
-  final VoidCallback onPlay;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final view = controller.view;
-    final idle = !controller.sending;
-    VoidCallback? unlessSending(VoidCallback action) => idle ? action : null;
-
-    final failure = controller.failure;
-    final controls = <Widget>[
-      // The error itself, for a bug report. No move is offered.
-      if (failure != null)
-        Text('$failure', style: smallText)
-      else if (controller.canCallTichu)
-        OutlinedButton(
-          key: const Key('call-tichu'),
-          onPressed: unlessSending(controller.callTichu),
-          child: Text(l10n.callTichuButton, style: brushLabel),
-        ),
-    ];
-    switch (failure == null ? view.phase : null) {
-      case null:
-        break;
-      case Phase.grandTichu:
-        if (controller.canDecideGrandTichu) {
-          controls
-            ..add(
-              OutlinedButton(
-                key: const Key('grand-tichu-yes'),
-                onPressed: unlessSending(
-                  () => controller.decideGrandTichu(true),
-                ),
-                child: Text(l10n.grandTichuYes, style: brushLabel),
-              ),
-            )
-            ..add(
-              FilledButton(
-                key: const Key('grand-tichu-no'),
-                onPressed: unlessSending(
-                  () => controller.decideGrandTichu(false),
-                ),
-                child: Text(l10n.grandTichuNo),
-              ),
-            );
-        }
-      case Phase.exchange:
-        if (controller.isExchanging) {
-          controls
-            ..insertAll(0, [
-              for (final slot in MatchController.slotsOnScreen)
-                _ExchangeSlot(controller: controller, slot: slot),
-            ])
-            ..add(
-              FilledButton(
-                key: const Key('give-cards'),
-                onPressed: controller.exchangeReady && idle
-                    ? controller.giveCards
-                    : null,
-                child: Text(l10n.giveCards),
-              ),
-            );
-        }
-      case Phase.playing:
-        if (view.hand.isNotEmpty) {
-          final onPass = controller.canPass && idle ? controller.pass : null;
-          final onPlayCards = controller.selected.isNotEmpty && idle
-              ? onPlay
-              : null;
-          // The filled button is the one for the usual move: "Pass" when
-          // the player can only pass (E01-REQ-46), "Play" otherwise.
-          final passOnly = controller.canOnlyPass;
-          controls
-            ..add(
-              passOnly
-                  ? FilledButton(
-                      key: const Key('pass'),
-                      onPressed: onPass,
-                      child: Text(l10n.pass),
-                    )
-                  : OutlinedButton(
-                      key: const Key('pass'),
-                      onPressed: onPass,
-                      child: Text(l10n.pass),
-                    ),
-            )
-            ..add(
-              passOnly
-                  ? OutlinedButton(
-                      key: const Key('play'),
-                      onPressed: onPlayCards,
-                      child: Text(l10n.play),
-                    )
-                  : FilledButton(
-                      key: const Key('play'),
-                      onPressed: onPlayCards,
-                      child: Text(l10n.play),
-                    ),
-            );
-        }
-      case Phase.dragonGift:
-        // The seat on the left comes first, as on the screen.
-        final targets = controller.dragonTargets
-          ..sort((a, b) => controller.positionOf(b) - controller.positionOf(a));
-        for (final target in targets) {
-          controls.add(
-            FilledButton(
-              key: Key('dragon-$target'),
-              onPressed: unlessSending(
-                () => controller.giveDragonTrick(target),
-              ),
-              child: Text(seatText(l10n, controller.positionOf(target))),
-            ),
-          );
-        }
-      case Phase.roundEnd || Phase.matchEnd:
-        break;
-    }
-
-    return SizedBox(
-      height: _height,
-      child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            SizedBox(
-              width: _panelWidth,
-              child: SeatPanel(controller: controller, position: 0, wide: true),
-            ),
-            // The play of the player lies above the hand, beside the panel
-            // of the player (E01-REQ-42). The buttons keep their room.
-            if (!seatActionOf(view, controller.seat).isNone)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: math.max(
-                    60,
-                    constraints.maxWidth - _panelWidth - _buttonsWidth,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: SeatPlay(
-                    controller: controller,
-                    seat: controller.seat,
-                    maxCardWidth: 30,
-                  ),
-                ),
-              ),
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Row(
-                  children: [
-                    for (final control in controls)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: control,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static const double _height = 50;
-  static const double _panelWidth = 170;
-
-  /// The room that the buttons keep when the play of the player is long.
-  static const double _buttonsWidth = 190;
-}
-
-/// One of the 3 places for an exchange card, with the seat that gets the
-/// card.
-class _ExchangeSlot extends StatelessWidget {
-  const _ExchangeSlot({required this.controller, required this.slot});
-
-  final MatchController controller;
-
-  /// The index in [MatchController.exchangeSlots].
-  final int slot;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
-    final card = controller.exchangeSlots[slot];
-    final active = controller.activeSlot == slot && card == null;
-    // Slot 0 is for the next seat in play order, slot 2 for the previous.
-    final target = controller.seatAt(slot + 1);
-    const cardWidth = 28.0;
-    return GestureDetector(
-      key: Key('slot-$target'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => controller.tapSlot(slot),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(seatText(l10n, slot + 1), style: smallText),
-          const SizedBox(width: 4),
-          Container(
-            width: cardWidth + 4,
-            height: CardFace.heightFor(cardWidth) + 4,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(
-                color: active ? colors.primary : colors.outline,
-                width: active ? 2 : 1,
-              ),
-            ),
-            child: card == null ? null : CardFace(card: card, width: cardWidth),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Text(
+    AppLocalizations.of(context).scoreTarget(controller.view.targetPoints),
+    key: const Key('score-target'),
+    style: tableText.copyWith(fontSize: 14, height: 1.2),
+  );
 }

@@ -9,132 +9,85 @@ import '../look.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
 import 'styles.dart';
+import 'table_layout.dart';
 import 'texts.dart';
 
-/// What the player may see of one seat: who holds it, what a bot at the
-/// seat may know (INV-2), the number of cards, the call, the finish place
-/// and a mark for the seat at turn. The last play of the seat lies in front
-/// of the panel, see `SeatPlay`.
+/// What the player may see of another seat, on the wood: its name, the
+/// number of its cards, its call, "passes" or its finish place, and its won
+/// tricks (E05-REQ-26). The name of the seat at turn lies on ochre. A tap
+/// on the seat opens [showSeatInformation].
 ///
-/// The panel of another seat shows no hand card of that seat: the view of
-/// the game session holds none (E01-REQ-29).
-class SeatPanel extends StatelessWidget {
-  const SeatPanel({
+/// The seat shows no hand card: the view of the game session holds none
+/// (E01-REQ-29).
+class SeatPlate extends StatelessWidget {
+  const SeatPlate({
     super.key,
     required this.controller,
     required this.position,
-    this.wide = false,
   });
 
   final MatchController controller;
 
-  /// The place on the screen, see [MatchController.seatAt].
+  /// The place on the screen, see [MatchController.seatAt]: 1, 2 or 3.
   final int position;
-
-  /// True for a panel that is wider than high: the partner at the top and
-  /// the player at the bottom.
-  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = paperTheme.colorScheme;
     final view = controller.view;
     final seat = controller.seatAt(position);
-    final holder = controller.holders[seat];
     final atTurn = view.turn == seat;
-    final call = view.calls[seat];
-    final place = view.finishOrder.indexOf(seat) + 1;
-
-    final name = switch (holder) {
-      _ when position == 0 => seatText(l10n, 0),
-      BotHolder() => '${seatText(l10n, position)} · ${l10n.holderBot}',
-      HumanHolder(:final name) when name.isEmpty => seatText(l10n, position),
-      HumanHolder(:final name) => '${seatText(l10n, position)} · $name',
-    };
-    final facts = <Widget>[
-      Text(
-        name,
-        key: Key('seat-$seat-name'),
-        style: strongText,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      if (position != 0)
-        Text(
-          l10n.cardCount(view.cardCounts[seat]),
-          key: Key('seat-$seat-count'),
-          style: smallText,
-        ),
-      if (call != TichuCall.none)
-        Text(
-          callText(l10n, call),
-          key: Key('seat-$seat-call'),
-          style: strongText.copyWith(color: colors.error),
-        ),
-      if (place > 0)
-        Text(
-          l10n.finishPlace(place),
-          key: Key('seat-$seat-place'),
-          style: smallText,
-        ),
-      if (atTurn)
-        Text(l10n.atTurn, key: Key('seat-$seat-turn'), style: strongText),
-    ];
-    final information = holder is BotHolder
-        ? Text(
-            informationText(l10n, holder.spec.information),
-            key: Key('seat-$seat-information'),
-            style: smallText.copyWith(color: colors.onSurfaceVariant),
-            // INV-2: this text is never cut. A side panel gives it every
-            // line that it needs; the wide panel shrinks it to one line.
-            maxLines: wide ? 1 : null,
-          )
-        : null;
-
-    return OnPaper(
-      child: Container(
+    final name = _NamePlate(
+      key: Key('seat-$seat-name'),
+      name: seatName(l10n, controller, position),
+      atTurn: atTurn,
+    );
+    final won = WonTricks(controller: controller, seat: seat);
+    final count = CardsLeft(
+      key: Key('seat-$seat-count'),
+      count: view.cardCounts[seat],
+    );
+    final call = seatCall(l10n, view, seat);
+    final state = seatState(l10n, view, seat);
+    return Semantics(
+      button: true,
+      child: GestureDetector(
         key: Key('seat-$seat'),
-        margin: const EdgeInsets.all(2),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        clipBehavior: Clip.hardEdge,
-        decoration: BoxDecoration(
-          color: atTurn ? colors.primaryContainer : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: atTurn ? colors.primary : colors.outlineVariant,
-            width: atTurn ? 2 : 1,
-          ),
-        ),
-        child: wide
-            ? SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: information == null
-                      ? [Wrap(spacing: 10, children: facts)]
-                      : [
-                          // One line each, so that the information stays
-                          // inside the panel.
-                          _OneLine(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 10,
-                              children: facts,
-                            ),
-                          ),
-                          _OneLine(child: information),
-                        ],
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showSeatInformation(context, controller, position),
+        child: position == 2
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [won, name, count, ?call, ?state],
                 ),
               )
-            : SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: position == 3
+                    ? Alignment.topLeft
+                    : Alignment.topRight,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: position == 3
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.end,
                   children: [
-                    facts.first,
-                    ?information,
-                    Wrap(spacing: 10, children: facts.sublist(1)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: position == 3 ? [name, won] : [won, name],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: position == 3
+                          ? [count, ?state]
+                          : [?state, count],
+                    ),
+                    ?call,
                   ],
                 ),
               ),
@@ -143,19 +96,214 @@ class SeatPanel extends StatelessWidget {
   }
 }
 
-/// Shows [child] on one line and shrinks it when the line is too short.
-class _OneLine extends StatelessWidget {
-  const _OneLine({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: Alignment.centerLeft,
-    child: child,
+/// The call of [seat], or null.
+Widget? seatCall(AppLocalizations l10n, SeatView view, int seat) {
+  final call = view.calls[seat];
+  if (call == TichuCall.none) return null;
+  return Text(
+    callText(l10n, call),
+    key: Key('seat-$seat-call'),
+    style: callStyle,
   );
 }
+
+/// The finish place of [seat] or "passes", or null.
+Widget? seatState(AppLocalizations l10n, SeatView view, int seat) {
+  final place = view.finishOrder.indexOf(seat) + 1;
+  if (place > 0) {
+    return Text(
+      l10n.finishPlace(place),
+      key: Key('seat-$seat-place'),
+      style: tableText,
+    );
+  }
+  if (!view.passes.contains(seat)) return null;
+  return Text(l10n.passed, key: Key('passed-seat-$seat'), style: tableText);
+}
+
+/// The name of the seat at [position], with the name of a human who holds
+/// it.
+String seatName(
+  AppLocalizations l10n,
+  MatchController controller,
+  int position,
+) => switch (controller.holders[controller.seatAt(position)]) {
+  HumanHolder(:final name) when name.isNotEmpty => name,
+  _ => seatText(l10n, position),
+};
+
+class _NamePlate extends StatelessWidget {
+  const _NamePlate({super.key, required this.name, required this.atTurn});
+
+  final String name;
+  final bool atTurn;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Semantics(
+      label: atTurn ? '$name, ${l10n.atTurn}' : name,
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: TableLayout.seatWidth),
+        padding: atTurn
+            ? const EdgeInsets.fromLTRB(9, 2, 9, 3)
+            : const EdgeInsets.symmetric(vertical: 2),
+        decoration: BoxDecoration(
+          color: atTurn ? Look.ochre : null,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          name,
+          style: nameStyle.copyWith(color: atTurn ? Look.ink : null),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+}
+
+/// A small card back with the number of cards in the hand of a seat.
+class CardsLeft extends StatelessWidget {
+  const CardsLeft({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: AppLocalizations.of(context).cardCount(count),
+    excludeSemantics: true,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 5,
+      children: [
+        Container(
+          width: 11,
+          height: 16,
+          decoration: BoxDecoration(
+            color: Look.ochreDark,
+            borderRadius: BorderRadius.circular(2),
+            border: Border.all(color: Look.paper, width: 1.5),
+          ),
+        ),
+        Text('$count', style: tableText),
+      ],
+    ),
+  );
+}
+
+/// The won tricks of a seat: a small pile of face-down cards. Nothing for
+/// a seat with no trick.
+class WonTricks extends StatelessWidget {
+  const WonTricks({super.key, required this.controller, required this.seat});
+
+  final MatchController controller;
+  final int seat;
+
+  /// More tricks do not make the pile higher.
+  static const int _most = 4;
+  static const double _cardWidth = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = controller.view.tricks
+        .where((trick) => trick.takenBy == seat)
+        .length;
+    if (count == 0) return const SizedBox.shrink();
+    final shown = math.min(count, _most);
+    return Semantics(
+      key: Key('won-$seat'),
+      label: AppLocalizations.of(context).wonTricks(count),
+      child: SizedBox(
+        width: _cardWidth + 3.0 * (shown - 1),
+        height: CardFace.heightFor(_cardWidth),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (var i = 0; i < shown; i++)
+              Positioned(
+                left: i * 3,
+                top: i * -1.5,
+                child: const CardBack(width: _cardWidth),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens a small sheet beside the seat at [position]: who holds it, and
+/// for a bot its level and what it may know (INV-2, E05-REQ-29). A tap
+/// anywhere closes it.
+Future<void> showSeatInformation(
+  BuildContext context,
+  MatchController controller,
+  int position,
+) {
+  final seat = controller.seatAt(position);
+  final holder = controller.holders[seat];
+  return showDialog<void>(
+    context: context,
+    barrierColor: const Color(0x00000000),
+    builder: (context) {
+      final l10n = AppLocalizations.of(context);
+      return OnPaper(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).pop(),
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final layout = TableLayout(constraints.biggest);
+                const aside = TableLayout.margin + TableLayout.seatWidth + 8;
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: switch (position) {
+                        1 => null,
+                        2 => layout.size.width / 2 - _sheetWidth / 2,
+                        _ => aside,
+                      },
+                      right: position == 1 ? aside : null,
+                      top: position == 2 ? 40 : layout.seatTop - 8,
+                      child: Container(
+                        key: Key('seat-$seat-information'),
+                        width: _sheetWidth,
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                        decoration: sheetDecoration,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              seatName(l10n, controller, position),
+                              style: paperTheme.textTheme.titleMedium,
+                            ),
+                            if (holder is BotHolder)
+                              Text(
+                                '${l10n.botAtSeat(botLevelName(l10n, holder.spec.level, holder.spec.botId))} '
+                                '${informationText(l10n, holder.spec.information)}',
+                                style: tableText,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+const double _sheetWidth = 250;
 
 /// The cards of [combination] in the order of the table: by rank, with
 /// the Mah Jong as the 1 and the Phoenix at the rank that it stands for.
