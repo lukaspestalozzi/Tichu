@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:material_ui/material_ui.dart' hide Card, Table;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/app_bots.dart';
 import 'package:tichu_app/bot_levels.dart';
+import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/level_screen.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/solo.dart';
@@ -173,13 +175,19 @@ void main() {
       );
       expect(textOf(tester, 'level-0-name'), 'Random');
       expect(textOf(tester, 'level-1-name'), 'Rules');
-      // The cards lie side by side, the weakest level on the left.
-      final random = tester.getRect(byKey('level-0'));
-      final rules = tester.getRect(byKey('level-1'));
-      expect(random.right, lessThan(rules.left));
-      expect(random.top, rules.top);
-      expect(random.size, rules.size);
-      for (final level in [0, 1]) {
+      expect(textOf(tester, 'level-2-name'), 'Search');
+      expect(textOf(tester, 'level-3-name'), 'Search, strong');
+      // E02-REQ-16: 4 cards. They lie side by side, the weakest level on
+      // the left.
+      expect(byKey('level-4'), findsNothing);
+      for (final level in [1, 2, 3]) {
+        final before = tester.getRect(byKey('level-${level - 1}'));
+        final card = tester.getRect(byKey('level-$level'));
+        expect(before.right, lessThan(card.left));
+        expect(before.top, card.top);
+        expect(before.size, card.size);
+      }
+      for (final level in [0, 1, 2, 3]) {
         // The rows from top to bottom: left, partner, right.
         final rows = [
           for (final place in [3, 2, 1]) byKey('level-$level-seat-$place'),
@@ -229,6 +237,8 @@ void main() {
       }
       expect(isMarked(tester, 0), isFalse);
       expect(isMarked(tester, 1), isTrue);
+      expect(isMarked(tester, 2), isFalse);
+      expect(isMarked(tester, 3), isFalse);
     });
 
     testWidgets('a tap on the row of a seat chooses the seat in this card '
@@ -292,6 +302,81 @@ void main() {
       expect(find.byType(LevelScreen), findsNothing);
       expect(byKey('new-match'), findsOneWidget);
       expect(starts.sessions.single.disposed, isTrue);
+    });
+
+    testWidgets('E02-REQ-16: "Start match" with Left "Search", Partner '
+        '"Search, strong", Right "Rules": the app asks for a session with '
+        'these levels at the seats 3, 2 and 1', (tester) async {
+      final starts = await pumpHome(tester);
+      await tapNewMatch(tester);
+      await chooseLevel(tester, 2, 3);
+      await chooseLevel(tester, 3, 2);
+      expect(
+        [
+          for (final place in [3, 2, 1]) chosenLevel(tester, place),
+        ],
+        [2, 3, 1],
+      );
+      for (final level in [1, 2, 3]) {
+        expect(isMarked(tester, level), isTrue);
+      }
+      expect(isMarked(tester, 0), isFalse);
+      await startMatch(tester);
+      expect(find.byType(MatchScreen), findsOneWidget);
+      expect(starts.bots, [
+        {3: searchBotLevel, 2: searchStrongBotLevel, 1: rulesBotLevel},
+      ]);
+    });
+
+    test('E02-REQ-16: the session of a new solo match with Left "Search", '
+        'Partner "Search, strong", Right "Rules" seats the search bot with '
+        'level 2 and a budget of 1 s at seat 3, the search bot with level 3 '
+        'and a budget of 4 s at seat 2 and the heuristic bot at seat 1; no '
+        'specification holds a playout count; the bot of seat s has the '
+        'seed seed * 4 + s', () {
+      final snapshots = <TableSnapshot>[];
+      final session = newSoloSession((
+        bots: {3: searchBotLevel, 2: searchStrongBotLevel, 1: rulesBotLevel},
+        targetPoints: 1500,
+      ), snapshots.add);
+      addTearDown(session.dispose);
+      final seed = snapshots.first.state.setup.seed;
+      expect(snapshots.first.state.setup.targetPoints, 1500);
+      expect(session.seat, 0);
+      expect(session.view.holders, [
+        const HumanHolder(''),
+        BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: seed * 4 + 1)),
+        BotHolder(
+          BotSpec(
+            botId: 'search',
+            level: 3,
+            seed: seed * 4 + 2,
+            budget: const Duration(seconds: 4),
+          ),
+        ),
+        BotHolder(
+          BotSpec(
+            botId: 'search',
+            level: 2,
+            seed: seed * 4 + 3,
+            budget: const Duration(seconds: 1),
+          ),
+        ),
+      ]);
+      for (final holder in session.view.holders.whereType<BotHolder>()) {
+        expect(holder.spec.playouts, isNull);
+        expect(holder.spec.information, InformationAccess.seatView);
+      }
+      // The saved match names the levels and the budgets.
+      expect(snapshots.first.holders, session.view.holders);
+      final text = jsonEncode(snapshots.first.toJson());
+      expect(text, contains('"level":2'));
+      expect(text, contains('"budgetMs":1000'));
+      expect(text, contains('"level":3'));
+      expect(text, contains('"budgetMs":4000'));
+      expect(text, isNot(contains('playouts')));
+      expect(TableSnapshot.fromJson(jsonDecode(text)), snapshots.first);
+      expect(session.botReport!.seats.keys, [1, 2, 3]);
     });
 
     testWidgets('the session of a new solo match seats the random bot at '
@@ -435,7 +520,7 @@ void main() {
       await pumpHome(tester);
       await tapNewMatch(tester);
       final handle = tester.ensureSemantics();
-      for (final level in ['Random', 'Rules']) {
+      for (final level in ['Random', 'Rules', 'Search', 'Search, strong']) {
         for (final seat in ['Left', 'Partner', 'Right']) {
           expect(find.bySemanticsLabel('$level, $seat'), findsOneWidget);
         }
@@ -465,10 +550,12 @@ void main() {
     const texts = {
       'en': (
         title: 'New match: which bot in which seat?',
-        names: ['Random', 'Rules'],
+        names: ['Random', 'Rules', 'Search', 'Search, strong'],
         plays: [
           'Plays any move that the rules allow.',
           'Plays by fixed rules of thumb.',
+          'Tries out how the cards could lie. Up to 1 s per move.',
+          'As "Search", up to 4 s per move.',
         ],
         seats: ['Left', 'Partner', 'Right'],
         information: 'All bots see only what a player in their seat sees.',
@@ -477,10 +564,12 @@ void main() {
       ),
       'de': (
         title: 'Neue Partie: welcher Bot an welchem Platz?',
-        names: ['Zufall', 'Regeln'],
+        names: ['Zufall', 'Regeln', 'Suche', 'Suche, stark'],
         plays: [
           'Spielt irgendeinen erlaubten Zug.',
           'Spielt nach festen Faustregeln.',
+          'Probiert mögliche Kartenverteilungen durch. Bis 1 s pro Zug.',
+          'Wie «Suche», bis 4 s pro Zug.',
         ],
         seats: ['Links', 'Partner', 'Rechts'],
         information:
@@ -496,7 +585,7 @@ void main() {
         await pumpHome(tester, locale: Locale(locale));
         await tapNewMatch(tester);
         expect(textOf(tester, 'level-title'), text.title);
-        for (final level in [0, 1]) {
+        for (final level in [0, 1, 2, 3]) {
           expect(textOf(tester, 'level-$level-name'), text.names[level]);
           expect(textOf(tester, 'level-$level-plays'), text.plays[level]);
           // One line for all levels: no card repeats it.
@@ -518,40 +607,97 @@ void main() {
       });
     }
 
-    test('the levels of the app are "Random" and "Rules", with the bots '
-        'and the declared information of the bot specifications that a '
-        'solo match seats for them', () {
-      expect(appBotLevels, [randomBotLevel, rulesBotLevel]);
+    test('E02-REQ-16: the levels of the app are "Random", "Rules", '
+        '"Search" and "Search, strong", with the bots and the declared '
+        'information of the bot specifications that a solo match seats for '
+        'them', () {
+      expect(appBotLevels, [
+        randomBotLevel,
+        rulesBotLevel,
+        searchBotLevel,
+        searchStrongBotLevel,
+      ]);
+      expect([for (final level in appBotLevels) level.level], [0, 1, 2, 3]);
       expect(defaultBotLevel, rulesBotLevel);
       expect(botSeatPlaces, [3, 2, 1]);
       for (final level in appBotLevels) {
-        // No search level in the list of the app before story 4.
-        expect(level.botId, isNot(SearchBot.id));
-        final session = LocalGameSession.solo(
-          seed: 1,
-          botIds: {2: level.botId},
-          botPace: Duration.zero,
-        );
-        final spec = (session.view.holders[2] as BotHolder).spec;
-        session.dispose();
+        final spec = level.spec(41);
         expect(spec.botId, level.botId);
         expect(spec.level, level.level);
+        expect(spec.seed, 41);
         expect(spec.information, level.information);
+        expect(spec.budget, level.budget);
+        // No count: a search bot of the app searches by time.
+        expect(spec.playouts, isNull);
         expect(createBot(spec).spec, spec);
+        expect(createAppBot(spec).spec, spec);
+        // The table snapshot of a match carries the whole specification.
+        expect(BotSpec.fromJson(jsonDecode(jsonEncode(spec.toJson()))), spec);
+      }
+      expect(randomBotLevel.botId, RandomBot.id);
+      expect(rulesBotLevel.botId, HeuristicBot.id);
+      expect(randomBotLevel.budget, isNull);
+      expect(rulesBotLevel.budget, isNull);
+    });
+
+    test('E02-REQ-16: the 2 search levels are the search bot, and they '
+        'differ only in the time budget: 1 s and 4 s', () {
+      expect(searchBotLevel.botId, SearchBot.id);
+      expect(searchStrongBotLevel.botId, SearchBot.id);
+      expect(searchBotLevel.information, searchStrongBotLevel.information);
+      expect(searchBotLevel.budget, const Duration(seconds: 1));
+      expect(searchStrongBotLevel.budget, const Duration(seconds: 4));
+      // The level number names the level on the screens, and the table
+      // gives a request a budget that is not shorter than the longer one.
+      expect(searchBotLevel.level, 2);
+      expect(searchStrongBotLevel.level, 3);
+      expect(
+        searchStrongBotLevel.budget!,
+        lessThanOrEqualTo(Table.defaultBotBudget),
+      );
+      final weak = searchBotLevel.spec(7).toJson();
+      final strong = searchStrongBotLevel.spec(7).toJson();
+      expect(weak.keys, strong.keys);
+      expect(
+        [
+          for (final key in weak.keys)
+            if (weak[key] != strong[key]) key,
+        ],
+        ['level', 'budgetMs'],
+      );
+    });
+
+    test('E02-REQ-16, INV-7: the seconds in the texts of the 2 search '
+        'levels come from the budgets of the levels', () {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        for (final level in [searchBotLevel, searchStrongBotLevel]) {
+          expect(
+            level.plays(l10n),
+            contains(' ${level.budget!.inSeconds} s '),
+            reason: '$locale, $level',
+          );
+        }
+        // The texts with the seconds of other budgets.
+        expect(l10n.levelSearchPlays('2'), contains(' 2 s '));
+        expect(l10n.levelSearchPlays('1.5'), contains(' 1.5 s '));
+        expect(l10n.levelSearchStrongPlays('8'), contains(' 8 s '));
       }
     });
 
     testWidgets('the screen has a row for each level of its list and a '
         'seat of a level that the list does not hold starts in the last '
         'card', (tester) async {
+      // 2 levels that are not the levels of the app. "Rules", the level of
+      // each seat at the start, is not in the list.
       final levels = [
-        ...appBotLevels,
         BotLevel(level: 2, botId: SearchBot.id, plays: (_) => 'Thinks.'),
         BotLevel(level: 3, botId: SearchBot.id, plays: (_) => 'Thinks long.'),
       ];
-      final starts = await pumpHome(tester, levels: levels.sublist(2));
+      final starts = await pumpHome(tester, levels: levels);
       await tapNewMatch(tester);
       expect(byKey('level-0'), findsNothing);
+      expect(byKey('level-1'), findsNothing);
       expect(textOf(tester, 'level-2-name'), 'Search');
       expect(textOf(tester, 'level-3-name'), 'Search, strong');
       expect(textOf(tester, 'level-3-plays'), 'Thinks long.');
@@ -560,7 +706,7 @@ void main() {
       }
       await chooseLevel(tester, 2, 2);
       await startMatch(tester);
-      expect(starts.bots.single, {3: levels[3], 2: levels[2], 1: levels[3]});
+      expect(starts.bots.single, {3: levels[1], 2: levels[0], 1: levels[1]});
     });
   });
 }

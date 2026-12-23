@@ -80,6 +80,22 @@ class LateBot implements Bot {
   }
 }
 
+/// A bot that answers like the random bot and says how many deals it
+/// played out: the number that a test sets.
+class CountingBot implements Bot, DealCounter {
+  CountingBot(this.spec) : _inner = RandomBot(spec);
+
+  @override
+  final BotSpec spec;
+  final Bot _inner;
+
+  @override
+  int? fewestDeals;
+
+  @override
+  Future<Move?> chooseMove(BotRequest request) => _inner.chooseMove(request);
+}
+
 /// A bot that proposes a move that is never legal: the Dragon and the Dog
 /// in one play.
 class IllegalBot implements Bot {

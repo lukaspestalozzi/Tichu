@@ -4,12 +4,52 @@ import 'package:tichu_engine/tichu_engine.dart';
 
 import 'support.dart';
 
-BotSpec searchSpec(int seed, {int? playouts = 4}) => BotSpec(
+BotSpec searchSpec(int seed, {int? playouts = 4, Duration? budget}) => BotSpec(
   botId: SearchBot.id,
   level: SearchBot.level,
   seed: seed,
   playouts: playouts,
+  budget: budget,
 );
+
+/// A clock for the search by time: it moves by the next entry of [steps]
+/// with each read, and by the last entry after the end of the list. The
+/// search bot reads its clock one time after each deal, so an entry is the
+/// time of one deal.
+class TestClock {
+  TestClock(this.steps);
+
+  /// A clock that moves by [step] with each deal.
+  TestClock.every(Duration step) : this([step]);
+
+  final List<Duration> steps;
+
+  /// How many searches started the clock.
+  int starts = 0;
+
+  /// How many times the bot read the clock of its last search.
+  int reads = 0;
+
+  /// The time of the last read.
+  Duration time = Duration.zero;
+
+  Duration Function() start() {
+    starts++;
+    reads = 0;
+    time = Duration.zero;
+    return () {
+      time += steps[reads < steps.length ? reads : steps.length - 1];
+      reads++;
+      return time;
+    };
+  }
+}
+
+/// A clock that no search may start: the clock of a search by count.
+Duration Function() noClock() => fail('a search by count reads no clock');
+
+const Duration ms10 = Duration(milliseconds: 10);
+const Duration ms100 = Duration(milliseconds: 100);
 
 BotRequest requestOf(SeatView view, {bool mustAct = true}) =>
     BotRequest(view: view, mustAct: mustAct, budget: budget);
@@ -374,6 +414,35 @@ void main() {
       expect(searched, greaterThan(100));
     });
 
+    test('E02-REQ-15: a search by time that plays 2 deals gives the move of '
+        'the search by count with the count 2, for every kind of request', () {
+      // 45 ms for each deal and a budget of 100 ms: after the second deal
+      // no third one fits.
+      var searched = 0;
+      for (var i = 0; i < recording.asked.length; i += 4) {
+        final (:request, :move) = recording.asked[i];
+        final seed = recording.states[i].setup.seed * 4 + request.view.seat;
+        final clock = TestClock.every(const Duration(milliseconds: 45));
+        final bot = SearchBot(
+          searchSpec(seed, playouts: null, budget: ms100),
+          startClock: clock.start,
+        );
+        final answer = bot.choose(request);
+        // The bot of the match had the count 2.
+        expect(answer, move, reason: 'request $i, ${situationOf(request)}');
+        expect(clock.starts, 1);
+        if (bot.fewestDeals == null) {
+          // No search: no deal, and no read of the clock.
+          expect(clock.reads, 0);
+          continue;
+        }
+        searched++;
+        expect(clock.reads, 2);
+        expect(bot.fewestDeals, 2);
+      }
+      expect(searched, greaterThan(100));
+    });
+
     test('the seed of the specification is the source of the random '
         'numbers: another seed gives other results', () {
       var same = 0;
@@ -416,26 +485,30 @@ void main() {
       }
     });
 
-    test('no count: a fixed default count, whatever the time budget is', () {
-      final bot = SearchBot(searchSpec(7, playouts: null));
-      expect(bot.spec.playouts, isNull);
-      expect(bot.playouts, SearchBot.defaultPlayouts);
-      final withCount = SearchBot(
-        searchSpec(7, playouts: SearchBot.defaultPlayouts),
-      );
-      SearchReport reportFor(SearchBot bot, Duration budget) =>
-          bot.search(BotRequest(view: view, mustAct: true, budget: budget))!;
-      final expected = reportFor(withCount, budget);
-      for (final time in const [
-        Duration.zero,
-        Duration(milliseconds: 1),
-        Duration(hours: 1),
-      ]) {
-        final report = reportFor(bot, time);
-        expect(report.deals, SearchBot.defaultPlayouts);
-        expect(report.candidates, expected.candidates);
-        expect(report.means, expected.means);
-        expect(report.best, expected.best);
+    test('with a count the bot reads no clock, with or without a time '
+        'budget in its specification, and whatever the budget of the request '
+        'is', () {
+      final expected = SearchBot(searchSpec(7, playouts: 8))
+          .search(requestOf(view))!;
+      expect(expected.means, goldenMeans);
+      for (final own in const [null, Duration(milliseconds: 1), ms100]) {
+        final bot = SearchBot(
+          searchSpec(7, playouts: 8, budget: own),
+          startClock: noClock,
+        );
+        for (final time in const [
+          Duration.zero,
+          Duration(milliseconds: 1),
+          Duration(hours: 1),
+        ]) {
+          final report = bot.search(
+            BotRequest(view: view, mustAct: true, budget: time),
+          )!;
+          expect(report.deals, 8);
+          expect(report.candidates, expected.candidates);
+          expect(report.means, expected.means);
+          expect(report.best, expected.best);
+        }
       }
     });
 
@@ -457,6 +530,288 @@ void main() {
         dealUnseenCards(view, Rng(1)).map((hand) => hand.join(' ')).toList(),
         goldenDeal,
       );
+    });
+  });
+
+  group('E02-REQ-15 search by time', () {
+    // Seat 0 leads with 6 cards, the other seats hold 5 cards each.
+    final view = viewOf('3j 3s 8p 9r Kj As');
+
+    SearchBot timed(TestClock clock, {Duration? own, int seed = 7}) =>
+        SearchBot(
+          searchSpec(seed, playouts: null, budget: own),
+          startClock: clock.start,
+        );
+
+    BotRequest requestWith(Duration time) =>
+        BotRequest(view: view, mustAct: true, budget: time);
+
+    /// The report of a search by count with the same seed.
+    SearchReport counted(int deals) =>
+        SearchBot(searchSpec(7, playouts: deals)).search(requestOf(view))!;
+
+    test('a budget of 100 ms and 10 ms for each deal: the bot plays more '
+        'than 1 deal and fewer than 10, stops before the clock passes the '
+        'budget and gives a legal move', () async {
+      final clock = TestClock.every(ms10);
+      final bot = timed(clock, own: ms100);
+      expect(bot.playouts, isNull);
+      final report = bot.search(requestOf(view))!;
+      expect(report.deals, greaterThan(1));
+      expect(report.deals, lessThan(10));
+      // After 9 deals the tenth one would end at the budget: one tenth of
+      // the budget stays free.
+      expect(report.deals, 9);
+      expect(clock.starts, 1);
+      // One read of the clock after each deal.
+      expect(clock.reads, report.deals);
+      expect(clock.time, lessThanOrEqualTo(ms100));
+      expect(legalMovesInView(view), contains(report.best));
+      // The deals are those of a search by count with as many deals.
+      final same = counted(9);
+      expect(report.candidates, same.candidates);
+      expect(report.means, same.means);
+      expect(report.best, same.best);
+      // The answer of the bot is the move of its search.
+      final answer = await timed(
+        TestClock.every(ms10),
+        own: ms100,
+      ).chooseMove(requestOf(view));
+      expect(answer, report.best);
+    });
+
+    test('the first deal alone is longer than the budget: the bot gives its '
+        'move after that one deal', () {
+      for (final step in const [
+        Duration(milliseconds: 91),
+        Duration(milliseconds: 150),
+        Duration(seconds: 30),
+      ]) {
+        final clock = TestClock.every(step);
+        final report = timed(clock, own: ms100).search(requestOf(view))!;
+        expect(report.deals, 1, reason: '$step');
+        expect(clock.reads, 1);
+        expect(legalMovesInView(view), contains(report.best));
+        expect(report.means, counted(1).means);
+      }
+    });
+
+    test('the time used plus the longest deal so far must fit: after a '
+        'long deal the bot does not start one more that could be as '
+        'long', () {
+      // 10 ms, then 40 ms: 50 ms are used, and a deal of 40 ms more ends
+      // at 90 ms, so the third deal runs. After it 60 ms are used, and a
+      // deal of 40 ms would end at 100 ms.
+      final clock = TestClock(const [
+        ms10,
+        Duration(milliseconds: 40),
+        ms10,
+        ms10,
+      ]);
+      final report = timed(clock, own: ms100).search(requestOf(view))!;
+      expect(report.deals, 3);
+      expect(clock.time, const Duration(milliseconds: 60));
+    });
+
+    test('the bot uses the shorter one of the budget of its specification '
+        'and the budget of the request; with none in the specification '
+        'the budget of the request', () {
+      const second = Duration(seconds: 1);
+      const four = Duration(seconds: 4);
+      // 100 ms for each deal: 9 deals in 1 s, 36 deals in 4 s.
+      for (final (own, time, deals) in const [
+        (four, second, 9),
+        (second, four, 9),
+        (null, second, 9),
+        (second, second, 9),
+        (four, four, 36),
+        (null, four, 36),
+        (four, Duration(hours: 1), 36),
+      ]) {
+        final clock = TestClock.every(ms100);
+        final report = timed(clock, own: own).search(requestWith(time))!;
+        expect(report.deals, deals, reason: 'own $own, request $time');
+        expect(clock.time, lessThanOrEqualTo(time));
+        if (own != null) expect(clock.time, lessThanOrEqualTo(own));
+      }
+    });
+
+    test('a request for an optional move gets a quarter of the budget: a '
+        'bomb out of turn does not hold the next seat up for a whole '
+        'budget', () {
+      // Seat 0 holds a bomb, seat 1 has played, and seat 2 is on turn.
+      final bombView = viewOf(
+        '9j 9s 9p 9r 2j 4s',
+        trick: [(1, 'Ks')],
+        turn: 2,
+        others: const [6, 6, 6],
+      );
+      const ms400 = Duration(milliseconds: 400);
+      // 10 ms for each deal: 9 deals in a quarter of 400 ms, 36 in 400 ms.
+      final clock = TestClock.every(ms10);
+      final report = timed(clock, own: ms400).search(
+        BotRequest(
+          view: bombView,
+          mustAct: false,
+          budget: const Duration(seconds: 5),
+        ),
+      )!;
+      expect(report.candidates, contains(null));
+      expect(report.deals, 9);
+      expect(clock.time, lessThanOrEqualTo(ms100));
+      // A seat that must act has the whole budget.
+      final whole = TestClock.every(ms10);
+      expect(timed(whole, own: ms400).search(requestWith(ms400))!.deals, 36);
+    });
+
+    test('the deal limit: with a clock that never moves the bot stops at '
+        '200 deals', () {
+      expect(SearchBot.maxDeals, 200);
+      final clock = TestClock.every(Duration.zero);
+      final report = timed(clock, own: ms100).search(requestOf(view))!;
+      expect(report.deals, 200);
+      expect(clock.reads, 200);
+      expect(legalMovesInView(view), contains(report.best));
+      // Also with a budget that 200 deals do not use up.
+      final fast = TestClock.every(const Duration(milliseconds: 1));
+      expect(
+        timed(
+          fast,
+          own: const Duration(seconds: 4),
+        ).search(requestOf(view))!.deals,
+        200,
+      );
+    });
+
+    test('a request with a budget of zero: one deal, and a legal move', () {
+      final clock = TestClock.every(const Duration(microseconds: 1));
+      final report = timed(clock).search(requestWith(Duration.zero))!;
+      expect(report.deals, 1);
+      expect(legalMovesInView(view), contains(report.best));
+    });
+
+    test('each search starts its own clock', () {
+      final clock = TestClock.every(ms10);
+      final bot = timed(clock, own: ms100);
+      expect(bot.search(requestOf(view))!.deals, 9);
+      expect(bot.search(requestOf(view))!.deals, 9);
+      expect(clock.starts, 2);
+    });
+
+    test('a request that the bot answers with no search: no deal, and no '
+        'read of the clock', () {
+      final clock = TestClock.every(ms10);
+      final bot = timed(clock, own: ms100);
+      final grandTichu = requestOf(
+        viewOf(
+          '2j 3s 4p 6r 7j 8s 9p Jr',
+          phase: Phase.grandTichu,
+          others: const [8, 8, 8],
+          turn: null,
+        ),
+      );
+      expect(bot.search(grandTichu), isNull);
+      expect(
+        bot.choose(grandTichu),
+        HeuristicBot(heuristicSpec(1)).choose(grandTichu),
+      );
+      expect(clock.reads, 0);
+      expect(bot.fewestDeals, isNull);
+    });
+
+    test('with the clock of the machine the bot of createBot gives a legal '
+        'move within its budget', () async {
+      const own = Duration(milliseconds: 300);
+      final bot = createBot(searchSpec(7, playouts: null, budget: own));
+      final watch = Stopwatch()..start();
+      final move = await bot.chooseMove(requestOf(view));
+      final used = watch.elapsed;
+      expect(legalMovesInView(view), contains(move));
+      final deals = (bot as DealCounter).fewestDeals;
+      expect(deals, greaterThanOrEqualTo(1));
+      expect(deals, lessThanOrEqualTo(SearchBot.maxDeals));
+      // The bound of the bot is its budget. The test allows for a machine
+      // that stalls in the last deal.
+      expect(used, lessThan(own * 3));
+    });
+
+    test('a specification with a budget below 1 ms or with parts of a '
+        'millisecond is an ArgumentError', () {
+      for (final own in const [
+        Duration.zero,
+        Duration(microseconds: 500),
+        Duration(microseconds: 1500),
+        Duration(milliseconds: -1),
+      ]) {
+        expect(
+          () => SearchBot(searchSpec(7, playouts: null, budget: own)),
+          throwsArgumentError,
+          reason: '$own',
+        );
+        expect(
+          () => createBot(searchSpec(7, budget: own)),
+          throwsArgumentError,
+          reason: '$own',
+        );
+      }
+    });
+  });
+
+  group('OKR-4 the deals of a search bot for the bot report', () {
+    final view = viewOf('3j 3s 8p 9r Kj As');
+
+    test('the bot counts the fewest deals of its searches', () {
+      // The second search has time for 4 deals only.
+      final steps = [ms10];
+      final bot = SearchBot(
+        searchSpec(7, playouts: null, budget: ms100),
+        startClock: () => TestClock(steps).start(),
+      );
+      expect(bot, isA<DealCounter>());
+      expect(bot.fewestDeals, isNull);
+      expect(bot.search(requestOf(view))!.deals, 9);
+      expect(bot.fewestDeals, 9);
+      steps[0] = const Duration(milliseconds: 20);
+      expect(bot.search(requestOf(view))!.deals, 4);
+      expect(bot.fewestDeals, 4);
+      steps[0] = ms10;
+      expect(bot.choose(requestOf(view)), isNotNull);
+      expect(bot.fewestDeals, 4);
+    });
+
+    test('a bot that has not searched has no count, also after requests '
+        'that it answers with no search', () async {
+      final bot = createBot(searchSpec(7, playouts: 3)) as SearchBot;
+      expect(bot.fewestDeals, isNull);
+      final request = requestOf(
+        viewOf(
+          '2j 3s 4p 6r 7j 8s 9p Jr',
+          phase: Phase.grandTichu,
+          others: const [8, 8, 8],
+          turn: null,
+        ),
+      );
+      expect(await bot.chooseMove(request), isA<GrandTichuDecision>());
+      expect(bot.fewestDeals, isNull);
+    });
+
+    test('with a playout count the fewest deals are the count', () async {
+      final bot = createBot(searchSpec(7, playouts: 3)) as SearchBot;
+      await bot.chooseMove(requestOf(view));
+      await bot.chooseMove(requestOf(view));
+      expect(bot.fewestDeals, 3);
+    });
+
+    test('the count changes no answer: a bot that has searched gives the '
+        'same report as a new bot', () {
+      final bot = SearchBot(searchSpec(7, playouts: 5));
+      final first = bot.search(requestOf(view))!;
+      final again = bot.search(requestOf(view))!;
+      final fresh = SearchBot(searchSpec(7, playouts: 5))
+          .search(requestOf(view))!;
+      expect(again.means, first.means);
+      expect(fresh.means, first.means);
+      expect(again.best, fresh.best);
     });
   });
 

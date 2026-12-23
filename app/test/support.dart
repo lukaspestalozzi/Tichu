@@ -200,11 +200,13 @@ List<SeatHolder> botHolders(BotSpec left, BotSpec partner, BotSpec right) => [
   BotHolder(left),
 ];
 
-/// A bot report of a solo match with the longest thinking time and the
-/// fault count of the bots at the places left, partner and right.
+/// A bot report of a solo match with the longest thinking time, the fault
+/// count and the fewest deals of the bots at the places left, partner and
+/// right.
 BotReport botReportOf(
   List<Duration> longest, {
   List<int> faults = const [0, 0, 0],
+  List<int?> deals = const [null, null, null],
   bool resumed = false,
 }) => BotReport(
   seats: {
@@ -212,6 +214,7 @@ BotReport botReportOf(
       botSeatPlaces[i]: BotSeatReport(
         longestThinkingTime: longest[i],
         faults: faults[i],
+        fewestDeals: deals[i],
       ),
   },
   resumed: resumed,
@@ -280,7 +283,7 @@ Future<void> chooseLevel(WidgetTester tester, int level, int place) async {
 int chosenLevel(
   WidgetTester tester,
   int place, {
-  List<int> levels = const [0, 1],
+  List<int> levels = const [0, 1, 2, 3],
 }) {
   final chosen = [
     for (final level in levels)

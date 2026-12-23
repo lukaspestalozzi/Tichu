@@ -59,6 +59,7 @@ final class BotSeatReport {
   const BotSeatReport({
     required this.longestThinkingTime,
     required this.faults,
+    this.fewestDeals,
   });
 
   /// The longest time between a request to the bot and its answer, with no
@@ -70,22 +71,31 @@ final class BotSeatReport {
   /// moves that the rules engine rejected.
   final int faults;
 
+  /// The fewest card distributions (deals) that the bot of the seat played
+  /// out for one move (OKR-4): the `fewestDeals` of a bot that is a
+  /// `DealCounter`. Null for a bot that counts no deals, and for a search
+  /// bot that has not searched.
+  final int? fewestDeals;
+
   @override
   bool operator ==(Object other) =>
       other is BotSeatReport &&
       other.longestThinkingTime == longestThinkingTime &&
-      other.faults == faults;
+      other.faults == faults &&
+      other.fewestDeals == fewestDeals;
 
   @override
-  int get hashCode => Object.hash(longestThinkingTime, faults);
+  int get hashCode => Object.hash(longestThinkingTime, faults, fewestDeals);
 
   @override
   String toString() =>
-      'BotSeatReport(longest $longestThinkingTime, $faults faults)';
+      'BotSeatReport(longest $longestThinkingTime, $faults faults'
+      '${fewestDeals == null ? '' : ', fewest deals $fewestDeals'})';
 }
 
-/// The bot report of a game session (E02-REQ-10): how long the bots thought
-/// and how many faults they made since the session started. A table
+/// The bot report of a game session (E02-REQ-10): how long the bots thought,
+/// how many faults they made and how few deals a search bot played out for
+/// a move since the session started. A table
 /// snapshot holds none of it, so a session that goes on from a saved match
 /// counts from there. The values are a measurement only: they never change
 /// a move.

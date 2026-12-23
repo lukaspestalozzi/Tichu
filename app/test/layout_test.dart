@@ -111,27 +111,6 @@ final Map<String, SeatView> states = {
   ),
 };
 
-/// The 4 levels of the bot ladder: the 2 levels of the app and the 2
-/// levels of the search bot, which story 4 of E02 adds, with texts as long
-/// as theirs will be.
-final List<BotLevel> ladderLevels = [
-  ...appBotLevels,
-  BotLevel(
-    level: 2,
-    botId: SearchBot.id,
-    plays: (l10n) => l10n.localeName == 'de'
-        ? 'Probiert mögliche Kartenverteilungen durch. Bis 1 s pro Zug.'
-        : 'Tries out how the cards could lie. Up to 1 s per move.',
-  ),
-  BotLevel(
-    level: 3,
-    botId: SearchBot.id,
-    plays: (l10n) => l10n.localeName == 'de'
-        ? 'Wie «Suche», bis 4 s pro Zug.'
-        : 'As "Search", up to 4 s per move.',
-  ),
-];
-
 /// Starts the app with [levels] and opens the level screen.
 Future<void> pumpLevelScreen(
   WidgetTester tester,
@@ -177,8 +156,8 @@ SeatView matchEndView() => seatView(
 );
 
 void main() {
-  // E02-REQ-08: the level screen with the 2 levels of the app and with the
-  // 4 levels of the ladder, with the font of a phone.
+  // E02-REQ-08, E02-REQ-16: the level screen with the 4 levels of the app,
+  // and with the first 2 of them, with the font of a phone.
   for (final size in [const Size(568, 320), phoneSize]) {
     for (final locale in ['en', 'de']) {
       for (final count in [2, 4]) {
@@ -187,7 +166,7 @@ void main() {
           tester,
         ) async {
           await tester.runAsync(loadPhoneFont);
-          final levels = ladderLevels.sublist(0, count);
+          final levels = appBotLevels.sublist(0, count);
           await pumpLevelScreen(
             tester,
             levels,
@@ -326,7 +305,7 @@ void main() {
     for (final locale in ['en', 'de']) {
       await pumpLevelScreen(
         tester,
-        ladderLevels,
+        appBotLevels,
         locale: Locale(locale),
         size: const Size(568, 320),
       );
@@ -339,8 +318,9 @@ void main() {
   });
 
   // E02-REQ-11, E02-REQ-19: the match result with the line of the levels
-  // and the button "Bot report", and the bot report, with the font of a
-  // phone and the longest level names.
+  // and the button "Bot report", and the bot report with the row of the
+  // fewest deals (OKR-4), with the font of a phone and the longest level
+  // names.
   for (final size in [const Size(568, 320), phoneSize]) {
     for (final locale in ['en', 'de']) {
       testWidgets('the match result with the bot report fits '
@@ -362,6 +342,7 @@ void main() {
               Duration(milliseconds: 950),
             ],
             faults: [0, 12, 3],
+            deals: [200, null, 37],
             resumed: true,
           ),
         );
@@ -399,6 +380,7 @@ void main() {
             'report-level-$seat',
             'report-longest-$seat',
             'report-faults-$seat',
+            'report-deals-$seat',
           ],
           'bot-report-resumed',
           'bot-report-close',

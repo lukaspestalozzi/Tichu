@@ -40,6 +40,11 @@ String? botLevelsText(AppLocalizations l10n, MatchController controller) {
 /// Opens the bot report (E02-REQ-11): a dialog with one column for each
 /// bot seat and the rows "Level", "Longest move" and "Faults".
 ///
+/// One more row, "Fewest deals", shows when the report holds the number
+/// for a seat: the fewest card distributions that the search bot of the
+/// seat played out for one move (OKR-4). A seat with no number has "–"
+/// there.
+///
 /// [report] comes from the game session (AD-6). After "Continue" the
 /// session counts from there, and the dialog says so in one more line.
 Future<void> showBotReport(
@@ -54,6 +59,9 @@ Future<void> showBotReport(
       for (final seat in botSeatsOf(l10n, controller))
         if (report.seats.containsKey(seat.seat)) seat,
     ];
+    final withDeals = seats.any(
+      (seat) => report.seats[seat.seat]!.fewestDeals != null,
+    );
 
     // Room between 2 columns: 2 long level names do not run together.
     Widget cell(Widget child) =>
@@ -126,6 +134,13 @@ Future<void> showBotReport(
                       l10n.botReportFaults,
                       (seat) => '${report.seats[seat.seat]!.faults}',
                     ),
+                    if (withDeals)
+                      row(
+                        'deals',
+                        l10n.botReportDeals,
+                        (seat) =>
+                            '${report.seats[seat.seat]!.fewestDeals ?? '–'}',
+                      ),
                   ],
                 ),
                 if (report.resumed)

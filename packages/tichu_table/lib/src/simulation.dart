@@ -201,6 +201,10 @@ final class _TeamBot {
   /// `search:<count>` for the search bot with a playout count. This is the
   /// one place that knows the form of the value.
   ///
+  /// The search bot with no count gets [SearchBot.defaultPlayouts]: every
+  /// search bot of a simulation has a count and so reads no clock (AD-3).
+  /// A specification with no count would search by time.
+  ///
   /// Throws a [FormatException] for a bot id that no bot has, for a count
   /// that is no whole number of 1 or more, and for a count behind a bot
   /// that takes none.
@@ -213,7 +217,14 @@ final class _TeamBot {
         'Unknown bot "$text" (--$option). The bots are: $_botIdList.',
       );
     }
-    if (colon < 0) return _TeamBot._(text, botId, level);
+    if (colon < 0) {
+      return _TeamBot._(
+        text,
+        botId,
+        level,
+        botId == SearchBot.id ? SearchBot.defaultPlayouts : null,
+      );
+    }
     if (botId != SearchBot.id) {
       throw FormatException(
         'The bot "$botId" takes no playout count: "$text" (--$option). '
@@ -247,7 +258,8 @@ final class _TeamBot {
   final String botId;
   final int level;
 
-  /// The playout count of `search:<count>`, else null.
+  /// The playout count of the search bot: the count of `search:<count>`,
+  /// or [SearchBot.defaultPlayouts] for `search`. Null for every other bot.
   final int? playouts;
 
   /// The specification of this bot with [seed].

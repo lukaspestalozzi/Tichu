@@ -871,6 +871,180 @@ void main() {
     });
   });
 
+  group('OKR-4 the deals of the search bots in the bot report', () {
+    BotSpec searchSpecOf(int seed, int seat) => BotSpec(
+      botId: SearchBot.id,
+      level: SearchBot.level,
+      seed: seed * 4 + seat,
+      playouts: 3,
+    );
+
+    test('a seat with a search bot that has searched has the fewest deals '
+        'of one of its searches; a seat with another bot, or with a search '
+        'bot that has not searched, has none', () async {
+      // The search bots of the seats 2 and 3, and the heuristic bot.
+      final session = LocalGameSession(
+        setup: const MatchSetup(seed: 12, targetPoints: 200),
+        bots: {
+          1: BotSpec(botId: HeuristicBot.id, level: 1, seed: 12 * 4 + 1),
+          2: searchSpecOf(12, 2),
+          3: searchSpecOf(12, 3),
+        },
+        botPace: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      // The bots have answered "Grand Tichu?" with no search.
+      await settle();
+      expect(session.view.view.grandTichuDecided, [false, true, true, true]);
+      final first = session.botReport;
+      expect(first.seats.keys, [1, 2, 3]);
+      for (final seat in first.seats.values) {
+        expect(seat.fewestDeals, isNull);
+        expect(seat.longestThinkingTime, greaterThan(Duration.zero));
+      }
+
+      final player = ScriptedPlayer(session);
+      // Until both search bots have searched, or the match ends.
+      while (session.view.view.phase != Phase.matchEnd &&
+          (session.botReport.seats[2]!.fewestDeals == null ||
+              session.botReport.seats[3]!.fewestDeals == null)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(player.views.length, greaterThan(4));
+      final report = session.botReport;
+      // The count of the specification is the number of deals of each
+      // search.
+      expect(report.seats[2]!.fewestDeals, 3);
+      expect(report.seats[3]!.fewestDeals, 3);
+      expect(report.seats[1]!.fewestDeals, isNull);
+      for (final seat in report.seats.values) {
+        expect(seat.faults, 0);
+      }
+    });
+
+    test('the session asks the bot of each seat for the number when it '
+        'builds the report: any bot that counts deals has one', () async {
+      final counters = <int, CountingBot>{};
+      final session = LocalGameSession(
+        setup: const MatchSetup(seed: 9, targetPoints: 100),
+        bots: {
+          for (var seat = 1; seat < seatCount; seat++)
+            seat: randomSpec(9, seat),
+        },
+        botPace: Duration.zero,
+        botFactory: (spec) => spec == randomSpec(9, 2)
+            ? RandomBot(spec)
+            : counters[spec.seed - 36] = CountingBot(spec),
+      );
+      addTearDown(session.dispose);
+      expect(counters.keys, [1, 3]);
+      expect(session.botReport.seats[1]!.fewestDeals, isNull);
+      counters[1]!.fewestDeals = 41;
+      counters[3]!.fewestDeals = 200;
+      var report = session.botReport;
+      expect(report.seats[1]!.fewestDeals, 41);
+      expect(report.seats[2]!.fewestDeals, isNull);
+      expect(report.seats[3]!.fewestDeals, 200);
+      counters[1]!.fewestDeals = 7;
+      // A report that was built does not change.
+      expect(report.seats[1]!.fewestDeals, 41);
+      report = session.botReport;
+      expect(report.seats[1]!.fewestDeals, 7);
+      // The number is a measurement: the match goes on as with 3 random
+      // bots.
+      await settle();
+      expect(session.view.view.grandTichuDecided, [false, true, true, true]);
+      expect(report.seats[1]!.faults, 0);
+    });
+
+    test('a session that goes on from a saved match counts the deals from '
+        'there', () async {
+      final texts = <String>[];
+      final bots = {
+        for (var seat = 1; seat < seatCount; seat++)
+          seat: searchSpecOf(5, seat),
+      };
+      final first = LocalGameSession(
+        setup: const MatchSetup(seed: 5, targetPoints: 100),
+        bots: bots,
+        botPace: Duration.zero,
+        onSnapshot: (snapshot) => texts.add(jsonEncode(snapshot.toJson())),
+      );
+      ScriptedPlayer(first);
+      while (first.view.view.phase != Phase.matchEnd &&
+          first.botReport.seats.values.any(
+            (seat) => seat.fewestDeals == null,
+          )) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(first.botReport.seats.values.map((seat) => seat.fewestDeals), [
+        3,
+        3,
+        3,
+      ]);
+      first.dispose();
+
+      final idle = FakeClock();
+      final resumed = LocalGameSession.resume(
+        TableSnapshot.fromJson(jsonDecode(texts.last)),
+        createTimer: idle.createTimer,
+        botFactory: CountingBot.new,
+      );
+      addTearDown(resumed.dispose);
+      expect(resumed.view.holders.sublist(1), [
+        for (final spec in bots.values) BotHolder(spec),
+      ]);
+      final report = resumed.botReport;
+      expect(report.resumed, isTrue);
+      for (final seat in report.seats.values) {
+        expect(seat.fewestDeals, isNull);
+      }
+    });
+
+    test('the fewest deals are part of the value of a seat report', () {
+      const time = Duration(milliseconds: 40);
+      const with41 = BotSeatReport(
+        longestThinkingTime: time,
+        faults: 0,
+        fewestDeals: 41,
+      );
+      expect(
+        with41,
+        const BotSeatReport(
+          longestThinkingTime: time,
+          faults: 0,
+          fewestDeals: 41,
+        ),
+      );
+      expect(
+        with41.hashCode,
+        const BotSeatReport(
+          longestThinkingTime: time,
+          faults: 0,
+          fewestDeals: 41,
+        ).hashCode,
+      );
+      const none = BotSeatReport(longestThinkingTime: time, faults: 0);
+      expect(none.fewestDeals, isNull);
+      expect(with41, isNot(none));
+      expect(
+        with41,
+        isNot(
+          const BotSeatReport(
+            longestThinkingTime: time,
+            faults: 0,
+            fewestDeals: 42,
+          ),
+        ),
+      );
+      expect(
+        with41.toString(),
+        'BotSeatReport(longest $time, 0 faults, fewest deals 41)',
+      );
+      expect(none.toString(), 'BotSeatReport(longest $time, 0 faults)');
+    });
+  });
+
   group('snapshots of a local game session (E01-REQ-37)', () {
     test('onSnapshot gets the first snapshot in the constructor and one '
         'after each accepted move, in order', () async {
