@@ -14,13 +14,18 @@ final class BotSpec {
     required this.seed,
     this.level = 0,
     this.information = InformationAccess.seatView,
-  });
+    this.playouts,
+  }) : assert(playouts == null || playouts >= 1);
 
   /// Reads the JSON form that [toJson] writes.
   ///
   /// Throws a [FormatException] for malformed input: a missing field, a
-  /// wrong type, a level below 0, an unknown information access. A bot id
-  /// that no bot has is not malformed: `createBot` throws for it.
+  /// wrong type, a level below 0, an unknown information access, a playout
+  /// count below 1. A bot id that no bot has is not malformed: `createBot`
+  /// throws for it.
+  ///
+  /// The field `playouts` is optional: a form with no such field (every
+  /// form that was written before the search bot) reads as "no count".
   factory BotSpec.fromJson(Object? json) {
     final object = JsonObject(json, 'bot specification');
     return BotSpec(
@@ -28,14 +33,20 @@ final class BotSpec {
       level: object.integer('level', min: 0),
       seed: object.integer('seed'),
       information: object.enumValue('information', InformationAccess.values),
+      playouts: json is Map<String, Object?> && json.containsKey(_playoutsKey)
+          ? object.integer(_playoutsKey, min: 1)
+          : null,
     );
   }
+
+  static const String _playoutsKey = 'playouts';
 
   /// Which bot, for example `'random'` or `'heuristic'`. See `createBot`.
   final String botId;
 
   /// The place of the bot on the ladder of bot levels. The random bot has
-  /// level 0 and the heuristic bot level 1, see `botLevels`.
+  /// level 0, the heuristic bot level 1 and the search bot level 2, see
+  /// `botLevels`.
   final int level;
 
   /// The source of all randomness of the bot.
@@ -44,13 +55,28 @@ final class BotSpec {
   /// What the bot may know of the game state.
   final InformationAccess information;
 
+  /// The playout count of the search bot, 1 or more, or null for "no
+  /// count".
+  ///
+  /// The count is the number of card distributions (deals) that the search
+  /// bot plays out for one request: it deals the cards that it has not seen
+  /// this many times and plays each of its candidate moves one time on each
+  /// deal. A request with c candidate moves so costs `playouts * c`
+  /// playouts at most. With a count the search bot reads no clock, so it
+  /// gives the same move for the same seat view and seed (E02-REQ-13). The
+  /// other bots do not read the value.
+  final int? playouts;
+
   /// The JSON form of the bot specification (AD-8). It carries no schema
   /// version of its own: it travels in the holders of a table snapshot.
+  /// The field `playouts` is written only when the specification holds a
+  /// count.
   Map<String, Object?> toJson() => {
     'botId': botId,
     'level': level,
     'seed': seed,
     'information': information.name,
+    _playoutsKey: ?playouts,
   };
 
   @override
@@ -59,14 +85,16 @@ final class BotSpec {
       other.botId == botId &&
       other.level == level &&
       other.seed == seed &&
-      other.information == information;
+      other.information == information &&
+      other.playouts == playouts;
 
   @override
-  int get hashCode => Object.hash(botId, level, seed, information);
+  int get hashCode => Object.hash(botId, level, seed, information, playouts);
 
   @override
   String toString() =>
-      'BotSpec($botId, level $level, seed $seed, ${information.name})';
+      'BotSpec($botId, level $level, seed $seed, ${information.name}'
+      '${playouts == null ? '' : ', $playouts playouts'})';
 }
 
 /// What the table gives a bot with each request: the seat view of its seat

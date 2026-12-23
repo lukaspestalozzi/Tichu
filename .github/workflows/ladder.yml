@@ -1,0 +1,144 @@
+name: Bot ladder
+
+# The ladder run (E02-REQ-14, OKR-2): each bot level plays 1,000 simulated
+# matches against the level below. The pairs are the heuristic bot against
+# the random bot and the search bot against the heuristic bot.
+#
+# A match with the search bot takes many seconds, so the 1,000 matches of a
+# pair are split into 20 parts of 50 matches that run side by side. Part k
+# plays the match seeds 1 + 25 k to 25 + 25 k, each seed 2 times with the
+# teams in swapped seats. Each part stores the text of its 2 runs as an
+# artifact. The job "summary" adds the parts up, writes a table to the job
+# summary and fails when a level wins less than 55 % of its matches (OKR-2
+# Passable) or when a match failed.
+#
+# The run starts by hand (Actions, "Bot ladder", "Run workflow") or with
+# the label "ladder" on a pull request. It does not start on a push: the
+# 1,000 matches of the search bot take about 4.5 hours of computing time
+# (16 s for a match on a development machine).
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  # The label is part of the group: another label on the pull request does
+  # not cancel a ladder run.
+  group: ladder-${{ github.ref }}-${{ github.event.label.name || 'manual' }}
+  cancel-in-progress: true
+
+env:
+  # The same Flutter version as in ci.yml.
+  FLUTTER_VERSION: "3.50.4"
+  # The number of parts (the length of the list "seed" below) and the
+  # number of matches of one part: 20 * 50 = 1,000 matches.
+  PARTS: 20
+  MATCHES: 50
+  # The search bot with its playout count, see `simulate --help`.
+  SEARCH_BOT: "search:80"
+  # OKR-2 Passable, in percent.
+  MIN_WIN_RATE: 55
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  part:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ladder'
+    runs-on: ubuntu-latest
+    # The 50 matches of the search bot take about 14 minutes on a
+    # development machine. The limit ends a part that hangs.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first match seed of each part: 1 + 25 k.
+        seed: [1, 26, 51, 76, 101, 126, 151, 176, 201, 226, 251, 276, 301, 326, 351, 376, 401, 426, 451, 476]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: dart --version
+      - run: flutter pub get
+      - run: mkdir -p "$RUNNER_TEMP/ladder"
+      # The runner exits with code 1 when a match fails. The step then
+      # fails, and with it the run.
+      - name: The heuristic bot against the random bot
+        working-directory: packages/tichu_table
+        run: |
+          set -o pipefail
+          dart run tichu_table:simulate --matches "$MATCHES" --seed "${{ matrix.seed }}" \
+            --team-a heuristic --team-b random |
+            tee "$RUNNER_TEMP/ladder/heuristic-random.txt"
+      - name: The search bot against the heuristic bot
+        if: ${{ !cancelled() }}
+        working-directory: packages/tichu_table
+        run: |
+          set -o pipefail
+          dart run tichu_table:simulate --matches "$MATCHES" --seed "${{ matrix.seed }}" \
+            --team-a "$SEARCH_BOT" --team-b heuristic |
+            tee "$RUNNER_TEMP/ladder/search-heuristic.txt"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ladder-part-${{ matrix.seed }}
+          path: ${{ runner.temp }}/ladder/*.txt
+          if-no-files-found: error
+
+  summary:
+    needs: part
+    # Also after a part that failed: the table then shows what is there.
+    if: ${{ !cancelled() && needs.part.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      # Each artifact comes into a directory of its own: parts/<name>/.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ladder-part-*
+          path: parts
+      - name: Add up the parts
+        env:
+          PART_RESULT: ${{ needs.part.result }}
+        run: |
+          # Reads the 2 last lines of each run: "finished N, failed M" and
+          # "team A (x) won N, team B (y) won M, win rate of team A: P %".
+          status=0
+          table="| Level against the level below | Matches | Wins | Losses | Failed matches | Win rate |"
+          table="$table"$'\n'"| --- | ---: | ---: | ---: | ---: | ---: |"
+          shopt -s nullglob
+          for pair in heuristic-random search-heuristic; do
+            files=(parts/*/"$pair".txt)
+            row="$(awk -v pair="$pair" -v parts="$PARTS" -v matches="$MATCHES" -v min="$MIN_WIN_RATE" '
+              /^finished [0-9]+, failed [0-9]+$/ { finished += $2; failed += $4; runs++ }
+              /^team A \(.*\) won [0-9]+, team B \(.*\) won [0-9]+, / {
+                a += $5; b += $10; names = $3 " against " $8; gsub(/[()]/, "", names)
+              }
+              END {
+                if (names == "") names = pair
+                rate = finished > 0 ? a * 100 / finished : 0
+                ok = runs == parts && finished + failed == parts * matches && failed == 0 && a * 100 >= min * finished
+                printf "| %s | %d | %d | %d | %d | %.1f %% |%s\n", names, finished + failed, a, b, failed, rate, ok ? "" : " FAILED"
+              }' /dev/null "${files[@]}")"
+            case "$row" in *" FAILED") status=1; row="${row% FAILED}" ;; esac
+            table="$table"$'\n'"$row"
+          done
+          echo "$table" | tee -a "$GITHUB_STEP_SUMMARY"
+          # An empty line ends the table in the job summary.
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PART_RESULT" != "success" ]; then
+            echo "A part of the ladder run did not finish (result: $PART_RESULT)." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            status=1
+          fi
+          if [ "$status" != 0 ]; then
+            echo "The ladder run failed: a pair has not all of its $((PARTS * MATCHES)) matches, a match failed, or a win rate is below $MIN_WIN_RATE %." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+          fi
+          exit "$status"
