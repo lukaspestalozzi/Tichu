@@ -89,6 +89,8 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 - **E01-REQ-44 — Playable cards:** WHILE the player may play cards or pass, the app shall dim each hand card that fits no legal play with the selected cards.
 - **E01-REQ-45 — Exchange mark:** The app shall mark the 3 cards that the player received in the exchange until any seat plays the first card of the round.
 - **E01-REQ-46 — Pass button:** WHILE the player may pass and no play of cards is legal, the app shall show "Pass" as the marked button.
+- **E01-REQ-47 — Exchange giver:** WHILE the first trick of the round runs and the player has not played a card, the app shall show on each of the 3 cards from the exchange the seat that gave it. A led Dog does not count as the first trick.
+- **E01-REQ-48 — Automatic selection:** WHEN the player selects a card and exactly one legal play holds the selected cards, the app shall select the remaining cards of that play. WHEN the player takes a card back, the app shall change no other card.
 
 ## Story Coverage Matrix
 
@@ -98,7 +100,7 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 | **S2** | Four random bots finish 1,000 matches with no crash | E01-REQ-18 to E01-REQ-27 | INV-1, INV-2, INV-5, INV-6 | OKR-1 |
 | **S3** | A player plays a solo match on a phone | E01-REQ-28 to E01-REQ-36 | INV-1, INV-2, INV-3, INV-7 | none |
 | **S4** | A solo match resumes after the app closes | E01-REQ-37 to E01-REQ-40 | INV-3, INV-7 | none |
-| **S5** | The match screen shows who played what | E01-REQ-41 to E01-REQ-46 | INV-1, INV-2, INV-7 | none |
+| **S5** | The match screen shows who played what | E01-REQ-41 to E01-REQ-48 | INV-1, INV-2, INV-7 | none |
 
 ## Done when
 
@@ -135,4 +137,5 @@ A player finishes a complete, rule-correct Tichu match against 3 bots on a phone
 - Assumption: Q approved the stories with the instruction "continue anyway" of 2026-12-22 and has not read them.
 - Decision: 2026-12-22. Story 5 takes Q's feedback on the match screen (E01-REQ-41 to E01-REQ-45). Q added a fourth point on the same day: the cards from the exchange stay marked only until any seat plays the first card. Q's answers of 2026-12-22: the switch for the memory helper belongs on the settings screen of E04, so the helper is always on until then; the helper shows the finished tricks of the round and an overview of all 56 cards with the played ones marked; the dimming follows the selected cards.
 - Decision: 2026-12-22, from Q's test of the APK of story 5: when the player can only pass, every hand card is dim and "Pass" is the marked button (E01-REQ-44 changed, E01-REQ-46 new). Before, no card was dim in that case.
+- Decision: 2026-12-23, from Q's test on the phone ("build them now"): each card from the exchange names its giver (E01-REQ-47), and the app selects the remaining cards when one legal play is left (E01-REQ-48). Built in today's look, before the UI overhaul. The name stays longer than the orange mark of E01-REQ-45, because a bot that leads plays 1 s after the exchange. Plays of the same cards that differ in the wish or in the reading of the Phoenix count as one play.
 - Feedback: 2026-12-22. Q played a solo match with the APK of story 3 ("works") and asked for 3 changes to the match screen "later". (1) Draw the played cards in front of the seat that played them, not in one row in the middle. (2) Add a "memory helper" mode that shows the finished tricks and so the cards that were played. (3) Highlight only the cards that can be played under the rules. Open: what point 3 means in detail (my reading: in the hand, mark the cards that are part of a legal play now and dim the others). For point 2, the seat view holds the won cards of each seat but not the tricks one by one.

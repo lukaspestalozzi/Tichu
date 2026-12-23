@@ -138,6 +138,8 @@
   "rankQueen": "Q",
   "rankKing": "K",
   "rankAce": "A",
+  "cardFrom": "{card}, from: {seat}",
+  "@cardFrom": {"placeholders": {"card": {"type": "String"}, "seat": {"type": "String"}}},
   "cardSuited": "{suit} {rank}",
   "@cardSuited": {"placeholders": {"suit": {"type": "String"}, "rank": {"type": "String"}}},
 

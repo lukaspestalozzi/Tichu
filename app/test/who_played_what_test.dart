@@ -731,6 +731,68 @@ void main() {
     });
   });
 
+  group('E01-REQ-48 automatic selection', () {
+    Future<FakeGameSession> pump(
+      WidgetTester tester,
+      String hand,
+      String top,
+    ) => pumpMatch(
+      tester,
+      seatView(hand: hand, turn: 0, trick: [trickPlay(3, top)]),
+    );
+
+    testWidgets('one play left: a tap on one card selects the whole play, '
+        'and a card that the player takes back stays out', (tester) async {
+      final session = await pump(tester, '2j 9j 9s Kp Kr Ap', '5s 5j');
+      await tapHandCard(tester, 'Kp');
+      expect(raisedCards(tester), ['Kp', 'Kr']);
+      await tapHandCard(tester, 'Kr');
+      expect(raisedCards(tester), ['Kp']);
+      await tapHandCard(tester, 'Kr');
+      await tester.tap(byKey('play'));
+      await tester.pumpAndSettle();
+      expect(session.sent, [PlayCards(parseCards('Kp Kr'))]);
+    });
+
+    testWidgets('several plays left: only the tapped card, until one play '
+        'is left', (tester) async {
+      await pump(tester, '9j 9s 9p Jj Js Ap', '5s 5j 5p 3j 3s');
+      // The full house 9 9 9 J J is the only play.
+      await tapHandCard(tester, 'Jj');
+      expect(raisedCards(tester), ['9j', '9s', '9p', 'Jj', 'Js']);
+      await tester.tap(byKey('leave'));
+      await tester.pumpAndSettle();
+
+      await pump(tester, '2j Kp Kr Ks', '5s 5j');
+      await tapHandCard(tester, 'Kp');
+      expect(raisedCards(tester), ['Kp']);
+      await tapHandCard(tester, 'Ks');
+      expect(raisedCards(tester), ['Ks', 'Kp']);
+    });
+
+    testWidgets('the Phoenix is another way to a pair: nothing is selected '
+        'for the player', (tester) async {
+      await pump(tester, '2j Kp Kr Phx', '5s 5j');
+      await tapHandCard(tester, 'Kp');
+      expect(raisedCards(tester), ['Kp']);
+    });
+
+    testWidgets('a full house with 2 readings of the Phoenix is one play', (
+      tester,
+    ) async {
+      await pump(tester, '2j 9j 9s Kp Kr Phx', '5s 5j 5p 3j 3s');
+      await tapHandCard(tester, '9j');
+      expect(raisedCards(tester), ['9j', '9s', 'Kp', 'Kr', 'Phx']);
+    });
+
+    testWidgets('a lead: the single card is a play of its own, so a tap '
+        'selects only the card', (tester) async {
+      await pumpMatch(tester, seatView(hand: '2j Kp Kr', turn: 0));
+      await tapHandCard(tester, 'Kp');
+      expect(raisedCards(tester), ['Kp']);
+    });
+  });
+
   group('E01-REQ-44 playable cards', () {
     testWidgets('a pair is led: the single cards are dim; after a tap on '
         'one card of the pair only its partner stays bright', (tester) async {
@@ -752,7 +814,10 @@ void main() {
       expect(isDim(tester, '9j'), isFalse);
       expect(isDim(tester, '9s'), isFalse);
 
+      // The tap selects the whole pair (E01-REQ-48). The player takes the
+      // partner back.
       await tapHandCard(tester, '9j');
+      await tapHandCard(tester, '9s');
       expect(raisedCards(tester), ['9j']);
       // The selected card keeps its look; its partner is the one bright
       // card that is left.
@@ -785,9 +850,10 @@ void main() {
       await tapHandCard(tester, 'Kp');
       expect(dimCards(tester), ['2j', '9j', '9s', 'Ap']);
       expect(isDim(tester, 'Kr'), isFalse);
-      // The tap that takes the card out of the selection brings the first
+      // The taps that take the pair out of the selection bring the first
       // look back.
       await tapHandCard(tester, 'Kp');
+      await tapHandCard(tester, 'Kr');
       expect(raisedCards(tester), isEmpty);
       expect(dimCards(tester), ['2j', 'Ap']);
     });
@@ -956,8 +1022,13 @@ void main() {
       await tapHandCard(tester, '9j');
       await tapHandCard(tester, 'Mah');
       expect(dimCards(tester), ['9j', '9s', 'Kp']);
-      // With the 5 the straight is the only play that is left.
+      // With the 5 the straight is the only play that is left: the tap
+      // selects it (E01-REQ-48), and the player takes 3 cards back.
       await tapHandCard(tester, '5r');
+      expect(raisedCards(tester), ['Mah', '2j', '3s', '4p', '5r']);
+      for (final card in ['2j', '3s', '4p']) {
+        await tapHandCard(tester, card);
+      }
       expect(raisedCards(tester), ['Mah', '5r']);
       expect(dimCards(tester), ['9j', '9s', 'Kp']);
       // The King fits no play with these 2 cards.

@@ -262,6 +262,130 @@ void main() {
     });
   });
 
+  group('E01-REQ-47 the giver of each exchange card', () {
+    /// The name on each hand card that has one.
+    Map<String, String> givers(WidgetTester tester) => {
+      for (final card in handCards(tester))
+        if (find.byKey(Key('giver-$card')).evaluate().isNotEmpty)
+          card: tester
+              .widget<Text>(
+                find.descendant(
+                  of: byKey('giver-$card'),
+                  matching: find.byType(Text),
+                ),
+              )
+              .data!,
+    };
+    // `received` holds the cards of the next seat (on the right), of the
+    // partner and of the previous seat (on the left).
+    const all = {'2j': 'Right', 'Kp': 'Partner', 'Dra': 'Left'};
+    SeatView view({
+      int turn = 1,
+      String hand = fullHand,
+      List<TrickPlay> trick = const [],
+      List<FinishedTrick> tricks = const [],
+      List<int> passes = const [],
+    }) => seatView(
+      hand: hand,
+      received: '2j Kp Dra',
+      turn: turn,
+      trick: trick,
+      tricks: tricks,
+      passes: passes,
+    );
+
+    testWidgets('each card names its seat while the first trick runs, until '
+        'the player plays a card', (tester) async {
+      final session = await pumpMatch(tester, view());
+      expect(givers(tester), all);
+
+      // The bot leads 1 s after the exchange: the names stay, also after a
+      // pass of the player.
+      session.publish(sessionView(view(turn: 0, trick: [trickPlay(1, '4j')])));
+      await tester.pump();
+      expect(givers(tester), all);
+      session.publish(
+        sessionView(view(turn: 1, trick: [trickPlay(1, '4j')], passes: [0])),
+      );
+      await tester.pump();
+      expect(givers(tester), all);
+
+      session.publish(
+        sessionView(
+          view(
+            hand: fullHand.replaceFirst('7p ', ''),
+            trick: [trickPlay(1, '4j'), trickPlay(0, '7p')],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(givers(tester), isEmpty);
+    });
+
+    testWidgets('a led Dog keeps the names, the end of the first trick '
+        'takes them away', (tester) async {
+      final dog = finishedTrick([trickPlay(1, 'Dog')]);
+      final session = await pumpMatch(tester, view(turn: 3, tricks: [dog]));
+      expect(givers(tester), all);
+      session.publish(
+        sessionView(
+          view(
+            turn: 3,
+            tricks: [
+              dog,
+              finishedTrick([trickPlay(3, '4j')]),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(givers(tester), isEmpty);
+    });
+
+    testWidgets('no name before the exchange; German names (INV-7) and the '
+        'label for a screen reader', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final session = await pumpMatch(
+        tester,
+        seatView(phase: Phase.exchange, hand: fullHand),
+        locale: const Locale('de'),
+      );
+      expect(givers(tester), isEmpty);
+      session.publish(sessionView(view()));
+      await tester.pump();
+      expect(givers(tester), {'2j': 'Rechts', 'Kp': 'Partner', 'Dra': 'Links'});
+      expect(find.bySemanticsLabel(RegExp('von: Links')), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('the names lie in the part of the card that is in view on a '
+        'phone 568 wide', (tester) async {
+      await tester.runAsync(loadPhoneFont);
+      await pumpMatch(tester, view(), size: const Size(568, 320));
+      final cards = handCards(tester);
+      for (final card in all.keys) {
+        final text = tester.getRect(
+          find.descendant(
+            of: byKey('giver-$card'),
+            matching: find.byType(Text),
+          ),
+        );
+        final next = cards.indexOf(card) + 1;
+        if (next < cards.length) {
+          expect(
+            text.right,
+            lessThanOrEqualTo(
+              tester.getTopLeft(byKey('hand-${cards[next]}')).dx,
+            ),
+            reason: card,
+          );
+        }
+        expect(text.height, greaterThan(9), reason: card);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('E01-REQ-42 the line after a trick', () {
     testWidgets('a led Dog', (tester) async {
       final session = await pumpMatch(
@@ -848,9 +972,7 @@ void main() {
       expect(textOf(tester, 'seat-2-turn'), 'at turn');
       expect(isEnabled(tester, 'pass'), isFalse);
 
-      for (final card in ['8j', '8s', '8p', '8r']) {
-        await tapHandCard(tester, card);
-      }
+      await selectHandCards(tester, ['8j', '8s', '8p', '8r']);
       await tapButton(tester, 'play');
       expect(session.sent, [PlayCards(parseCards('8j 8s 8p 8r'))]);
     });
@@ -885,9 +1007,7 @@ void main() {
       expect(session.sent.last, PlayCards([Card.mahJong], wish: 9));
 
       // A straight with the Mah Jong carries the wish too.
-      for (final card in ['2j', '3s', '4p', '5r']) {
-        await tapHandCard(tester, card);
-      }
+      await selectHandCards(tester, ['2j', '3s', '4p', '5r']);
       await tapButton(tester, 'play');
       await tapButton(tester, 'wish-14');
       expect(
@@ -1036,9 +1156,7 @@ void main() {
         seatView(hand: '5j 5s 9j 9s Kp Phx', turn: 0),
       );
       final cards = ['5j', '5s', '9j', '9s', 'Phx'];
-      for (final card in cards) {
-        await tapHandCard(tester, card);
-      }
+      await selectHandCards(tester, cards);
 
       await tapButton(tester, 'play');
       expect(find.text('What does the Phoenix stand for?'), findsOneWidget);
@@ -1092,9 +1210,7 @@ void main() {
         tester,
         seatView(hand: '4j 5s 6p 7r Kp Phx', turn: 0),
       );
-      for (final card in ['4j', '5s', '6p', '7r', 'Phx']) {
-        await tapHandCard(tester, card);
-      }
+      await selectHandCards(tester, ['4j', '5s', '6p', '7r', 'Phx']);
       await tapButton(tester, 'play');
       expect(
         find.descendant(
@@ -1115,9 +1231,7 @@ void main() {
         tester,
         seatView(hand: 'Mah 2j 3s 4p Kp Phx', turn: 0),
       );
-      for (final card in ['Mah', '2j', '3s', '4p', 'Phx']) {
-        await tapHandCard(tester, card);
-      }
+      await selectHandCards(tester, ['Mah', '2j', '3s', '4p', 'Phx']);
       await tapButton(tester, 'play');
       // The Phoenix cannot stand below the Mah Jong: one reading, so the
       // screen asks for the wish only.
