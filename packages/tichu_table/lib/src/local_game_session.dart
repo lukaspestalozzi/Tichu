@@ -172,7 +172,8 @@ final class LocalGameSession implements GameSession {
       if (spec == null) {
         throw ArgumentError.value(bots, 'bots', 'no bot for seat $s');
       }
-      drivers.add(_PacedBotDriver(BotDriver(botFactory(spec)), this));
+      final bot = _bots[s] = botFactory(spec);
+      drivers.add(_PacedBotDriver(BotDriver(bot), this));
     }
     if (bots.length != seatCount - 1) {
       throw ArgumentError.value(bots, 'bots', 'must name 3 bot seats');
@@ -237,7 +238,10 @@ final class LocalGameSession implements GameSession {
   /// [botIds] names the bot of a bot seat (1, 2 or 3) by its bot id, see
   /// `createBot`. A seat with no entry gets the random bot. The bot of seat
   /// `s` gets the seed `seed * 4 + s`, as in the simulation, and the level
-  /// of its bot id in `botLevels`.
+  /// of its bot id in `botLevels`. Its specification holds no playout
+  /// count and no time budget. A caller that wants a level of its own, a
+  /// time budget or its own bot factory passes the whole bot
+  /// specifications to [LocalGameSession.new], as the app does.
   ///
   /// Throws an [ArgumentError] when [botIds] names another seat or a bot id
   /// that `createBot` does not know.
@@ -311,6 +315,10 @@ final class LocalGameSession implements GameSession {
   ///
   /// A bot that does not answer within [botTimeLimit] has a fault, and the
   /// time limit counts as its thinking time.
+  ///
+  /// A seat whose bot is a [DealCounter] also has the fewest deals of one
+  /// search of that bot (OKR-4). The session asks the bot for the number
+  /// here, and nothing else reads it.
   @override
   BotReport get botReport {
     final longest = _table.longestBotMove;
@@ -324,6 +332,10 @@ final class LocalGameSession implements GameSession {
                   ? longest[s]
                   : botTimeLimit,
               faults: faults.where((fault) => fault.seat == s).length,
+              fewestDeals: switch (_bots[s]) {
+                final DealCounter counter => counter.fewestDeals,
+                _ => null,
+              },
             ),
       },
       resumed: _resumed,
@@ -338,6 +350,9 @@ final class LocalGameSession implements GameSession {
 
   late final Table _table;
   late final _HumanDriver _human;
+
+  /// The bot of each bot seat, by seat number.
+  final Map<int, Bot> _bots = {};
   final List<void Function()> _listeners = [];
 
   late GameState _state;

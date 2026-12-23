@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/level_screen.dart';
 import 'package:tichu_app/match/card_face.dart';
@@ -709,6 +710,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MatchScreen), findsOneWidget);
     expect(sessions.last.view.holders, holders);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('E02-REQ-16, AD-8: "Continue" of a match that was saved with '
+      'the bots of "Search", "Search, strong" and "Rules" goes on with the '
+      'same levels and budgets', (tester) async {
+    // The holders that a new solo match seats for the levels.
+    final holders = <SeatHolder>[
+      const HumanHolder(''),
+      BotHolder(rulesBotLevel.spec(21)),
+      BotHolder(searchStrongBotLevel.spec(22)),
+      BotHolder(searchBotLevel.spec(23)),
+    ];
+    final saved = textOfSnapshot(lastPlaySnapshot(holders: holders));
+    expect(saved, contains('"budgetMs":1000'));
+    expect(saved, contains('"budgetMs":4000'));
+    // The app as it starts on a phone, with its own game sessions.
+    tester.view.physicalSize = phoneSize;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final storage = RecordingStorage({savedSoloMatchKey: saved});
+    await tester.pumpWidget(
+      TichuApp(storage: storage, locale: const Locale('en')),
+    );
+    await tester.pump();
+    expect(byKey('save-unreadable'), findsNothing);
+    await tester.tap(byKey('continue-match'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MatchScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    // The session saves what it started from: the same holders.
+    expect(storage.operations, ['write 417']);
+    expect(storage.snapshot.holders, holders);
+    final specs = [
+      for (final holder in storage.snapshot.holders.whereType<BotHolder>())
+        holder.spec,
+    ];
+    expect([for (final spec in specs) spec.level], [1, 3, 2]);
+    expect(
+      [for (final spec in specs) spec.budget],
+      [null, const Duration(seconds: 4), const Duration(seconds: 1)],
+    );
+
+    // No bot has a move before the player. The last card of the player
+    // ends the match, and the result names the levels.
+    await tapHandCard(tester, 'As');
+    await tester.tap(byKey('play'));
+    await tester.pump();
+    expect(textOf(tester, 'winner'), 'Your team wins the match');
+    expect(
+      textOf(tester, 'bot-levels'),
+      'Bots: Left Search · Partner Search, strong · Right Rules',
+    );
+    await tester.ensureVisible(byKey('bot-report'));
+    await tester.tap(byKey('bot-report'));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, 'report-level-3'), 'Search');
+    expect(textOf(tester, 'report-level-2'), 'Search, strong');
+    expect(textOf(tester, 'report-level-1'), 'Rules');
+    // No bot has searched since "Continue": no row of the deals.
+    expect(byKey('report-deals-3'), findsNothing);
+    expect(textOf(tester, 'bot-report-resumed'), 'Counted since "Continue".');
+    await tester.tap(byKey('bot-report-close'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('back-home'));
+    await tester.pumpAndSettle();
+    expect(storage.saved, isNull);
+  });
+
+  testWidgets('AD-8: a saved match of a build before the time budget, with '
+      'no budget in its bot specifications, still reads and goes on', (
+    tester,
+  ) async {
+    // The search bot as the builds before this story saved it: with a
+    // playout count or with nothing, and never with a budget.
+    final holders = <SeatHolder>[
+      const HumanHolder(''),
+      const BotHolder(BotSpec(botId: HeuristicBot.id, level: 1, seed: 21)),
+      const BotHolder(BotSpec(botId: SearchBot.id, level: 2, seed: 22)),
+      const BotHolder(
+        BotSpec(botId: SearchBot.id, level: 2, seed: 23, playouts: 80),
+      ),
+    ];
+    final saved = textOfSnapshot(lastPlaySnapshot(holders: holders));
+    expect(saved, isNot(contains('budgetMs')));
+    // The schema version of the snapshot is the one of those builds.
+    expect(saved, contains('"schemaVersion":2'));
+    final storage = RecordingStorage({savedSoloMatchKey: saved});
+    final sessions = await pumpApp(tester, storage);
+    expect(tester.takeException(), isNull);
+    expect(byKey('save-unreadable'), findsNothing);
+    expect(storage.saved, saved);
+    await tester.tap(byKey('continue-match'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MatchScreen), findsOneWidget);
+    expect(sessions.last.view.holders, holders);
+    for (final holder in sessions.last.view.holders.whereType<BotHolder>()) {
+      expect(holder.spec.budget, isNull);
+    }
     expect(tester.takeException(), isNull);
   });
 

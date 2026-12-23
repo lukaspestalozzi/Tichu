@@ -782,7 +782,9 @@ void searchTests() {
       }
     }, timeout: const Timeout(Duration(minutes: 10)));
 
-    test('"search" with no count: a specification with no count', () async {
+    test('E02-REQ-13: "search" with no count: the runner gives the bot the '
+        'count ${SearchBot.defaultPlayouts}, so no search bot of a run reads '
+        'a clock', () async {
       final specs = <BotSpec>[];
       final result = await run(
         ['--matches', '2', '--team-a', 'search', '--team-b', 'heuristic'],
@@ -796,9 +798,12 @@ void searchTests() {
       expect(result.exitCode, 0);
       expect(result.lines.last, startsWith('team A (search) won '));
       expect(specs.where((spec) => spec.botId == 'search'), hasLength(4));
+      expect(SearchBot.defaultPlayouts, 80);
       for (final spec in specs) {
-        expect(spec.playouts, isNull);
+        expect(spec.playouts, spec.botId == 'search' ? 80 : isNull);
         expect(spec.level, spec.botId == 'search' ? 2 : 1);
+        // A simulation run gives no bot a time budget of its own.
+        expect(spec.budget, isNull);
       }
     });
 

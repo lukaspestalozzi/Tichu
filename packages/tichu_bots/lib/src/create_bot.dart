@@ -12,7 +12,9 @@ const Map<String, int> botLevels = {
 };
 
 /// Builds the bot that [spec] names. The specification is all that a bot is
-/// built from, so the app can build the same bot on another thread.
+/// built from, so the app can build the same bot on another thread. A
+/// search bot gets the clock of the machine. It does not read the clock
+/// when its specification holds a playout count and no time budget.
 ///
 /// Throws an [ArgumentError] when no bot has the id of [spec].
 Bot createBot(BotSpec spec) => switch (spec.botId) {

@@ -111,27 +111,6 @@ final Map<String, SeatView> states = {
   ),
 };
 
-/// The 4 levels of the bot ladder: the 2 levels of the app and the 2
-/// levels of the search bot, which story 4 of E02 adds, with texts as long
-/// as theirs will be.
-final List<BotLevel> ladderLevels = [
-  ...appBotLevels,
-  BotLevel(
-    level: 2,
-    botId: SearchBot.id,
-    plays: (l10n) => l10n.localeName == 'de'
-        ? 'Probiert mögliche Kartenverteilungen durch. Bis 1 s pro Zug.'
-        : 'Tries out how the cards could lie. Up to 1 s per move.',
-  ),
-  BotLevel(
-    level: 3,
-    botId: SearchBot.id,
-    plays: (l10n) => l10n.localeName == 'de'
-        ? 'Wie «Suche», bis 4 s pro Zug.'
-        : 'As "Search", up to 4 s per move.',
-  ),
-];
-
 /// Starts the app with [levels] and opens the level screen.
 Future<void> pumpLevelScreen(
   WidgetTester tester,
@@ -177,8 +156,8 @@ SeatView matchEndView() => seatView(
 );
 
 void main() {
-  // E02-REQ-08: the level screen with the 2 levels of the app and with the
-  // 4 levels of the ladder, with the font of a phone.
+  // E02-REQ-08, E02-REQ-16: the level screen with the 4 levels of the app,
+  // and with the first 2 of them, with the font of a phone.
   for (final size in [const Size(568, 320), phoneSize]) {
     for (final locale in ['en', 'de']) {
       for (final count in [2, 4]) {
@@ -187,7 +166,7 @@ void main() {
           tester,
         ) async {
           await tester.runAsync(loadPhoneFont);
-          final levels = ladderLevels.sublist(0, count);
+          final levels = appBotLevels.sublist(0, count);
           await pumpLevelScreen(
             tester,
             levels,
@@ -259,6 +238,35 @@ void main() {
               await tester.tap(byKey('level-target-$soloTargetPoints'));
               await tester.pumpAndSettle();
               expect(tester.takeException(), isNull);
+
+              // E02-REQ-22: the menu of each limit shows its first line
+              // and every choice on the screen, with the longest value in
+              // the card.
+              for (final level in levels.where((level) => level.hasLimits)) {
+                final id = 'level-${level.level}';
+                // The entries of each menu. The last one is the widest
+                // value of its limit: the test leaves it in the card.
+                final menus = {
+                  '$id-deals': ['title', '20', '40', '80', '200', '400', '800'],
+                  '$id-time': ['title', '4000', '2000', '1000', '500'],
+                };
+                for (final MapEntry(key: menu, value: entries)
+                    in menus.entries) {
+                  await tester.tap(byKey(menu));
+                  await tester.pumpAndSettle();
+                  for (final entry in entries) {
+                    final key = '$menu-$entry';
+                    final rect = tester.getRect(byKey(key));
+                    expect(inside(screen, rect), isTrue, reason: '$key: $rect');
+                    if (entry == 'title') continue;
+                    expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                    expect(byKey(key).hitTestable(), findsOneWidget);
+                  }
+                  await tester.tap(byKey('$menu-${entries.last}'));
+                  await tester.pumpAndSettle();
+                  expect(tester.takeException(), isNull);
+                }
+              }
             }
 
             Rect? before;
@@ -289,6 +297,28 @@ void main() {
                 bottom = rect.bottom;
                 final text = tester.renderObject<RenderParagraph>(byKey(key));
                 expect(text.didExceedMaxLines, isFalse, reason: key);
+              }
+              // E02-REQ-22: the 2 limits of a search level lie between
+              // the texts and the seats, with room for a finger and with
+              // their whole label and value.
+              if (level.hasLimits) {
+                for (final limit in ['deals', 'time']) {
+                  final key = '$id-$limit';
+                  final rect = tester.getRect(byKey(key));
+                  expect(inside(card, rect), isTrue, reason: '$key: $rect');
+                  expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
+                  bottom = rect.bottom;
+                  expect(rect.height, greaterThanOrEqualTo(28), reason: key);
+                  expect(rect.width, greaterThanOrEqualTo(100), reason: key);
+                  expect(byKey(key).hitTestable(), findsOneWidget);
+                  for (final part in ['$key-label', '$key-value']) {
+                    final text = tester.renderObject<RenderParagraph>(
+                      byKey(part),
+                    );
+                    expect(text.didExceedMaxLines, isFalse, reason: part);
+                    expect(text.size.height, lessThan(26), reason: part);
+                  }
+                }
               }
               for (final place in botSeatPlaces) {
                 final key = '$id-seat-$place';
@@ -326,7 +356,7 @@ void main() {
     for (final locale in ['en', 'de']) {
       await pumpLevelScreen(
         tester,
-        ladderLevels,
+        appBotLevels,
         locale: Locale(locale),
         size: const Size(568, 320),
       );
@@ -339,8 +369,9 @@ void main() {
   });
 
   // E02-REQ-11, E02-REQ-19: the match result with the line of the levels
-  // and the button "Bot report", and the bot report, with the font of a
-  // phone and the longest level names.
+  // and the button "Bot report", and the bot report with the row of the
+  // fewest deals (OKR-4), with the font of a phone and the longest level
+  // names.
   for (final size in [const Size(568, 320), phoneSize]) {
     for (final locale in ['en', 'de']) {
       testWidgets('the match result with the bot report fits '
@@ -362,6 +393,7 @@ void main() {
               Duration(milliseconds: 950),
             ],
             faults: [0, 12, 3],
+            deals: [200, null, 37],
             resumed: true,
           ),
         );
@@ -399,6 +431,7 @@ void main() {
             'report-level-$seat',
             'report-longest-$seat',
             'report-faults-$seat',
+            'report-deals-$seat',
           ],
           'bot-report-resumed',
           'bot-report-close',

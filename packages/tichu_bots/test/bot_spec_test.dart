@@ -48,6 +48,65 @@ void main() {
       );
     });
 
+    test('E02-REQ-15: the time budget is part of the value', () {
+      const second = Duration(seconds: 1);
+      const spec = BotSpec(botId: 'search', seed: 7, level: 2, budget: second);
+      expect(spec.budget, second);
+      expect(spec.playouts, isNull);
+      expect(const BotSpec(botId: 'search', seed: 7, level: 2).budget, isNull);
+      expect(
+        spec,
+        const BotSpec(botId: 'search', seed: 7, level: 2, budget: second),
+      );
+      expect(
+        spec.hashCode,
+        const BotSpec(
+          botId: 'search',
+          seed: 7,
+          level: 2,
+          budget: Duration(milliseconds: 1000),
+        ).hashCode,
+      );
+      expect(
+        spec,
+        isNot(
+          const BotSpec(
+            botId: 'search',
+            seed: 7,
+            level: 2,
+            budget: Duration(seconds: 4),
+          ),
+        ),
+      );
+      expect(
+        spec.hashCode,
+        isNot(
+          const BotSpec(
+            botId: 'search',
+            seed: 7,
+            level: 2,
+            budget: Duration(seconds: 4),
+          ).hashCode,
+        ),
+      );
+      expect(spec, isNot(const BotSpec(botId: 'search', seed: 7, level: 2)));
+      expect(
+        spec.toString(),
+        'BotSpec(search, level 2, seed 7, seatView, budget 1000 ms)',
+      );
+      expect(
+        const BotSpec(
+          botId: 'search',
+          seed: 7,
+          level: 3,
+          playouts: 20,
+          budget: Duration(seconds: 4),
+        ).toString(),
+        'BotSpec(search, level 3, seed 7, seatView, 20 playouts, '
+        'budget 4000 ms)',
+      );
+    });
+
     test('"seat view" is the only information access value', () {
       expect(InformationAccess.values, [InformationAccess.seatView]);
     });
@@ -139,6 +198,127 @@ void main() {
       }
     });
 
+    test('E02-REQ-15: a time budget comes back from the JSON text in whole '
+        'milliseconds, and a specification with no budget writes no key for '
+        'it', () {
+      const withBudget = BotSpec(
+        botId: 'search',
+        seed: 7,
+        level: 2,
+        budget: Duration(seconds: 1),
+      );
+      expect(withBudget.toJson(), {
+        'botId': 'search',
+        'level': 2,
+        'seed': 7,
+        'information': 'seatView',
+        'budgetMs': 1000,
+      });
+      expect(
+        BotSpec.fromJson(jsonDecode(jsonEncode(withBudget.toJson()))),
+        withBudget,
+      );
+      for (final milliseconds in [1, 250, 4000, 3600000]) {
+        final spec = BotSpec(
+          botId: 'search',
+          seed: 1,
+          level: 3,
+          budget: Duration(milliseconds: milliseconds),
+        );
+        expect(spec.toJson()['budgetMs'], milliseconds);
+        expect(BotSpec.fromJson(jsonDecode(jsonEncode(spec.toJson()))), spec);
+      }
+      // A count and a budget in one specification.
+      const both = BotSpec(
+        botId: 'search',
+        seed: 7,
+        level: 3,
+        playouts: 20,
+        budget: Duration(seconds: 4),
+      );
+      expect(both.toJson().keys, [
+        'botId',
+        'level',
+        'seed',
+        'information',
+        'playouts',
+        'budgetMs',
+      ]);
+      expect(BotSpec.fromJson(jsonDecode(jsonEncode(both.toJson()))), both);
+
+      const noBudget = BotSpec(botId: 'search', seed: 7, level: 2);
+      expect(noBudget.toJson().containsKey('budgetMs'), isFalse);
+      final back = BotSpec.fromJson(jsonDecode(jsonEncode(noBudget.toJson())));
+      expect(back, noBudget);
+      expect(back.budget, isNull);
+    });
+
+    test('AD-8: the JSON form of a bot specification of before the time '
+        'budget reads as "no budget"', () {
+      // The texts as the version before this field wrote them.
+      const saved = [
+        '{"botId":"heuristic","level":1,"seed":7,"information":"seatView"}',
+        '{"botId":"search","level":2,"seed":7,"information":"seatView",'
+            '"playouts":80}',
+      ];
+      for (final text in saved) {
+        final spec = BotSpec.fromJson(jsonDecode(text));
+        expect(spec.budget, isNull);
+        // And the text of today is the same text.
+        expect(jsonEncode(spec.toJson()), text);
+      }
+    });
+
+    test('a time budget below 1 ms, one above 1 hour, one that is no whole '
+        'number or one of a wrong type is a FormatException', () {
+      final json = const BotSpec(botId: 'search', seed: 7, level: 2).toJson();
+      for (final budget in <Object?>[
+        0,
+        -1,
+        -1000,
+        // Above the longest budget. The last value would wrap to a negative
+        // time in microseconds.
+        3600001,
+        9223372036854776,
+        9223372036854775807,
+        0.5,
+        1.5,
+        1000.5,
+        '1000',
+        true,
+        null,
+        <int>[],
+        <String, Object?>{},
+      ]) {
+        expect(
+          () => BotSpec.fromJson(
+            jsonDecode(jsonEncode({...json, 'budgetMs': budget})),
+          ),
+          throwsA(isA<FormatException>()),
+          reason: 'budgetMs: $budget',
+        );
+      }
+    });
+
+    test('a time budget that the JSON form cannot hold is an ArgumentError '
+        'of toJson', () {
+      for (final budget in const [
+        Duration.zero,
+        Duration(microseconds: 999),
+        Duration(microseconds: 1500),
+        Duration(milliseconds: -5),
+        Duration(hours: 1, milliseconds: 1),
+      ]) {
+        final spec = BotSpec(botId: 'search', seed: 7, budget: budget);
+        expect(BotSpec.isWholeBudget(budget), isFalse, reason: '$budget');
+        expect(spec.toJson, throwsArgumentError, reason: '$budget');
+      }
+      expect(BotSpec.isWholeBudget(const Duration(milliseconds: 1)), isTrue);
+      expect(BotSpec.isWholeBudget(const Duration(seconds: 4)), isTrue);
+      expect(BotSpec.isWholeBudget(BotSpec.maxBudget), isTrue);
+      expect(BotSpec.maxBudget, const Duration(hours: 1));
+    });
+
     test('malformed input is a FormatException', () {
       final json = const BotSpec(botId: 'random', seed: 7).toJson();
       final bad = <Object?>[
@@ -196,6 +376,30 @@ void main() {
       expect(bot.spec, spec);
       expect((bot as SearchBot).playouts, 3);
       expect(SearchBot.id, 'search');
+    });
+
+    test('E02-REQ-15: builds the search bot with the time budget of its '
+        'specification and no count: a search by time', () {
+      const spec = BotSpec(
+        botId: 'search',
+        seed: 7,
+        level: 3,
+        budget: Duration(seconds: 4),
+      );
+      final bot = createBot(spec);
+      expect(bot, isA<SearchBot>());
+      expect(bot.spec, spec);
+      expect((bot as SearchBot).playouts, isNull);
+      // The bots that do not search count no deals.
+      expect(
+        createBot(const BotSpec(botId: 'random', seed: 7)),
+        isNot(isA<DealCounter>()),
+      );
+      expect(
+        createBot(const BotSpec(botId: 'heuristic', seed: 7, level: 1)),
+        isNot(isA<DealCounter>()),
+      );
+      expect(bot, isA<DealCounter>());
     });
 
     test('throws on an unknown bot id', () {

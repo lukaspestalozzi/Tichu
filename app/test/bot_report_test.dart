@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_bots/tichu_bots.dart';
@@ -117,6 +118,31 @@ void main() {
       );
     });
 
+    testWidgets('E02-REQ-16: the match result and the bot report name the '
+        '2 search levels of a match that was started with Left "Search", '
+        'Partner "Search, strong" and Right "Rules"', (tester) async {
+      // The bot specifications that a new solo match seats for the levels.
+      await pumpMatch(
+        tester,
+        matchEnd(),
+        holders: botHolders(
+          searchBotLevel.spec(7),
+          searchStrongBotLevel.spec(6),
+          rulesBotLevel.spec(5),
+        ),
+        botReport: botReportOf([_long, _long, _six]),
+      );
+      expect(
+        textOf(tester, 'bot-levels'),
+        'Bots: Left Search · Partner Search, strong · Right Rules',
+      );
+      await tester.tap(byKey('bot-report'));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'report-level-3'), 'Search');
+      expect(textOf(tester, 'report-level-2'), 'Search, strong');
+      expect(textOf(tester, 'report-level-1'), 'Rules');
+    });
+
     testWidgets('a bot level with no name in the app shows its bot id', (
       tester,
     ) async {
@@ -206,6 +232,7 @@ void main() {
           title: 'Bot report',
           seats: ['Left', 'Partner', 'Right'],
           rows: ['Level', 'Longest move', 'Faults'],
+          deals: 'Fewest deals',
           levels: ['Rules', 'Random', 'Search, strong'],
           close: 'Close',
         ),
@@ -216,6 +243,7 @@ void main() {
           title: 'Bot-Bericht',
           seats: ['Links', 'Partner', 'Rechts'],
           rows: ['Stufe', 'Längster Zug', 'Fehler'],
+          deals: 'Wenigste Verteilungen',
           levels: ['Regeln', 'Zufall', 'Suche, stark'],
           close: 'Schliessen',
         ),
@@ -278,6 +306,12 @@ void main() {
         expect(textOf(tester, 'report-faults-1'), '1');
         // The session started with the match: no line about "Continue".
         expect(byKey('bot-report-resumed'), findsNothing);
+        // OKR-4: no seat has a number of deals, so the report has no row
+        // for them.
+        for (final seat in seats) {
+          expect(byKey('report-deals-$seat'), findsNothing);
+        }
+        expect(inDialog(text.deals), findsNothing);
 
         expect(
           find.descendant(
@@ -294,6 +328,81 @@ void main() {
         expect(byKey('back-home'), findsOneWidget);
       });
     }
+
+    for (final (locale, label) in [
+      ('en', 'Fewest deals'),
+      ('de', 'Wenigste Verteilungen'),
+    ]) {
+      testWidgets('OKR-4: the report has one more row "$label" with the '
+          'fewest deals of each search bot, and "–" for a seat that has no '
+          'number ($locale)', (tester) async {
+        await pumpMatch(
+          tester,
+          matchEnd(),
+          locale: Locale(locale),
+          holders: mixedHolders,
+          botReport: botReportOf(
+            [_short, _six, _long],
+            deals: [null, null, 37],
+            resumed: true,
+          ),
+        );
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+        final dialog = byKey('bot-report-dialog');
+        final row = find.descendant(of: dialog, matching: find.text(label));
+        expect(row, findsOneWidget);
+        expect(textOf(tester, 'report-deals-3'), '–');
+        expect(textOf(tester, 'report-deals-2'), '–');
+        expect(textOf(tester, 'report-deals-1'), '37');
+        // The last row of the table: under the faults, over the line about
+        // "Continue". Each number lies in the column of its seat.
+        for (final seat in [3, 2, 1]) {
+          final value = tester.getRect(byKey('report-deals-$seat'));
+          final faults = tester.getRect(byKey('report-faults-$seat'));
+          expect(value.top, greaterThanOrEqualTo(faults.bottom));
+          expect(value.right, faults.right);
+          expect(
+            value.bottom,
+            lessThanOrEqualTo(tester.getRect(byKey('bot-report-resumed')).top),
+          );
+        }
+        expect(
+          tester.getRect(row).top,
+          greaterThanOrEqualTo(tester.getRect(byKey('report-faults-3')).bottom),
+        );
+      });
+    }
+
+    testWidgets('OKR-4: the row of the fewest deals shows the number of '
+        'each seat that has one', (tester) async {
+      final session = await pumpMatch(
+        tester,
+        matchEnd(),
+        holders: botHolders(
+          searchBotLevel.spec(7),
+          searchStrongBotLevel.spec(6),
+          searchStrongBotLevel.spec(5),
+        ),
+        botReport: botReportOf([_long, _long, _long], deals: [1, 200, 64]),
+      );
+      await tester.tap(byKey('bot-report'));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'report-deals-3'), '1');
+      expect(textOf(tester, 'report-deals-2'), '200');
+      expect(textOf(tester, 'report-deals-1'), '64');
+      await tester.tap(byKey('bot-report-close'));
+      await tester.pumpAndSettle();
+      // A report with no number at any seat: no row.
+      session.botReport = botReportOf([_long, _long, _long]);
+      await tester.tap(byKey('bot-report'));
+      await tester.pumpAndSettle();
+      expect(byKey('report-faults-3'), findsOneWidget);
+      for (final seat in [3, 2, 1]) {
+        expect(byKey('report-deals-$seat'), findsNothing);
+      }
+      expect(find.text('Fewest deals'), findsNothing);
+    });
 
     for (final (locale, line) in [
       ('en', 'Counted since "Continue".'),

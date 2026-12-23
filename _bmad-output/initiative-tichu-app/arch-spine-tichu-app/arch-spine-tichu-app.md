@@ -334,7 +334,7 @@ No contract file exists yet. The owning epic writes each contract in its own des
 | The exact fallback move | E01 design | Start of E01 |
 | Layout of the game screen and card faces (the published Tichu artwork is not ours to use) | E01 for a plain version, E04 for the look | Start of E01 |
 | Bot algorithms, number of levels (PRD OQ-3), time budget, use of a trained model | E02 design | Start of E02 |
-| How the app runs a bot outside the user-interface thread | E02 design | The first bot that needs more than one screen frame for a move |
+| How the app runs a bot outside the user-interface thread | E02 design; decided in story 4 of E02: the app starts a new isolate for each request to a search bot and builds the bot there from its bot specification (`app/lib/app_bots.dart`). The other bots answer in the thread of the table. | The first bot that needs more than one screen frame for a move |
 | Messages of the table protocol, packing of snapshots for BLE, reconnect timing | E03 design | After the device tests H1 to H6 |
 | How a joiner is recognised at a rejoin | E03 design | Start of E03 |
 | Default seating that keeps the time to table inside OKR-6 | E03 design | Start of E03 |

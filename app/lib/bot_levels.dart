@@ -5,13 +5,18 @@ import 'l10n/app_localizations.dart';
 /// A bot level that the player can choose for a bot seat (E02-REQ-07).
 ///
 /// The level names its bot by [botId]. Its name on the screen comes from
-/// [level], see `botLevelName`.
+/// [level], see `botLevelName`. 2 levels can have one bot: the 2 levels of
+/// the search bot differ in their limits [deals] and [budget] only
+/// (E02-REQ-16). The player can change these limits on the level screen
+/// (E02-REQ-22), see [withLimits].
 final class BotLevel {
   const BotLevel({
     required this.level,
     required this.botId,
     required this.plays,
     this.information = InformationAccess.seatView,
+    this.deals,
+    this.budget,
   });
 
   /// The place of the level on the ladder of bot levels: the `level` of the
@@ -29,6 +34,43 @@ final class BotLevel {
   /// information of its bot specification (INV-2).
   final InformationAccess information;
 
+  /// The most card distributions (deals) that a bot of this level plays
+  /// out for one move, or null for a level whose bot does not search: the
+  /// playout count of its bot specification (E02-REQ-21).
+  final int? deals;
+
+  /// The time budget of a bot of this level for one move, or null for a
+  /// level whose bot does not search: the time budget of its bot
+  /// specification (E02-REQ-15).
+  final Duration? budget;
+
+  /// True for a level with the 2 limits [deals] and [budget]: the level
+  /// screen lets the player change them.
+  bool get hasLimits => deals != null && budget != null;
+
+  /// This level with other limits (E02-REQ-22).
+  BotLevel withLimits({required int deals, required Duration budget}) =>
+      BotLevel(
+        level: level,
+        botId: botId,
+        plays: plays,
+        information: information,
+        deals: deals,
+        budget: budget,
+      );
+
+  /// The bot specification that a match seats for this level, with [seed]:
+  /// the bot id, the level, the declared information and the 2 limits. A
+  /// search bot with both limits stops its search at the first one.
+  BotSpec spec(int seed) => BotSpec(
+    botId: botId,
+    level: level,
+    seed: seed,
+    information: information,
+    playouts: deals,
+    budget: budget,
+  );
+
   @override
   String toString() => 'BotLevel($level, $botId)';
 }
@@ -36,6 +78,37 @@ final class BotLevel {
 String _randomPlays(AppLocalizations l10n) => l10n.levelRandomPlays;
 
 String _rulesPlays(AppLocalizations l10n) => l10n.levelRulesPlays;
+
+String _searchPlays(AppLocalizations l10n) => l10n.levelSearchPlays;
+
+String _searchStrongPlays(AppLocalizations l10n) => l10n.levelSearchStrongPlays;
+
+/// The deal limits that the level screen offers for a search level
+/// (E02-REQ-22).
+const List<int> searchDealsChoices = [20, 40, 80, 200, 400, 800];
+
+/// The time limits that the level screen offers for a search level
+/// (E02-REQ-22). The table gives each request a budget of 5 s, and it stops
+/// waiting after 10 s (INV-6): a longer limit here would not hold.
+const List<Duration> searchBudgetChoices = [
+  Duration(milliseconds: 500),
+  Duration(seconds: 1),
+  Duration(seconds: 2),
+  Duration(seconds: 4),
+];
+
+/// [budget] as a text in seconds: "1 s" for one second, "0.5 s" for half
+/// a second.
+String budgetText(AppLocalizations l10n, Duration budget) {
+  final milliseconds = budget.inMilliseconds;
+  return l10n.timeSeconds(
+    milliseconds % 1000 == 0
+        ? '${milliseconds ~/ 1000}'
+        : (milliseconds / 1000)
+              .toStringAsFixed(3)
+              .replaceFirst(RegExp(r'0+$'), ''),
+  );
+}
 
 /// The level "Random": the random bot.
 const BotLevel randomBotLevel = BotLevel(
@@ -51,9 +124,34 @@ const BotLevel rulesBotLevel = BotLevel(
   plays: _rulesPlays,
 );
 
+/// The level "Search": the search bot with low limits.
+///
+/// The limits of the 2 search levels are the numbers that the level screen
+/// shows at the start. The player can change them there (E02-REQ-22).
+const BotLevel searchBotLevel = BotLevel(
+  level: SearchBot.level,
+  botId: SearchBot.id,
+  plays: _searchPlays,
+  deals: 40,
+  budget: Duration(seconds: 1),
+);
+
+/// The level "Search, strong": the search bot with high limits.
+const BotLevel searchStrongBotLevel = BotLevel(
+  level: SearchBot.level + 1,
+  botId: SearchBot.id,
+  plays: _searchStrongPlays,
+  deals: 200,
+  budget: Duration(seconds: 4),
+);
+
 /// The bot levels that the app offers, from the weakest to the strongest.
-/// The 2 levels of the search bot come with story 4 of E02.
-const List<BotLevel> appBotLevels = [randomBotLevel, rulesBotLevel];
+const List<BotLevel> appBotLevels = [
+  randomBotLevel,
+  rulesBotLevel,
+  searchBotLevel,
+  searchStrongBotLevel,
+];
 
 /// The level of each bot seat before the player has chosen one.
 const BotLevel defaultBotLevel = rulesBotLevel;

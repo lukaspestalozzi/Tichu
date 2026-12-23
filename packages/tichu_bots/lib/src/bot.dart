@@ -15,31 +15,45 @@ final class BotSpec {
     this.level = 0,
     this.information = InformationAccess.seatView,
     this.playouts,
+    this.budget,
   }) : assert(playouts == null || playouts >= 1);
 
   /// Reads the JSON form that [toJson] writes.
   ///
   /// Throws a [FormatException] for malformed input: a missing field, a
   /// wrong type, a level below 0, an unknown information access, a playout
-  /// count below 1. A bot id that no bot has is not malformed: `createBot`
-  /// throws for it.
+  /// count below 1, a time budget below 1 ms or one that is no whole number
+  /// of milliseconds. A bot id that no bot has is not malformed:
+  /// `createBot` throws for it.
   ///
-  /// The field `playouts` is optional: a form with no such field (every
-  /// form that was written before the search bot) reads as "no count".
+  /// The fields `playouts` and `budgetMs` are optional: a form with no such
+  /// field (every form that was written before the search bot, and before
+  /// its time budget) reads as "no count" and "no budget".
   factory BotSpec.fromJson(Object? json) {
     final object = JsonObject(json, 'bot specification');
+    final fields = json as Map<String, Object?>;
     return BotSpec(
       botId: object.string('botId'),
       level: object.integer('level', min: 0),
       seed: object.integer('seed'),
       information: object.enumValue('information', InformationAccess.values),
-      playouts: json is Map<String, Object?> && json.containsKey(_playoutsKey)
+      playouts: fields.containsKey(_playoutsKey)
           ? object.integer(_playoutsKey, min: 1)
+          : null,
+      budget: fields.containsKey(_budgetKey)
+          ? Duration(
+              milliseconds: object.integer(
+                _budgetKey,
+                min: 1,
+                max: maxBudget.inMilliseconds,
+              ),
+            )
           : null,
     );
   }
 
   static const String _playoutsKey = 'playouts';
+  static const String _budgetKey = 'budgetMs';
 
   /// Which bot, for example `'random'` or `'heuristic'`. See `createBot`.
   final String botId;
@@ -62,22 +76,61 @@ final class BotSpec {
   /// bot plays out for one request: it deals the cards that it has not seen
   /// this many times and plays each of its candidate moves one time on each
   /// deal. A request with c candidate moves so costs `playouts * c`
-  /// playouts at most. With a count the search bot reads no clock, so it
-  /// gives the same move for the same seat view and seed (E02-REQ-13). The
-  /// other bots do not read the value.
+  /// playouts at most. With a count and no [budget] the search bot reads no
+  /// clock, so it gives the same move for the same seat view and seed
+  /// (E02-REQ-13). With a count and a [budget] the count is the most deals
+  /// of a request, and the search bot stops at the first of the 2 limits
+  /// (E02-REQ-21). With no count the search bot deals until its time budget
+  /// is nearly used. The other bots do not read the value.
   final int? playouts;
+
+  /// The time budget of the bot for one request, or null for "no budget of
+  /// its own". A whole number of milliseconds, 1 or more.
+  ///
+  /// A search bot uses for a request the shorter one of this budget and
+  /// the budget of the request (E02-REQ-15). So 2 bot levels can be one bot
+  /// with 2 budgets. The other bots do not read the value.
+  final Duration? budget;
 
   /// The JSON form of the bot specification (AD-8). It carries no schema
   /// version of its own: it travels in the holders of a table snapshot.
-  /// The field `playouts` is written only when the specification holds a
-  /// count.
-  Map<String, Object?> toJson() => {
-    'botId': botId,
-    'level': level,
-    'seed': seed,
-    'information': information.name,
-    _playoutsKey: ?playouts,
-  };
+  /// The fields `playouts` and `budgetMs` (the budget in whole
+  /// milliseconds) are written only when the specification holds the
+  /// value.
+  ///
+  /// Throws an [ArgumentError] for a budget that the form cannot hold: one
+  /// below 1 ms, or one that is no whole number of milliseconds.
+  Map<String, Object?> toJson() {
+    final budget = this.budget;
+    if (budget != null && !isWholeBudget(budget)) {
+      throw ArgumentError.value(
+        budget,
+        'budget',
+        'must be a whole number of milliseconds from 1 ms to 1 hour',
+      );
+    }
+    return {
+      'botId': botId,
+      'level': level,
+      'seed': seed,
+      'information': information.name,
+      _playoutsKey: ?playouts,
+      _budgetKey: ?budget?.inMilliseconds,
+    };
+  }
+
+  /// The longest time budget that a bot specification can hold. The bound
+  /// keeps a number of a JSON text that no [Duration] can hold out of the
+  /// value.
+  static const Duration maxBudget = Duration(hours: 1);
+
+  /// True when [budget] is a time budget that a bot specification can
+  /// hold: a whole number of milliseconds, 1 or more, and at most
+  /// [maxBudget].
+  static bool isWholeBudget(Duration budget) =>
+      budget.inMicroseconds >= Duration.microsecondsPerMillisecond &&
+      budget <= maxBudget &&
+      budget.inMicroseconds % Duration.microsecondsPerMillisecond == 0;
 
   @override
   bool operator ==(Object other) =>
@@ -86,15 +139,18 @@ final class BotSpec {
       other.level == level &&
       other.seed == seed &&
       other.information == information &&
-      other.playouts == playouts;
+      other.playouts == playouts &&
+      other.budget == budget;
 
   @override
-  int get hashCode => Object.hash(botId, level, seed, information, playouts);
+  int get hashCode =>
+      Object.hash(botId, level, seed, information, playouts, budget);
 
   @override
   String toString() =>
       'BotSpec($botId, level $level, seed $seed, ${information.name}'
-      '${playouts == null ? '' : ', $playouts playouts'})';
+      '${playouts == null ? '' : ', $playouts playouts'}'
+      '${budget == null ? '' : ', budget ${budget!.inMilliseconds} ms'})';
 }
 
 /// What the table gives a bot with each request: the seat view of its seat
@@ -122,7 +178,9 @@ final class BotRequest {
   final bool mustAct;
 
   /// The time that the bot should use at most. The table stops waiting at
-  /// its own time limit, which is not shorter than the budget.
+  /// its own time limit, which is not shorter than the budget. A bot whose
+  /// specification holds a shorter budget uses that one, see
+  /// [BotSpec.budget].
   final Duration budget;
 }
 
@@ -142,4 +200,13 @@ abstract interface class Bot {
   /// [BotRequest.mustAct] is false. In the phase `exchange` the only move
   /// for such a request is a Tichu call, see [BotRequest.mustAct].
   Future<Move?> chooseMove(BotRequest request);
+}
+
+/// A bot that counts the card distributions (deals) of its searches. The
+/// bot report of a game session reads the count (OKR-4). The count is a
+/// measurement only: no decision of a bot or of the table reads it.
+abstract interface class DealCounter {
+  /// The fewest deals that the bot played out in one search, or null when
+  /// the bot has not searched.
+  int? get fewestDeals;
 }

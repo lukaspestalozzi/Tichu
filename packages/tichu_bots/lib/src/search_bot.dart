@@ -13,7 +13,7 @@ import 'heuristic_bot.dart';
 ///    deal fits its seat view ([dealUnseenCards]),
 /// 3. plays each candidate on that deal to the end of the round, with the
 ///    heuristic bot as the player of all 4 seats (a playout),
-/// 4. repeats 2 and 3 for [playouts] deals and answers with the candidate
+/// 4. repeats 2 and 3 for a number of deals and answers with the candidate
 ///    that has the best mean result. The result of a playout is the score
 ///    of the round for the team of the bot less the score of the other
 ///    team, calls included.
@@ -25,14 +25,37 @@ import 'heuristic_bot.dart';
 /// AD-7): the cards of the other seats in a playout are its own random
 /// deal. A playout moves a game state with `apply` of the engine only. All
 /// random numbers come from the seed of the bot specification and the
-/// content of the seat view, and the bot keeps nothing between two requests
-/// and reads no clock. So two bots with the same seed and playout count
-/// give the same answer to the same request, whatever they were asked
-/// before (E02-REQ-13, AD-3).
-final class SearchBot implements Bot {
-  /// Throws an [ArgumentError] when the playout count of [spec] is below 1.
-  SearchBot(this.spec)
-    : playouts = spec.playouts ?? defaultPlayouts,
+/// content of the seat view, and no answer depends on what the bot was
+/// asked before.
+///
+/// The number of deals has 2 modes:
+///
+/// - Search by count: the specification holds a playout count and no time
+///   budget. The bot plays [playouts] deals and reads no clock. So two bots
+///   with the same seed and playout count give the same answer to the same
+///   request, whatever they were asked before (E02-REQ-13, AD-3). The
+///   simulation uses this mode.
+/// - Search by time: every other specification. The bot deals until its
+///   time budget is nearly used, or until its deal limit (E02-REQ-15,
+///   E02-REQ-21): the playout count of the specification, and [maxDeals]
+///   with no count. The budget is the shorter one of the budget of the
+///   request and the budget of the specification, and a quarter of it for
+///   a request with no need to act: the table asks for a bomb out of turn
+///   before it asks the seat on turn. This mode is not
+///   repeatable: the number of deals, and with it the answer, depends on
+///   the speed of the machine. The phone uses this mode.
+///
+/// The bot keeps one number between two requests: the fewest deals of its
+/// searches, for the bot report ([fewestDeals]). No decision reads it.
+final class SearchBot implements Bot, DealCounter {
+  /// The bot of [spec]. [startClock] is the clock of the search by time: a
+  /// test passes its own one.
+  ///
+  /// Throws an [ArgumentError] when the playout count of [spec] is below 1,
+  /// and when its time budget is below 1 ms or no whole number of
+  /// milliseconds.
+  SearchBot(this.spec, {this._startClock = _startStopwatch})
+    : playouts = spec.playouts,
       _player = HeuristicBot(
         BotSpec(
           botId: HeuristicBot.id,
@@ -40,8 +63,17 @@ final class SearchBot implements Bot {
           seed: spec.seed,
         ),
       ) {
-    if (playouts < 1) {
-      throw ArgumentError.value(spec.playouts, 'spec.playouts', 'below 1');
+    final playouts = this.playouts;
+    if (playouts != null && playouts < 1) {
+      throw ArgumentError.value(playouts, 'spec.playouts', 'below 1');
+    }
+    final budget = spec.budget;
+    if (budget != null && !BotSpec.isWholeBudget(budget)) {
+      throw ArgumentError.value(
+        budget,
+        'spec.budget',
+        'must be a whole number of milliseconds from 1 ms to 1 hour',
+      );
     }
   }
 
@@ -51,16 +83,30 @@ final class SearchBot implements Bot {
   /// The place of this bot on the ladder of bot levels.
   static const int level = 2;
 
-  /// The playout count of a bot whose specification holds none. The time
-  /// budget of a request does not change it.
+  /// The playout count that the simulation runner gives a search bot with
+  /// no count of its own (`--team-a search`). The bot itself does not read
+  /// the value: a specification with no count means "search by time".
   static const int defaultPlayouts = 80;
+
+  /// The most deals of a search by time whose specification holds no
+  /// playout count. With this many deals the bot answers, also when time
+  /// is left: a move late in a round does not use up the whole budget.
+  static const int maxDeals = 200;
 
   @override
   final BotSpec spec;
 
-  /// The number of deals that the bot plays out for one request, see
-  /// [BotSpec.playouts].
-  final int playouts;
+  /// The playout count of the specification, see [BotSpec.playouts]: the
+  /// number of deals of a search by count, and the deal limit of a search
+  /// by time. Null for a search by time with the limit [maxDeals].
+  final int? playouts;
+
+  /// Starts the clock of one search by time.
+  final SearchClock _startClock;
+
+  @override
+  int? get fewestDeals => _fewestDeals;
+  int? _fewestDeals;
 
   /// The player of every seat in a playout, and of the requests before the
   /// first play of a round.
@@ -86,7 +132,19 @@ final class SearchBot implements Bot {
   /// round", with one legal move (a Tichu call that the heuristic bot does
   /// not make is not counted), and when the seat need not act and has no
   /// bomb for the trick of an opponent.
+  ///
+  /// A search by count plays [playouts] deals. A search by time plays at
+  /// least one deal. It plays one more while fewer deals than its limit
+  /// are played and the time used plus the time of the longest deal so far
+  /// is at most 9/10 of the budget: the next deal then most likely ends
+  /// within the budget, and one tenth stays for the way of the answer to
+  /// the table. The bot starts the clock before it lists the candidates,
+  /// so that work is part of the time used, and reads it one time after
+  /// each deal.
   SearchReport? search(BotRequest request) {
+    final playouts = this.playouts;
+    final byCount = playouts != null && spec.budget == null;
+    final elapsed = byCount ? null : _startClock();
     final view = request.view;
     final candidates = _candidatesOf(request);
     if (candidates == null) return null;
@@ -95,7 +153,7 @@ final class SearchBot implements Bot {
     final count = candidates.length;
     final sums = List<double>.filled(count, 0);
     final requestSeed = _seedOf(spec.seed, request);
-    for (var deal = 0; deal < playouts; deal++) {
+    void playDeal(int deal) {
       // The same deal for every candidate: the luck of the deal cancels
       // out when two candidates are compared.
       final hands = dealUnseenCards(view, Rng.forRound(requestSeed, deal));
@@ -104,7 +162,33 @@ final class SearchBot implements Bot {
         sums[i] += playOut(root, seat, candidates[i]);
       }
     }
-    final means = [for (final sum in sums) sum / playouts];
+
+    var deals = 0;
+    if (byCount) {
+      // By count: no clock.
+      for (; deals < playouts; deals++) {
+        playDeal(deals);
+      }
+    } else {
+      final own = spec.budget;
+      var budget = own != null && own < request.budget ? own : request.budget;
+      // The table asks for an optional move before it asks the seat on
+      // turn, so this search makes the next move wait.
+      if (!request.mustAct) budget ~/= _optionalShare;
+      final limit = budget * 9 ~/ 10;
+      final mostDeals = playouts ?? maxDeals;
+      var used = Duration.zero;
+      var longest = Duration.zero;
+      do {
+        playDeal(deals++);
+        final now = elapsed!();
+        if (now - used > longest) longest = now - used;
+        used = now;
+      } while (deals < mostDeals && used + longest <= limit);
+    }
+    final fewest = _fewestDeals;
+    if (fewest == null || deals < fewest) _fewestDeals = deals;
+    final means = [for (final sum in sums) sum / deals];
 
     // The best mean; of equal means the first one, so the move of the
     // heuristic bot stays when no other move is better.
@@ -115,7 +199,7 @@ final class SearchBot implements Bot {
     return SearchReport._(
       candidates: List<Move?>.unmodifiable(candidates),
       means: List<double>.unmodifiable(means),
-      deals: playouts,
+      deals: deals,
       best: candidates[best],
     );
   }
@@ -536,6 +620,22 @@ final class SearchBot implements Bot {
   }
 }
 
+/// Starts the clock of one search by time and returns the function that
+/// gives the time used since then. A [SearchBot] with no playout count
+/// calls it one time for each call of [SearchBot.search], and a bot with a
+/// count never calls it.
+typedef SearchClock = Duration Function() Function();
+
+/// The clock of a search by time outside the tests: a new [Stopwatch].
+Duration Function() _startStopwatch() {
+  final watch = Stopwatch()..start();
+  return () => watch.elapsed;
+}
+
+/// A search by time for a request with no need to act (a bomb out of turn)
+/// gets this part of the budget: one quarter.
+const int _optionalShare = 4;
+
 /// How many of the lowest and of the highest plays on an open trick are
 /// candidates.
 const int _lowAnswers = 3;
@@ -546,7 +646,8 @@ const int _highAnswers = 2;
 const int _lowLeads = 2;
 
 /// The most candidates of one request. With the playout count it bounds
-/// the work of a request: at most this many playouts for each deal.
+/// the work of a request: at most this many playouts for each deal. It also
+/// bounds the time of one deal in a search by time.
 const int _maxCandidates = 16;
 
 /// One play of the hand with its combination.
