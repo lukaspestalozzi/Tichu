@@ -31,6 +31,7 @@ hitl = false
 risk = "medium"
 references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-7, AD-8)", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, entry on `Table._step` and `_interrupted`"]
 refine = true
+notes = ["From the build of story 1: the host does not refuse a second joiner with the player id of a seated player; when the session of the host stops on an error the joiners hear nothing; a move that a joiner sends while the link is gone waits with no answer; a hello after the start is refused with matchRunning today. Story 2 decides each."]
 
 [[entry]]
 id = 3

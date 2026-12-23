@@ -314,7 +314,7 @@ No contract file exists yet. The owning epic writes each contract in its own des
 | JSON form of game state, move and match setup (schema version 2) | Built | E01 | `packages/tichu_engine/lib/src/json.dart` and the `toJson` / `fromJson` of each type |
 | Bot interface and bot specification | Built | E01 (E02 extends) | `packages/tichu_bots/lib/tichu_bots.dart` |
 | Game session and table snapshot, with the JSON form of the snapshot (schema version 2) | Built | E01 | `packages/tichu_table/lib/tichu_table.dart` |
-| Link interface and table protocol | Planned | E03 | `packages/tichu_table/` |
+| Link interface and table protocol (protocol version 1) | Built | E03 | `packages/tichu_table/lib/src/link.dart` (link interface, in-memory link) and `packages/tichu_table/lib/src/table_protocol.dart` (messages and their byte form), both exported by `packages/tichu_table/lib/tichu_table.dart` |
 
 ## Capability map
 

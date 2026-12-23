@@ -35,7 +35,7 @@ A host opens a table, 3 joiners join over the in-memory link and are seated, and
 - **E03-REQ-12 — Old snapshot:** IF a joiner receives a table snapshot whose state version is not higher, THEN the remote game session shall ignore the snapshot.
 - **E03-REQ-13 — Proposal:** WHEN the player of a joiner sends a move, the remote game session shall send the move to the host as a proposal.
 - **E03-REQ-14 — Rejection:** IF the rules engine rejects a proposal, THEN the host shall answer the joiner with the reason code.
-- **E03-REQ-15 — Stale proposal:** IF a proposal names a state version that is not the current one, THEN the host shall reject the proposal.
+- **E03-REQ-15 — Stale proposal:** IF a proposal arrives with a state version that is not the current one, THEN the host shall reject the proposal.
 - **E03-REQ-16 — Unreadable message:** IF the host receives a message that the table protocol cannot read, THEN the host shall close the link to that joiner.
 - **E03-REQ-17 (OKR-6) — Time to table:** The host shall write a log line with the time when the table opens and when the match starts.
 - **E03-REQ-18 — Table gate:** WHEN a commit changes a package, the CI workflow shall fail if a match of 4 game sessions over the in-memory link fails.

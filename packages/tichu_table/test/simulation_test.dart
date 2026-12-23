@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_table/tichu_table.dart';
@@ -19,6 +21,8 @@ Future<Run> run(
   List<String> arguments, {
   BotFactory botFactory = createBot,
   int maxRounds = defaultMaxRounds,
+  Link Function(Link link)? joinerLink,
+  Duration stallLimit = defaultStallLimit,
 }) async {
   final out = StringBuffer();
   final err = StringBuffer();
@@ -28,6 +32,8 @@ Future<Run> run(
     err: err,
     botFactory: botFactory,
     maxRounds: maxRounds,
+    joinerLink: joinerLink,
+    stallLimit: stallLimit,
   );
   return Run(exitCode, out.toString(), err.toString());
 }
@@ -60,6 +66,7 @@ List<String> winnersOf(Iterable<String> lines) => [
 void main() {
   teamTests();
   searchTests();
+  tableTests();
 
   group('E01-REQ-23 simulation', () {
     test('simulate --matches 20 --seed 7 runs 20 matches', () async {
@@ -872,5 +879,347 @@ void searchTests() {
       expect(result.lines[4], 'finished 4, failed 0');
       expect(result.lines[5], startsWith('team A (search:2) won '));
     }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+}
+
+/// A link end of a joiner that changes what the joiner receives: [change]
+/// gets each message of the host with its number, counted from 0, and
+/// returns the bytes for the joiner, or null to lose the message.
+class TamperedLink implements Link {
+  TamperedLink(this._inner, this._change, {this.failingClose = false});
+
+  final Link _inner;
+  final Uint8List? Function(int number, Uint8List message)? _change;
+
+  /// True for a link whose [close] throws.
+  final bool failingClose;
+
+  Uint8List? change(int number, Uint8List message) {
+    final change = _change;
+    return change == null ? message : change(number, message);
+  }
+
+  int _count = 0;
+
+  @override
+  late final Stream<LinkEvent> events = _inner.events
+      .map((event) {
+        if (event is! MessageReceived) return event;
+        final changed = change(_count++, event.message);
+        return changed == null ? null : MessageReceived(event.peerId, changed);
+      })
+      .where((event) => event != null)
+      .cast<LinkEvent>();
+
+  @override
+  Set<String> get peers => _inner.peers;
+
+  @override
+  Future<void> send(String peerId, Uint8List message) =>
+      _inner.send(peerId, message);
+
+  @override
+  Future<void> disconnect(String peerId) => _inner.disconnect(peerId);
+
+  @override
+  Future<void> close() async {
+    await _inner.close();
+    if (failingClose) throw StateError('this link cannot close');
+  }
+}
+
+/// E03-REQ-18: matches at a table of one host player and joiners over the
+/// in-memory link.
+void tableTests() {
+  group('E03-REQ-18 the runner plays tables of game sessions', () {
+    test('simulate --matches 4 --seed 1 --joiners 3: one line for each '
+        'match and "finished 4, failed 0"; the same arguments print the '
+        'same text', () async {
+      const arguments = ['--matches', '4', '--seed', '1', '--joiners', '3'];
+      final result = await run(arguments);
+
+      expect(result.err, isEmpty);
+      expect(result.exitCode, 0);
+      final lines = result.lines;
+      expect(lines, hasLength(5));
+      for (var match = 0; match < 4; match++) {
+        final found = matchLine.firstMatch(lines[match]);
+        expect(found, isNotNull, reason: lines[match]);
+        expect(found![1], '$match');
+        expect(found[2], '${1 + match}');
+        final totals = [int.parse(found[3]!), int.parse(found[4]!)];
+        expect(totals[0] >= 1000 || totals[1] >= 1000, isTrue);
+        expect(totals[0], isNot(totals[1]));
+      }
+      expect(lines.last, 'finished 4, failed 0');
+      expect(result.out, isNot(contains('team')));
+
+      expect((await run(arguments)).out, result.out);
+    });
+
+    for (final joiners in [1, 2]) {
+      test('--joiners $joiners: a random bot plays each other seat', () async {
+        final seeds = <int>[];
+        final arguments = [
+          '--matches=3',
+          '--seed=5',
+          '--target=300',
+          '--joiners=$joiners',
+        ];
+        final result = await run(
+          arguments,
+          botFactory: (spec) {
+            seeds.add(spec.seed);
+            return createBot(spec);
+          },
+        );
+        expect(result.err, isEmpty);
+        expect(result.exitCode, 0);
+        expect(result.lines, hasLength(4));
+        expect(result.lines.take(3), everyElement(matches(matchLine)));
+        expect(result.lines.last, 'finished 3, failed 0');
+        // The bot of seat s in the match with the seed n has the seed
+        // n * 4 + s; the seats 0 to [joiners] are humans.
+        expect(seeds, [
+          for (final seed in [5, 6, 7])
+            for (var seat = joiners + 1; seat < 4; seat++) seed * 4 + seat,
+        ]);
+        expect((await run(arguments)).out, result.out);
+      });
+    }
+
+    test('the matches of a table differ from seed to seed', () async {
+      final result = await run(['--matches', '6', '--joiners', '3']);
+      expect(result.exitCode, 0);
+      expect(
+        result.lines.take(6).map((line) => line.split(': ')[1]).toSet(),
+        hasLength(greaterThan(3)),
+      );
+    });
+
+    for (final arguments in [
+      ['--joiners', '0'],
+      ['--joiners', '4'],
+      ['--joiners', '-1'],
+      ['--joiners', 'three'],
+      ['--joiners', '1.5'],
+      ['--joiners'],
+      ['--joiners', '1', '--joiners', '2'],
+      ['--joiners', '3', '--team-a', 'heuristic'],
+      ['--joiners', '1', '--team-b', 'random'],
+      ['--joiners', '2', '--team-a', 'heuristic', '--min-win-rate', '55'],
+      ['--joiners', '2', '--min-win-rate', '55'],
+    ]) {
+      test('bad arguments $arguments: usage text, exit code 64', () async {
+        final result = await run(arguments);
+        expect(result.exitCode, 64);
+        expect(result.out, isEmpty);
+        expect(result.err, contains('Usage: dart run tichu_table:simulate'));
+        expect(result.err.split('\n').first, isNotEmpty);
+      });
+    }
+
+    test('the usage text names the option', () async {
+      final result = await run(['--help']);
+      expect(result.exitCode, 0);
+      expect(result.out, contains('--joiners <n>'));
+      expect(result.out, contains('in-memory link'));
+    });
+
+    test('a joiner that loses a snapshot: the match fails, because 2 '
+        'sessions differ after a move', () async {
+      var wrapped = 0;
+      var lost = false;
+      final result = await run(
+        ['--matches', '3', '--seed', '7', '--target', '300', '--joiners', '3'],
+        // In the second match the third joiner loses one table snapshot.
+        joinerLink: (link) => ++wrapped == 6
+            ? TamperedLink(link, (number, message) {
+                if (lost ||
+                    number < 30 ||
+                    TableMessage.fromBytes(message) is! SnapshotMessage) {
+                  return message;
+                }
+                lost = true;
+                return null;
+              })
+            : link,
+      );
+
+      expect(wrapped, 9);
+      expect(result.exitCode, 1);
+      final lines = result.lines;
+      expect(lines, hasLength(5));
+      expect(lines[0], matches(matchLine));
+      expect(lines[1], startsWith('match 1 seed 8: failed, '));
+      expect(lines[1], contains('seat 3'));
+      expect(lines[1], contains('state version'));
+      expect(lines[2], matches(matchLine));
+      expect(lines[3], 'failed seed 8: 3 joiners');
+      expect(lines[4], 'finished 2, failed 1');
+
+      // The other matches are the matches of a run with no failure.
+      final clean = await run([
+        '--matches',
+        '3',
+        '--seed',
+        '7',
+        '--target',
+        '300',
+        '--joiners',
+        '3',
+      ]);
+      expect(clean.exitCode, 0);
+      expect(lines[0], clean.lines[0]);
+      expect(lines[2], clean.lines[2]);
+    });
+
+    test('a joiner that gets a snapshot with another game state: the '
+        'match fails', () async {
+      var wrapped = 0;
+      final seen = <TableSnapshot>[];
+      final result = await run(
+        ['--matches', '1', '--target', '300', '--joiners', '2'],
+        // The second joiner gets its snapshot 20 with the game state of
+        // its snapshot 12, under the new state version.
+        joinerLink: (link) => ++wrapped == 2
+            ? TamperedLink(link, (number, message) {
+                final decoded = TableMessage.fromBytes(message);
+                if (decoded is! SnapshotMessage) return message;
+                seen.add(decoded.snapshot);
+                if (seen.length != 21) return message;
+                return SnapshotMessage(
+                  TableSnapshot(
+                    stateVersion: decoded.snapshot.stateVersion,
+                    state: seen[12].state,
+                    holders: decoded.snapshot.holders,
+                  ),
+                ).toBytes();
+              })
+            : link,
+      );
+
+      expect(result.exitCode, 1);
+      expect(result.lines, [
+        startsWith('match 0 seed 1: failed, seat 2 '),
+        startsWith('failed seed 1: 2 joiners, BotSpec(random, level 0, seed 7'),
+        'finished 0, failed 1',
+      ]);
+    });
+
+    test('a joiner that cannot read a message: the match fails', () async {
+      var wrapped = 0;
+      final result = await run(
+        ['--matches', '2', '--target', '300', '--joiners', '1'],
+        joinerLink: (link) => ++wrapped == 1
+            ? TamperedLink(
+                link,
+                (number, message) =>
+                    number == 9 ? Uint8List.fromList([1, 2, 3]) : message,
+              )
+            : link,
+      );
+      expect(result.exitCode, 1);
+      expect(result.lines, [
+        startsWith('match 0 seed 1: failed, '),
+        matches(matchLine),
+        startsWith('failed seed 1: 1 joiner, BotSpec(random'),
+        'finished 1, failed 1',
+      ]);
+    });
+
+    test('an exception after the end of a match: the match fails', () async {
+      var wrapped = 0;
+      final result = await run(
+        ['--matches', '2', '--target', '300', '--joiners', '1'],
+        joinerLink: (link) => ++wrapped == 1
+            ? TamperedLink(link, null, failingClose: true)
+            : link,
+      );
+      expect(result.exitCode, 1);
+      expect(result.lines, [
+        'match 0 seed 1: failed, exception after the end of the match: '
+            'Bad state: this link cannot close',
+        matches(matchLine),
+        startsWith('failed seed 1: 1 joiner, BotSpec(random'),
+        'finished 1, failed 1',
+      ]);
+      expect(result.err, contains('this link cannot close'));
+    });
+
+    test('a joiner that loses the answer to a proposal: the table waits '
+        'for a move that never comes, and the match fails', () async {
+      var wrapped = 0;
+      var lost = false;
+      final result = await run(
+        ['--matches', '2', '--target', '300', '--joiners', '3'],
+        joinerLink: (link) => ++wrapped == 2
+            ? TamperedLink(link, (number, message) {
+                if (lost || TableMessage.fromBytes(message) is! Answer) {
+                  return message;
+                }
+                lost = true;
+                return null;
+              })
+            : link,
+        stallLimit: const Duration(milliseconds: 200),
+      );
+      expect(result.exitCode, 1);
+      expect(result.lines, [
+        startsWith(
+          'match 0 seed 1: failed, no new state version after the state '
+          'version ',
+        ),
+        matches(matchLine),
+        'failed seed 1: 3 joiners',
+        'finished 1, failed 1',
+      ]);
+      expect(result.lines.first, contains('the table waits for the seats'));
+    });
+
+    test('a bot fault, a bot that throws and a match that is too long '
+        'make a failed match of a table', () async {
+      final faulty = await run(
+        ['--matches', '2', '--target', '200', '--joiners', '1'],
+        botFactory: (spec) =>
+            spec.seed == 2 * 4 + 3 ? IllegalBot(spec) : createBot(spec),
+      );
+      expect(faulty.exitCode, 1);
+      expect(faulty.lines[0], matches(matchLine));
+      expect(faulty.lines[1], startsWith('match 1 seed 2: failed, '));
+      expect(faulty.lines[1], contains('bot faults, the first: illegalMove'));
+      expect(faulty.lines[1], contains('seat 3'));
+      expect(faulty.lines.last, 'finished 1, failed 1');
+
+      final thrown = await run(
+        ['--matches', '2', '--target', '200', '--joiners', '2'],
+        botFactory: (spec) =>
+            spec.seed == 1 * 4 + 3 ? ThrowingBot(spec) : createBot(spec),
+      );
+      expect(thrown.exitCode, 1);
+      expect(thrown.lines, [
+        'match 0 seed 1: failed, exception: Bad state: boom',
+        matches(matchLine),
+        'failed seed 1: 2 joiners, BotSpec(random, level 0, seed 7, seatView)',
+        'finished 1, failed 1',
+      ]);
+      expect(thrown.err, contains('match 0 seed 1: Bad state: boom'));
+      expect(thrown.err, contains('ThrowingBot.chooseMove'));
+
+      final long = await run([
+        '--matches',
+        '2',
+        '--joiners',
+        '3',
+      ], maxRounds: 2);
+      expect(long.exitCode, 1);
+      expect(long.lines, [
+        'match 0 seed 1: failed, more than 2 rounds',
+        'match 1 seed 2: failed, more than 2 rounds',
+        'failed seed 1: 3 joiners',
+        'failed seed 2: 3 joiners',
+        'finished 0, failed 2',
+      ]);
+    });
   });
 }

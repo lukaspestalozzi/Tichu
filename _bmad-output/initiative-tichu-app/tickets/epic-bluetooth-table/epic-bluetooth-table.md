@@ -61,7 +61,7 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 - **E03-REQ-12 — Old snapshot:** IF a joiner receives a table snapshot whose state version is not higher, THEN the remote game session shall ignore the snapshot.
 - **E03-REQ-13 — Proposal:** WHEN the player of a joiner sends a move, the remote game session shall send the move to the host as a proposal.
 - **E03-REQ-14 — Rejection:** IF the rules engine rejects a proposal, THEN the host shall answer the joiner with the reason code.
-- **E03-REQ-15 — Stale proposal:** IF a proposal names a state version that is not the current one, THEN the host shall reject the proposal.
+- **E03-REQ-15 — Stale proposal:** IF a proposal arrives with a state version that is not the current one, THEN the host shall reject the proposal.
 - **E03-REQ-16 — Unreadable message:** IF the host receives a message that the table protocol cannot read, THEN the host shall close the link to that joiner.
 - **E03-REQ-17 (OKR-6) — Time to table:** The host shall write a log line with the time when the table opens and when the match starts.
 - **E03-REQ-18 — Table gate:** WHEN a commit changes a package, the CI workflow shall fail if a match of 4 game sessions over the in-memory link fails.
@@ -155,6 +155,7 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 - Assumption: a new player gets a seat that a bot holds, not a stand-in for a dropped player, and the host player chooses which. "Between rounds" is the time from the result of a round to the start of the next one.
 - Assumption: a player who leaves on purpose is handled like a dropped player (E03-REQ-24): the seat waits, the host player can ask for a stand-in, and the player can come back.
 - Assumption: a stand-in bot plays until the player rejoins; the rejoin takes the seat back at once, also in the middle of a round (E03-REQ-22).
+- Decision: 2026-12-23, from the review of story 1. The host checks the state version of a proposal when the proposal arrives (E03-REQ-15). A proposal that named the current version and then waits behind the move of another seat goes to the table like the move of a local player: the session of E01 hands such a move in again, and the rules engine checks it on the new game state (INV-1). The 4 exchanges of a round arrive this way.
 - Assumption: a player is recognised at a rejoin by a random player id that the app makes one time and keeps on the phone. The first message of a joiner carries the id and the name of the player.
 - Assumption: the host player sits at seat 0. Joiners get the seats 1, 2 and 3 in the order of their arrival, and the host player can move every player before the start (E03-REQ-05, E03-REQ-06).
 - Assumption: a joiner that has lost the host waits 60 s and then reports the table as lost (E03-REQ-27). The number changes when the device tests show real reconnect times.
