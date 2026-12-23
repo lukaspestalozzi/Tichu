@@ -3,7 +3,7 @@ title: 'The app has its own cards on a wooden table'
 type: feature
 ticket: '1'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '5d830445cb6e4725d1179479ce9a00e3c7c18d2d'
 route: full
 route_source: auto

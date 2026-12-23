@@ -3,7 +3,7 @@ title: "The player sorts the hand"
 type: feature
 ticket: '7'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'claude/tichu-e05-story-6'
 route: full
 route_source: auto
