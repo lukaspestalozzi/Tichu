@@ -36,6 +36,7 @@ A seat shows its name, a small card back with the number of cards, its call, and
 ## The hand
 
 - One line, from low to high. The cards overlap when the line is full.
+- The player can draw a card along the line to another place. The order stays until the round ends; a new card goes behind the next weaker one. The app does not save the order: after "Continue" the hand is sorted again.
 - A selected card stands 13 higher.
 - A card that fits no legal play with the selected cards is dark. The player can still tap it.
 - When only one legal play holds the selected cards, the app selects the rest of it.

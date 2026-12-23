@@ -336,6 +336,9 @@ class _MatchScreenState extends State<MatchScreen> {
         _exchangeSlot(layout, slot),
     ..._buttons(layout),
     Positioned(
+      // The buttons before it come and go: the row keeps the card that is
+      // under the finger.
+      key: const ValueKey('hand-row'),
       left: 0,
       right: 0,
       bottom: 7,

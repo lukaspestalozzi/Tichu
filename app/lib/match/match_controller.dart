@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
@@ -46,6 +48,11 @@ class MatchController extends ChangeNotifier {
   /// seat on the right.
   static const List<int> slotsOnScreen = [2, 1, 0];
 
+  /// The hand in the order of the player, or null while the player has moved
+  /// no card in this round. The order is only on the screen: the game session
+  /// does not know it, and a saved match does not hold it.
+  List<Card>? _order;
+
   final Set<Card> _selected = {};
   final List<Card?> _slots = [null, null, null];
   int _activeSlot = slotsOnScreen.first;
@@ -89,12 +96,16 @@ class MatchController extends ChangeNotifier {
   /// team.
   int get ownTeam => teamOf(seat);
 
-  /// The hand of the player from the weakest card to the strongest.
-  List<Card> get hand => [...view.hand]
-    ..sort((a, b) {
-      final byStrength = a.strength - b.strength;
-      return byStrength != 0 ? byStrength : a.id - b.id;
-    });
+  /// The hand of the player as it lies on the table: from the weakest card to
+  /// the strongest, or in the order that the player made (E05-REQ-45).
+  List<Card> get hand => [
+    ...(_order ?? ([...view.hand]..sort(_byStrength))),
+  ];
+
+  static int _byStrength(Card a, Card b) {
+    final byStrength = a.strength - b.strength;
+    return byStrength != 0 ? byStrength : a.id - b.id;
+  }
 
   /// The cards that the player has selected for a play.
   Set<Card> get selected => Set<Card>.unmodifiable(_selected);
@@ -304,6 +315,32 @@ class MatchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The player moves a card of the hand to the place [index] in [hand], or
+  /// to its nearest end.
+  void moveCard(Card card, int index) {
+    final hand = this.hand;
+    final from = hand.indexOf(card);
+    final to = math.max(0, math.min(index, hand.length - 1));
+    if (from < 0 || from == to) return;
+    _order = hand
+      ..removeAt(from)
+      ..insert(to, card);
+    notifyListeners();
+  }
+
+  /// The [order] of the player for the [hand] of a new view. The cards that
+  /// left the hand leave the order. A new card goes behind the card that is
+  /// before it in the sorted hand, wherever the player put that one.
+  static List<Card> _orderOf(List<Card> order, List<Card> hand) {
+    final next = order.where(hand.contains).toList();
+    final sorted = [...hand]..sort(_byStrength);
+    for (final (index, card) in sorted.indexed) {
+      if (next.contains(card)) continue;
+      next.insert(index == 0 ? 0 : next.indexOf(sorted[index - 1]) + 1, card);
+    }
+    return next;
+  }
+
   /// A tap on an exchange slot: the slot gives its card back and gets the
   /// next tapped card.
   void tapSlot(int slot) {
@@ -367,10 +404,13 @@ class MatchController extends ChangeNotifier {
     _dimmed = null;
     final stage = _stageOf(view);
     if (stage != _stage) {
+      // A new round starts with a sorted hand.
+      if (stage.$1 != _stage.$1) _order = null;
       _stage = stage;
       _selected.clear();
       _rejection = null;
     }
+    if (_order case final order?) _order = _orderOf(order, view.hand);
     _selected.removeWhere((card) => !view.hand.contains(card));
     if (isExchanging) {
       for (var slot = 0; slot < _slots.length; slot++) {
