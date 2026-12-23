@@ -79,7 +79,7 @@ From the `files` sums of `git_evidence.py` and the line counts at `5d83044`.
 
 - **S1. The epic grew by 4 requirements after its stories were sliced, all from Q.** E02-REQ-19 (a level for each seat) came from Q's answer on the mock-ups. E02-REQ-20 (target points) and E02-REQ-21 and 22 (the 2 limits) came after a pull request was open. The last 3 were built by the main session with no second reader (Plan Change Log of the plans of 2.2 and 2.4). The first commit of each story had a reader with no context. Disposition: accept the code as it is. Lesson: see action item 5.
 - **S2. The first match on the phone made 2 of my numbers and one of Q's decisions obsolete.** Q decided on 2026-12-22 that the 2 search levels differ in their time budget. I set the budgets to 1 s and 4 s and added a limit of 200 deals, both as assumptions (story file of 2.4, Notes). On Q's phone every search reached 200 deals and the longest move took 1.2 s, so both levels played the same. The row "Fewest deals" in the bot report, also an assumption, showed this in one match. Q then asked for both limits as numbers on the level screen. Disposition: accept, the requirements are in the epic. Lesson: see action item 6.
-- **S3. The ladder run does not measure the levels that the app ships.** `.github/workflows/ladder.yml:42` compares `search:80` with the heuristic bot. The app seats "Search" with 40 deals and "Search, strong" with 200 deals, each with a time limit (`app/lib/bot_levels.dart:135` and `:144`). What is measured: `search:80` against the heuristic bot, 736 of 1,000 (ladder run 51153935640); 40 deals against the heuristic bot, about 70 % in the tuning runs of story 2.3, which were shorter than 1,000 matches; 200 deals against 40 deals, 61 of 96 on the build machine on 2026-12-23. The pair "Search, strong" against "Search" has no run of 1,000 matches. Disposition: fix now or accept, Q decides (action item 2).
+- **S3. The ladder run does not measure the levels that the app ships.** `.github/workflows/ladder.yml:42` compares `search:80` with the heuristic bot. The app seats "Search" with 40 deals and "Search, strong" with 200 deals, each with a time limit (`app/lib/bot_levels.dart:135` and `:144`). What is measured: `search:80` against the heuristic bot, 736 of 1,000 (ladder run 51153935640); 40 deals against the heuristic bot, about 70 % in the tuning runs of story 2.3, which were shorter than 1,000 matches; 200 deals against 40 deals, 61 of 96 on the build machine on 2026-12-23. The pair "Search, strong" against "Search" has no run of 1,000 matches. Disposition: fix now or accept, Q decides (action item 2). Closed on 2026-12-23 by the run in "Ladder run after the retrospective".
 - **S4. The match result and the bot report name a level, not its limits.** After a change on the level screen a bot "Search" can play with 800 deals and a bot "Search, strong" with 20. The report then shows the name and the fewest deals, not what was set (`app/lib/match/bot_report.dart`). OKR-3 speaks of "the strongest bot", which is now a setting and no longer one fixed bot. Disposition: defer the screen to E05; the question for OKR-3 is open question 2.
 - **S5. E02-REQ-13 changed its meaning in the last commit.** Until `373c203` a playout count always meant "no clock". Now it means that only with no time budget in the specification. One test of story 2.3 was narrowed to match ("with a count and no time budget in its specification the bot reads no clock"). The simulation passes counts only, and 20 matches of `search` against `heuristic` print the same lines before and after the change. Disposition: accept.
 - **S6. The app keeps levels, limits and target points only while it runs** (`app/lib/home_screen.dart:50` to `:57`). The epic names this as a touch point of E04. Disposition: defer to E04.
@@ -143,7 +143,7 @@ Read by the criteria alone, the epic was not accepted when the retrospective ran
 
 | Done when | Evidence | Met |
 |-----------|----------|-----|
-| Each bot level beats the level below in at least 55 % of 1,000 simulated matches | Heuristic against random: 1,000 of 1,000. `search:80` against heuristic: 736 of 1,000. For the levels as the app offers them, see "Ladder run after the retrospective" below | See below |
+| Each bot level beats the level below in at least 55 % of 1,000 simulated matches | Heuristic against random: 1,000 of 1,000. `search:80` against heuristic: 736 of 1,000. For the levels as the app offers them: `search:40` against heuristic 640 of 1,000, and `search:200` against `search:40` 139 of 200 (see "Ladder run after the retrospective") | Yes. The pair of the 2 search levels has 200 matches, as Q decided |
 | The strongest bot pair wins at least 4 of 10 matches against Q with the strongest bot as partner | No match counts yet. The one match that Q played went to 250 target points | Not shown yet |
 | No bot move on a phone takes longer than 10 s | Q's bot report of one match: 1.2 s at most. The longest time limit on the level screen is 4 s, and the table stops waiting at 10 s | Yes, on one match |
 | The app shows the declared information of each bot level | One line on the level screen in both languages, with tests | Yes |
@@ -152,7 +152,20 @@ No blocking finding is open. Open items that stay tracked: action item 1 and the
 
 ### Ladder run after the retrospective
 
-The run with the 3 pairs was started on pull request 13 on 2026-12-23. This section gets its numbers when the run has ended.
+[Ladder run 51356794192](https://github.com/lukaspestalozzi/Tichu/actions/runs/51356794192) on commit `c4c89ce` of pull request 13, 2026-12-23. It ran 20 parts side by side and took 18 minutes.
+
+| Level against the level below | Matches | Wins | Losses | Failed matches | Win rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| heuristic against random | 1000 | 1000 | 0 | 0 | 100.0 % |
+| search:40 against heuristic | 1000 | 640 | 360 | 0 | 64.0 % |
+| search:200 against search:40 | 200 | 139 | 61 | 0 | 69.5 % |
+
+What the numbers say:
+
+- Each level beats the level below above the Passable band of OKR-2 (55 %). No match failed.
+- "Search" as the app seats it, with 40 deals, wins 64.0 % against "Rules". That is 1 point under the Good band of 65 %. With 80 deals the same pair had 73.6 %.
+- "Search, strong" with 200 deals wins 69.5 % against "Search". With 200 matches the true rate lies between about 63 % and 76 % (2 standard errors), so the 2 levels do differ in strength. The 96 matches on the build machine gave 63.5 %.
+- The run measures deal counts with no clock. On a phone the time limit can end a search before the deal limit; Q's bot report of one match showed 200 deals within 1.2 s.
 
 ## Open questions
 
