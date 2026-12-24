@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:tichu_engine/tichu_engine.dart';
 
+import '../heuristic_bot.dart';
+
 /// What the move network reads: a seat view and one move of its seat, each
 /// as a list of bits.
 ///
@@ -17,7 +19,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 /// files: [layoutVersion] goes up with every change.
 abstract final class Features {
   /// The version of the layout below.
-  static const int layoutVersion = 2;
+  static const int layoutVersion = 3;
 
   // The card blocks of a view, in this order.
   static const int _hand = 0;
@@ -42,9 +44,10 @@ abstract final class Features {
   static const int _wish = 882; // 13 ranks: 2 to Ace
   static const int _trickPoints = 895; // 25 bits, steps of 5 from -25
   static const int _teamPoints = 920; // 2 teams, 26 bits each, as above
+  static const int _handCost = 972; // 32 bits, steps of 0.5 from -4
 
   /// The number of bits of a view.
-  static const int stateBits = 972;
+  static const int stateBits = 1004;
 
   // The bits of a move.
   static const int _kind = 0; // 8 kinds, see [_kindOf]
@@ -56,9 +59,12 @@ abstract final class Features {
   static const int _base = 133; // 1 bit: the move of the heuristic bot
   static const int _after = 134; // 56 bits: the hand after a play
   static const int _left = 190; // 15 bits: 0 to 14 cards after a play
+  static const int _costAfter = 205; // 32 bits, steps of 0.5 from -4
+  static const int _costChange = 237; // 32 bits, steps of 0.25 from -4
+  static const int _strength = 269; // 11 bits, steps of 0.1 from 0
 
   /// The number of bits of a move.
-  static const int actionBits = 205;
+  static const int actionBits = 280;
 
   /// The offsets of the card blocks among the bits of a view followed by
   /// the bits of a move: the training turns the suits of all blocks of a
@@ -83,7 +89,14 @@ abstract final class Features {
 
   /// Writes the bits of [view] that are set into [out], in rising order,
   /// and returns their number. [mustAct] is the value of the request.
-  static int encodeState(SeatView view, bool mustAct, Uint16List out) {
+  ///
+  /// [judge] is the judge of the hand of [view].
+  static int encodeState(
+    SeatView view,
+    bool mustAct,
+    HandJudge judge,
+    Uint16List out,
+  ) {
     final seat = view.seat;
     var n = 0;
     int relative(int other) => (other - seat) & 3;
@@ -191,6 +204,7 @@ abstract final class Features {
       }
       out[n++] = _teamPoints + team * 26 + _clamp((points + 25) ~/ 5, 25);
     }
+    out[n++] = _handCost + _clamp(((judge.handCost + 4) * 2).round(), 31);
     return n;
   }
 
@@ -206,6 +220,7 @@ abstract final class Features {
   static int encodeAction(
     SeatView view,
     Move? move,
+    HandJudge judge,
     Uint16List out, {
     required bool isBase,
   }) {
@@ -237,6 +252,15 @@ abstract final class Features {
         }
       }
       out[n++] = _left + left;
+      final top = view.trick.isEmpty ? null : view.trick.last.combination;
+      final after = judge.costAfter(move.cards);
+      out[n++] = _costAfter + _clamp(((after + 4) * 2).round(), 31);
+      out[n++] =
+          _costChange + _clamp(((after - judge.handCost + 4) * 4).round(), 31);
+      final combination = classify(move.cards, phoenixAs: move.phoenixAs)!;
+      out[n++] =
+          _strength +
+          _clamp((judge.strengthOf(combination, top) * 10).round(), 10);
     }
     return n;
   }

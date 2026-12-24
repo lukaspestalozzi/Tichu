@@ -77,12 +77,17 @@ final class NeuralBot implements Bot, RoundPlayer {
   int best(BotRequest request, MoveChoice choice) {
     final view = request.view;
     final moves = choice.moves;
-    net.setState(_bits, Features.encodeState(view, request.mustAct, _bits));
+    final judge = choices.judgeOf(view);
+    net.setState(
+      _bits,
+      Features.encodeState(view, request.mustAct, judge, _bits),
+    );
     double valueOf(int i) => net.value(
       _bits,
       Features.encodeAction(
         view,
         moves[i],
+        judge,
         _bits,
         isBase: i == choice.heuristic,
       ),
@@ -128,6 +133,10 @@ final class MoveChoices {
 
   final SearchBot _search;
   final HeuristicBot _player;
+
+  /// The judge of the hand of [view], with the numbers of the heuristic bot
+  /// of this class.
+  HandJudge judgeOf(SeatView view) => HandJudge(_player, view);
 
   /// The answer of the heuristic bot to a request for which [of] gives no
   /// choice.

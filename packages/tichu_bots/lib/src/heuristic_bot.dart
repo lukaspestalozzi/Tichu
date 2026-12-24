@@ -157,6 +157,27 @@ final class HeuristicBot implements Bot, RoundPlayer {
 // ---------------------------------------------------------------------------
 // The numbers of the rules
 
+/// What the rules of a [HeuristicBot] think of the hand of one seat view:
+/// the numbers on which the bot bases its plays. The move network reads
+/// them beside the cards.
+final class HandJudge {
+  /// The judge of the hand of [view] with the numbers of [bot].
+  HandJudge(HeuristicBot bot, SeatView view)
+    : _thinker = _Thinker(view, bot._numbers);
+
+  final _Thinker _thinker;
+
+  /// The cost of the hand: the lower, the sooner it is played out.
+  double get handCost => _thinker._handCost;
+
+  /// The cost of the hand after the play of [cards].
+  double costAfter(List<Card> cards) => _thinker._costAfterAny(cards);
+
+  /// The chance that [combination] wins the trick when it lies on [top].
+  double strengthOf(Combination combination, Combination? top) =>
+      _thinker._strengthOf(combination, top);
+}
+
 /// The numbers of the rules of one bot: its [HeuristicParams] and the
 /// lists that follow from them.
 final class _Numbers {

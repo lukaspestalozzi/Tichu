@@ -24,6 +24,13 @@
 // The player of a weight file plays another move than the heuristic bot
 // when the network values it more than --margin points above that move.
 //
+// Tichu calls and the play beside a call decide many points in few
+// decisions, so the tool labels them more often: the Grand Tichu decision
+// and the call request before the exchange with the chance --call-share,
+// and a decision in the play with the chance --live-share while a call is
+// open (a seat has called and no seat has finished) or the seat can still
+// call.
+//
 // With the chance --epsilon a seat makes a random one of its moves in the
 // round itself, so that the data also holds positions that the player
 // does not reach.
@@ -60,6 +67,8 @@ Future<void> main(List<String> arguments) async {
   var jobs = Platform.numberOfProcessors;
   var epsilon = 0.05;
   var labelShare = 0.25;
+  var callShare = 1.0;
+  var liveShare = 0.5;
   var tuned = false;
   var margin = 0.0;
   String? weights;
@@ -79,6 +88,10 @@ Future<void> main(List<String> arguments) async {
         epsilon = double.parse(arguments[++i]);
       case '--label-share':
         labelShare = double.parse(arguments[++i]);
+      case '--call-share':
+        callShare = double.parse(arguments[++i]);
+      case '--live-share':
+        liveShare = double.parse(arguments[++i]);
       case '--weights':
         weights = arguments[++i];
       case '--tuned':
@@ -108,6 +121,8 @@ Future<void> main(List<String> arguments) async {
             bytes,
             epsilon,
             labelShare,
+            callShare,
+            liveShare,
             margin,
             tuned ? HeuristicParams.tuned : const HeuristicParams(),
           ),
@@ -162,6 +177,8 @@ ShardPart playShard(
   Uint8List? weights,
   double epsilon,
   double labelShare,
+  double callShare,
+  double liveShare,
   double margin,
   HeuristicParams params,
 ) {
@@ -223,14 +240,24 @@ ShardPart playShard(
       final view = request.view;
       final moves = choice.moves;
       final own = chosen(request, choice);
-      if (rng.nextInt(1 << 20) < labelShare * (1 << 20)) {
+      final share = switch (view.phase) {
+        Phase.grandTichu || Phase.exchange => callShare,
+        Phase.playing
+            when moves.any((move) => move is CallTichu) ||
+                view.finishOrder.isEmpty &&
+                    view.calls.any((call) => call != TichuCall.none) =>
+          liveShare,
+        _ => labelShare,
+      };
+      if (rng.nextInt(1 << 20) < share * (1 << 20)) {
         labelled++;
         if (own != choice.heuristic) differ++;
         final team = teamOf(view.seat);
         final results = [
           for (final move in moves) finish(table.copy()..answer(move), team),
         ];
-        final count = Features.encodeState(view, request.mustAct, bits);
+        final judge = choices.judgeOf(view);
+        final count = Features.encodeState(view, request.mustAct, judge, bits);
         for (var i = 0; i < moves.length; i++) {
           final sample = Uint8List(sampleBytes);
           for (var k = 0; k < count; k++) {
@@ -239,6 +266,7 @@ ShardPart playShard(
           final actionCount = Features.encodeAction(
             view,
             moves[i],
+            judge,
             actionBits,
             isBase: i == choice.heuristic,
           );
