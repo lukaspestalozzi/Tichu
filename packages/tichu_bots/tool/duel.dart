@@ -159,7 +159,8 @@ Bot botOf(String name, int seed) {
   final spec = specOf(name, seed);
   final at = name.indexOf('@');
   if (spec.botId == NeuralBot.id) {
-    // The network bot: `neural[:<margin in points>]@<weight file>`. It was trained beside the
+    // The network bot: `neural[:<margin in points>[:p]]@<weight file>`,
+    // with `p` it never ends its hand before a partner that has called. It was trained beside the
     // tuned numbers of the rules.
     if (at < 0) throw const FormatException('neural[:<margin>]@<weight file>');
     final path = name.substring(at + 1);
@@ -168,6 +169,7 @@ Bot botOf(String name, int seed) {
       spec,
       _nets[path] ??= MoveNet.fromBytes(File(path).readAsBytesSync()),
       margin: parts.length > 1 ? double.parse(parts[1]) / 100 : 0,
+      keepsPartnerCall: parts.length > 2 && parts[2] == 'p',
       playerParams: HeuristicParams.tuned,
     );
   }

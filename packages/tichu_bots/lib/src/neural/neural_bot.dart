@@ -38,6 +38,7 @@ final class NeuralBot implements Bot, RoundPlayer {
     this.spec,
     this.net, {
     this.margin = 0,
+    this.keepsPartnerCall = false,
     HeuristicParams playerParams = const HeuristicParams(),
   }) : choices = MoveChoices(playerParams: playerParams);
 
@@ -53,6 +54,12 @@ final class NeuralBot implements Bot, RoundPlayer {
   /// How much better than the move of the heuristic bot another move must
   /// be, in hundreds of points of a round, see [best].
   final double margin;
+
+  /// True when the bot never plays its last cards while a call of its
+  /// partner is open (the partner has called and no seat has finished),
+  /// unless the heuristic bot does: that bot ends its hand only when it
+  /// must.
+  final bool keepsPartnerCall;
 
   /// The moves among which the bot chooses.
   final MoveChoices choices;
@@ -92,10 +99,19 @@ final class NeuralBot implements Bot, RoundPlayer {
         isBase: i == choice.heuristic,
       ),
     );
+    final keeps =
+        keepsPartnerCall &&
+        view.phase == Phase.playing &&
+        view.finishOrder.isEmpty &&
+        view.calls[partnerOf(view.seat)] != TichuCall.none;
     var best = choice.heuristic;
     var bestValue = valueOf(best) + margin;
     for (var i = 0; i < moves.length; i++) {
       if (i == choice.heuristic) continue;
+      final move = moves[i];
+      if (keeps && move is PlayCards && move.cards.length == view.hand.length) {
+        continue;
+      }
       final value = valueOf(i);
       if (value > bestValue) {
         bestValue = value;
