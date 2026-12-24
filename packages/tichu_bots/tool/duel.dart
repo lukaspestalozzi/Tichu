@@ -10,7 +10,8 @@
 // of a round for A less the score for B, with the standard error over the
 // deals. No match score is in play: every round starts at 0:0.
 //
-// A bot is `random`, `heuristic`, `search:<deals>` or `expert:<deals>`,
+// A bot is `random`, `heuristic`, `search:<deals>`, `neural@<weight file>`
+// or `expert:<deals>`,
 // the last one also with its options: `expert:<deals>:<options>`.
 //
 // `heuristic@<params>` and `search:<deals>@<params>` play with other numbers
@@ -27,6 +28,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 
+import 'package:tichu_bots/src/neural/move_net.dart';
+import 'package:tichu_bots/src/neural/neural_bot.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 
@@ -133,7 +136,7 @@ void report(List<List<int>> results) {
 BotSpec specOf(String name, int seed) {
   final parts = name.split('@').first.split(':');
   // The expert bot is not on the ladder of the app yet.
-  final level = parts[0] == ExpertBot.id
+  final level = parts[0] == ExpertBot.id || parts[0] == NeuralBot.id
       ? ExpertBot.level
       : botLevels[parts[0]];
   if (level == null || parts.length > 3) {
@@ -153,6 +156,18 @@ BotSpec specOf(String name, int seed) {
 Bot botOf(String name, int seed) {
   final spec = specOf(name, seed);
   final at = name.indexOf('@');
+  if (spec.botId == NeuralBot.id) {
+    // The network bot: `neural@<weight file>`. It was trained beside the
+    // tuned numbers of the rules.
+    if (at < 0) throw const FormatException('neural@<weight file>');
+    return NeuralBot(
+      spec,
+      _nets[name] ??= MoveNet.fromBytes(
+        File(name.substring(at + 1)).readAsBytesSync(),
+      ),
+      playerParams: HeuristicParams.tuned,
+    );
+  }
   final params = at < 0
       ? const HeuristicParams()
       : paramsOf(name.substring(at + 1));
@@ -176,6 +191,7 @@ Bot botOf(String name, int seed) {
 }
 
 final Map<String, HeuristicParams> _params = {};
+final Map<String, MoveNet> _nets = {};
 
 /// The parameters with [name]: `tuned`, or the path of a file with one line
 /// `<name> <value>` for each parameter that differs from its default value.

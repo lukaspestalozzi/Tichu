@@ -1,0 +1,72 @@
+# Training the move network
+
+This folder trains a neural network that tells a Tichu bot how good each of its moves is. The training runs on a PC with a GPU. The result is one weight file that the bots read in pure Dart, also on a phone.
+
+Status: experiment. No bot of the app uses a network yet.
+
+## The idea
+
+The rule bot (`HeuristicBot`) plays a whole round in under a millisecond, and the engine can replay a round from any position. That gives cheap and exact labels:
+
+1. Four copies of a player play a round. The first player is the rule bot.
+2. At some decisions the generator tries every move the seat has. For each one it plays the round to its end with the real cards, the player in all four seats. The label of a move is how many points it wins or loses compared with the move the player would make itself.
+3. The network sees only what the seat sees (its cards, the played cards, the calls and so on) plus one move, and learns to predict the label. Because it never sees the other hands, it learns the mean over all hands the others may hold. That is what a Monte Carlo search estimates with many deals, but the network answers in well under a millisecond.
+4. A bot that plays the move with the highest predicted value is one step better than the player it learned from. That bot is the player of the next step.
+
+Steps 1 to 4 repeat. It is the loop of AlphaZero (play, learn from the result of a lookahead, play better), with a one-move lookahead on the real deal in place of a tree search.
+
+## What you need
+
+- The Flutter SDK (for `dart`), the version in `.github/workflows/ci.yml`.
+- Python 3.10 or newer with PyTorch. For an NVIDIA GPU install the CUDA build from pytorch.org.
+- `flutter pub get` once in the repository root.
+
+## Run it
+
+From the repository root:
+
+```sh
+python tools/train/loop.py --work runs/a --steps 5 --rounds 200000
+```
+
+Each step
+
+- plays `--rounds` rounds of self-play on all CPU cores (`selfplay.dart`),
+- trains the next network on the GPU (`train.py`),
+- plays a duel of the new network against its player and writes the result to `runs/a/log.txt`.
+
+The run stops when a step shows no clear gain. It can be stopped and started again with the same command. The weight files are `runs/a/model_1.bin`, `model_2.bin` and so on.
+
+Useful options, see `python tools/train/loop.py --help`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--rounds` | 200000 | Rounds of self-play of one step. More rounds give more labels. |
+| `--width`, `--layers` | 256, 3 | Size of the network. A larger one learns more and plays slower. |
+| `--epochs` | 4 | Passes over the data of a step. |
+| `--jobs` | all cores | Processes of the self-play and of the duel. |
+
+## Measure a network
+
+```sh
+dart compile exe packages/tichu_bots/tool/duel.dart -o duel
+./duel neural@runs/a/model_3.bin heuristic@tuned --rounds 4000
+./duel neural@runs/a/model_3.bin expert:200:heg --rounds 400
+```
+
+The duel plays each deal twice with the bots in swapped seats and prints the mean score difference of a round with its standard error.
+
+## The files
+
+- `packages/tichu_bots/lib/src/neural/features.dart`: how a view and a move become bits.
+- `packages/tichu_bots/lib/src/neural/move_net.dart`: the network in Dart and the format of the weight file.
+- `packages/tichu_bots/lib/src/neural/neural_bot.dart`: the bot that plays by the network.
+- `packages/tichu_bots/tool/selfplay.dart`: the generator and the format of the data files.
+- `tools/train/train.py`: the training. It turns the four suits in a random order for each batch, because the suits mean nothing in Tichu.
+- `tools/train/loop.py`: the steps.
+
+## Limits today
+
+- The network does not choose the exchange cards or the wish of the Mah Jong. The rule bot does.
+- A Tichu call comes at the call request before the exchange or at a turn, not between the turns.
+- The label of a move comes from one continuation with the player in every seat. A step can only learn what a one-move change wins against that player.

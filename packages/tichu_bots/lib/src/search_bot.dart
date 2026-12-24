@@ -352,6 +352,12 @@ final class SearchBot implements Bot, DealCounter {
     return candidates;
   }
 
+  /// The plays of [_representatives] as moves, for a bot that looks at
+  /// every play of the hand and not only at the candidates of the search.
+  List<PlayCards> representativeMoves(SeatView view, List<Move> legal) => [
+    for (final play in _representatives(view, legal)) play.move,
+  ];
+
   /// One play for each combination that [legal] holds, by type and by the
   /// ranks of its cards: the plays of a group differ in their suits only.
   /// Ordered from the lowest play to the highest; of 2 plays with the same

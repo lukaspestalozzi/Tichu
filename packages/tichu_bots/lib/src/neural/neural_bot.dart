@@ -1,0 +1,192 @@
+import 'dart:typed_data';
+
+import 'package:tichu_engine/tichu_engine.dart';
+
+import '../bot.dart';
+import '../heuristic_bot.dart';
+import '../heuristic_params.dart';
+import '../search_bot.dart';
+import 'features.dart';
+import 'move_net.dart';
+
+/// The moves among which a seat chooses with the move network, and the
+/// move of the heuristic bot among them.
+final class MoveChoice {
+  const MoveChoice(this.moves, this.heuristic);
+
+  /// The moves. Null is the answer "no move" to a request that needs none.
+  final List<Move?> moves;
+
+  /// The index in [moves] of the move of the heuristic bot.
+  final int heuristic;
+}
+
+/// A bot that plays the move to which the move network gives the highest
+/// value. It searches nothing, so it answers in a few milliseconds.
+///
+/// The network decides on Grand Tichu, on the Tichu calls, on every play
+/// and pass, on a bomb out of turn and on the gift of the Dragon trick.
+/// The exchange, the wish of the Mah Jong and "next round" are the answers
+/// of the heuristic bot. A Tichu call comes at the call request before the
+/// exchange or at a turn of the seat, never between the turns.
+final class NeuralBot implements Bot {
+  NeuralBot(
+    this.spec,
+    this.net, {
+    HeuristicParams playerParams = const HeuristicParams(),
+  }) : choices = MoveChoices(playerParams: playerParams);
+
+  /// The bot id of this bot in a [BotSpec].
+  static const String id = 'neural';
+
+  @override
+  final BotSpec spec;
+
+  /// The move network of this bot.
+  final MoveNet net;
+
+  /// The moves among which the bot chooses.
+  final MoveChoices choices;
+
+  final Uint16List _bits = Uint16List(512);
+
+  @override
+  Future<Move?> chooseMove(BotRequest request) async => choose(request);
+
+  /// The answer of [chooseMove] with no future.
+  Move? choose(BotRequest request) {
+    final choice = choices.of(request);
+    if (choice == null) return choices.fixed(request);
+    return choice.moves[best(request, choice.moves)];
+  }
+
+  /// The index of the move of [moves] with the highest value.
+  int best(BotRequest request, List<Move?> moves) {
+    final view = request.view;
+    net.setState(_bits, Features.encodeState(view, request.mustAct, _bits));
+    var best = 0;
+    var bestValue = double.negativeInfinity;
+    for (var i = 0; i < moves.length; i++) {
+      final value = net.value(
+        _bits,
+        Features.encodeAction(view, moves[i], _bits),
+      );
+      if (value > bestValue) {
+        bestValue = value;
+        best = i;
+      }
+    }
+    return best;
+  }
+}
+
+/// Lists the moves among which a seat chooses with the move network.
+///
+/// The exchange, the wish of the Mah Jong and "next round" are the answers
+/// of the heuristic bot. A Tichu call comes at the call request before the
+/// exchange or at a turn of the seat, never between the turns.
+final class MoveChoices {
+  MoveChoices({HeuristicParams playerParams = const HeuristicParams()})
+    : _search = SearchBot(
+        const BotSpec(
+          botId: SearchBot.id,
+          level: SearchBot.level,
+          seed: 0,
+          playouts: 1,
+        ),
+        playerParams: playerParams,
+      ),
+      _player = HeuristicBot(
+        const BotSpec(
+          botId: HeuristicBot.id,
+          level: HeuristicBot.level,
+          seed: 0,
+        ),
+        params: playerParams,
+      );
+
+  final SearchBot _search;
+  final HeuristicBot _player;
+
+  /// The answer of the heuristic bot to a request for which [of] gives no
+  /// choice.
+  Move? fixed(BotRequest request) => _player.choose(request, mayCall: false);
+
+  /// The move of the heuristic bot under the rules of this class: the move
+  /// with the index [MoveChoice.heuristic] of [of], or the answer of
+  /// [fixed] where [of] gives no choice. It costs less than [of].
+  Move? heuristicMove(BotRequest request) {
+    final view = request.view;
+    return switch (view.phase) {
+      Phase.exchange when !request.mustAct =>
+        view.calls[view.seat] != TichuCall.none || view.exchanged.contains(true)
+            ? null
+            : _player.choose(request),
+      Phase.playing when view.turn != view.seat => _player.choose(
+        request,
+        mayCall: false,
+      ),
+      _ => _player.choose(request),
+    };
+  }
+
+  /// The moves among which the seat of [request] chooses. Null when the
+  /// network has no say: the exchange, "next round", a request out of turn
+  /// with no bomb, and a request with one move.
+  MoveChoice? of(BotRequest request) {
+    final view = request.view;
+    final seat = view.seat;
+    switch (view.phase) {
+      case Phase.grandTichu:
+        if (view.grandTichuDecided[seat]) return null;
+        final wants = _player.choose(request) as GrandTichuDecision;
+        return MoveChoice(const [
+          GrandTichuDecision(false),
+          GrandTichuDecision(true),
+        ], wants.call ? 1 : 0);
+      case Phase.exchange:
+        if (request.mustAct ||
+            view.calls[seat] != TichuCall.none ||
+            view.exchanged.contains(true)) {
+          return null;
+        }
+        final wants = _player.choose(request) is CallTichu;
+        return MoveChoice(const [null, CallTichu()], wants ? 1 : 0);
+      case Phase.dragonGift:
+        if (view.turn != seat) return null;
+        final gift = _player.choose(request)!;
+        return MoveChoice([
+          gift,
+          for (final move in legalMovesInView(view))
+            if (move is GiveDragonTrick && move != gift) move,
+        ], 0);
+      case Phase.playing:
+        if (view.hand.isEmpty) return null;
+        final legal = legalMovesInView(view);
+        if (view.turn != seat) {
+          // A bomb out of turn, or no move.
+          final heuristic = _player.choose(request, mayCall: false);
+          final bombs = _search.representativeMoves(view, legal);
+          if (bombs.isEmpty) return null;
+          return MoveChoice([
+            null,
+            ?heuristic,
+            for (final bomb in bombs)
+              if (bomb != heuristic) bomb,
+          ], heuristic == null ? 0 : 1);
+        }
+        final heuristic = _player.choose(request)!;
+        final moves = <Move?>[
+          heuristic,
+          for (final move in legal)
+            if ((move is Pass || move is CallTichu) && move != heuristic) move,
+          for (final play in _search.representativeMoves(view, legal))
+            if (play != heuristic) play,
+        ];
+        if (moves.length < 2) return null;
+        return MoveChoice(moves, 0);
+      case Phase.roundEnd || Phase.matchEnd:
+        return null;
+    }
+  }
+}

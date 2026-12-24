@@ -1,0 +1,257 @@
+"""Trains the move network of the Tichu bots.
+
+The network reads a seat view and one move of its seat as bits and gives the
+score of the round that it expects for the team of the seat less the score
+of the other team, in hundreds of points. The data files come from
+`packages/tichu_bots/tool/selfplay.dart`, which also describes their format.
+The weight file is read by `packages/tichu_bots/lib/src/neural/move_net.dart`.
+
+Two ways to run it:
+
+    # One pass over the files that are there (pretraining).
+    python train.py --data data --out model.bin --epochs 3
+
+    # Beside a running self-play: train on the newest samples, write the
+    # weights, look for new files, and so on until stopped.
+    python train.py --data data --out model.bin --watch
+
+See README.md.
+"""
+
+import argparse
+import glob
+import os
+import struct
+import time
+
+import numpy as np
+import torch
+from torch import nn
+
+LAYOUT_VERSION = 1
+STATE_BITS = 972
+ACTION_BITS = 133
+BITS = STATE_BITS + ACTION_BITS
+BIT_BYTES = (BITS + 7) // 8
+SAMPLE_BYTES = BIT_BYTES + 2
+# The offsets of the blocks of 56 card bits, as in `Features.cardBlocks`.
+CARD_BLOCKS = [0, 56, 112, 168, 224, 280, 336, 392, 448, 504, 560, 616, 672,
+               STATE_BITS + 8]
+
+
+def read_samples(path):
+    """The samples of one data file as an array of bytes, one row each."""
+    with open(path, "rb") as file:
+        header = file.read(20)
+        magic, version, state, action, size = struct.unpack("<4siiii", header)
+        if (magic, version, state, action, size) != (
+                b"TQD1", LAYOUT_VERSION, STATE_BITS, ACTION_BITS, SAMPLE_BYTES):
+            raise ValueError(f"{path}: another kind of file or another layout")
+        data = np.frombuffer(file.read(), dtype=np.uint8)
+    return data[: len(data) // SAMPLE_BYTES * SAMPLE_BYTES].reshape(
+        -1, SAMPLE_BYTES)
+
+
+class MoveNet(nn.Module):
+    def __init__(self, width, layers):
+        super().__init__()
+        self.width = width
+        self.layers = layers
+        parts = [nn.Linear(BITS, width), nn.ReLU()]
+        for _ in range(layers - 1):
+            parts += [nn.Linear(width, width), nn.ReLU()]
+        parts.append(nn.Linear(width, 1))
+        self.stack = nn.Sequential(*parts)
+
+    def forward(self, bits):
+        return self.stack(bits).squeeze(-1)
+
+
+def export(model, path):
+    """Writes the weights in the format of `MoveNet.fromBytes`."""
+    linear = [m for m in model.stack if isinstance(m, nn.Linear)]
+    with open(path + ".tmp", "wb") as file:
+        file.write(b"TQN1")
+        file.write(struct.pack("<iiiii", LAYOUT_VERSION, STATE_BITS,
+                               ACTION_BITS, model.width, model.layers))
+
+        def put(tensor):
+            file.write(tensor.detach().cpu().numpy().astype("<f4").tobytes())
+
+        # The first layer by input bit, every other layer by output.
+        put(linear[0].weight.t().contiguous())
+        put(linear[0].bias)
+        for layer in linear[1:-1]:
+            put(layer.weight)
+            put(layer.bias)
+        put(linear[-1].weight.reshape(-1))
+        put(linear[-1].bias)
+    os.replace(path + ".tmp", path)
+
+
+def suit_orders(device):
+    """For each of the 24 orders of the 4 suits, the source bit of each bit."""
+    import itertools
+    orders = []
+    for order in itertools.permutations(range(4)):
+        index = np.arange(BITS)
+        for block in CARD_BLOCKS:
+            for rank in range(13):
+                for suit in range(4):
+                    index[block + rank * 4 + suit] = block + rank * 4 + order[suit]
+        orders.append(index)
+    return torch.tensor(np.stack(orders), device=device)
+
+
+class Batches:
+    """Turns rows of sample bytes on the device into bits and targets."""
+
+    def __init__(self, device):
+        self.device = device
+        self.shifts = torch.arange(8, device=device, dtype=torch.uint8)
+        self.orders = suit_orders(device)
+
+    def unpack(self, rows, turn_suits):
+        bits = ((rows[:, :BIT_BYTES].unsqueeze(-1) >> self.shifts) & 1)
+        bits = bits.reshape(rows.shape[0], -1)[:, :BITS]
+        if turn_suits:
+            # The suits mean nothing in Tichu: every batch sees them in
+            # another order, which gives 24 times the data.
+            order = self.orders[torch.randint(24, (1,), device=self.device)[0]]
+            bits = bits[:, order]
+        low = rows[:, BIT_BYTES].to(torch.int16)
+        high = rows[:, BIT_BYTES + 1].to(torch.int8).to(torch.int16)
+        target = (low + high * 256).to(torch.float32) / 100
+        return bits.to(torch.float32), target
+
+
+def evaluate(model, batches, rows, batch_size):
+    model.eval()
+    total = 0.0
+    with torch.no_grad():
+        for start in range(0, rows.shape[0], batch_size):
+            bits, target = batches.unpack(rows[start:start + batch_size], False)
+            total += ((model(bits) - target) ** 2).sum().item()
+    model.train()
+    return total / max(1, rows.shape[0])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--data", required=True, help="directory of .tqd files")
+    parser.add_argument("--out", required=True, help="weight file to write")
+    parser.add_argument("--checkpoint", help="training state, to go on later "
+                        "(default: <out>.pt)")
+    parser.add_argument("--width", type=int, default=256)
+    parser.add_argument("--layers", type=int, default=3)
+    parser.add_argument("--batch", type=int, default=4096)
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--epochs", type=float, default=1.0,
+                        help="passes over the data, without --watch")
+    parser.add_argument("--watch", action="store_true",
+                        help="train beside a running self-play")
+    parser.add_argument("--window", type=int, default=20_000_000,
+                        help="--watch: train on this many newest samples")
+    parser.add_argument("--cycle-steps", type=int, default=2000,
+                        help="--watch: steps between two weight files")
+    parser.add_argument("--keep-files", type=int, default=0,
+                        help="--watch: keep this many newest data files and "
+                        "delete older ones (0: delete none)")
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available()
+                        else "cpu")
+    args = parser.parse_args()
+    if args.width % 4:
+        parser.error("--width must be a multiple of 4")
+    checkpoint = args.checkpoint or args.out + ".pt"
+    device = torch.device(args.device)
+    model = MoveNet(args.width, args.layers).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    steps = 0
+    if os.path.exists(checkpoint):
+        state = torch.load(checkpoint, map_location=device)
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        steps = state["steps"]
+        print(f"going on from {checkpoint} at step {steps}", flush=True)
+    batches = Batches(device)
+
+    def save():
+        export(model, args.out)
+        torch.save({"model": model.state_dict(),
+                    "optimizer": optimizer.state_dict(), "steps": steps},
+                   checkpoint + ".tmp")
+        os.replace(checkpoint + ".tmp", checkpoint)
+
+    def load(paths):
+        arrays = [read_samples(path) for path in paths]
+        return torch.from_numpy(np.concatenate(arrays)).to(device)
+
+    def train(rows, count):
+        nonlocal steps
+        total = 0.0
+        for _ in range(count):
+            index = torch.randint(rows.shape[0], (args.batch,), device=device)
+            bits, target = batches.unpack(rows[index], True)
+            loss = ((model(bits) - target) ** 2).mean()
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            optimizer.step()
+            total += loss.item()
+            steps += 1
+        return total / max(1, count)
+
+    def files():
+        return sorted(glob.glob(os.path.join(args.data, "*.tqd")),
+                      key=os.path.getmtime)
+
+    if not args.watch:
+        paths = files()
+        rows = load(paths)
+        # The samples of the last file in every 20 are not trained on.
+        held = load(paths[::20]) if len(paths) >= 20 else rows[-len(rows) // 20:]
+        if len(paths) >= 20:
+            rows = load([p for i, p in enumerate(paths) if i % 20])
+        else:
+            rows = rows[: -len(rows) // 20]
+        target = batches.unpack(held[:200_000], False)[1]
+        print(f"{rows.shape[0]} samples, {held.shape[0]} held back, "
+              f"variance of the target {target.var().item():.4f}", flush=True)
+        count = int(args.epochs * rows.shape[0] / args.batch)
+        done = 0
+        while done < count:
+            part = min(1000, count - done)
+            started = time.time()
+            loss = train(rows, part)
+            done += part
+            print(f"step {steps}: loss {loss:.4f}, held back "
+                  f"{evaluate(model, batches, held[:500_000], 16384):.4f}, "
+                  f"{part / (time.time() - started):.0f} steps/s", flush=True)
+            save()
+        return
+
+    while True:
+        paths = files()
+        if not paths:
+            time.sleep(5)
+            continue
+        chosen, samples = [], 0
+        for path in reversed(paths):
+            chosen.append(path)
+            samples += (os.path.getsize(path) - 20) // SAMPLE_BYTES
+            if samples >= args.window:
+                break
+        rows = load(chosen)
+        started = time.time()
+        loss = train(rows, args.cycle_steps)
+        save()
+        print(f"step {steps}: loss {loss:.4f} on {rows.shape[0]} samples of "
+              f"{len(chosen)} files, "
+              f"{args.cycle_steps / (time.time() - started):.0f} steps/s",
+              flush=True)
+        if args.keep_files:
+            for path in paths[: -args.keep_files]:
+                os.remove(path)
+
+
+if __name__ == "__main__":
+    main()
