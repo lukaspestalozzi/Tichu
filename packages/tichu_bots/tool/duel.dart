@@ -194,6 +194,28 @@ Bot botOf(String name, int seed) {
       ),
     );
   }
+  if (at >= 0 && name.startsWith('calls:', at + 1)) {
+    // The expert bot with the tuned numbers of the rules, where the network
+    // bot decides on Grand Tichu and on the Tichu call before the exchange:
+    // `expert:<deals>:<options>@calls:<weight file>`.
+    if (spec.botId != ExpertBot.id) {
+      throw FormatException('The bot "${spec.botId}" takes no network');
+    }
+    final path = name.substring(at + 7);
+    final parts = name.substring(0, at).split(':');
+    return ExpertBot(
+      spec,
+      options: parts.length == 3
+          ? ExpertOptions.parse(parts[2])
+          : const ExpertOptions(),
+      playerParams: HeuristicParams.tuned,
+      caller: NeuralBot(
+        spec,
+        _nets[path] ??= MoveNet.fromBytes(File(path).readAsBytesSync()),
+        playerParams: HeuristicParams.tuned,
+      ),
+    );
+  }
   final params = at < 0
       ? const HeuristicParams()
       : paramsOf(name.substring(at + 1));

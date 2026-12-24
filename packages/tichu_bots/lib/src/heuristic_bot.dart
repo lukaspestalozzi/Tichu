@@ -103,6 +103,44 @@ final class HeuristicBot implements Bot, RoundPlayer {
     }
   }
 
+  /// The cost of [hand] as the hand of a seat before the first play of a
+  /// round, when the seat has seen no card but its own: the lower, the
+  /// sooner the hand is played out. The bot calls Tichu on a hand that
+  /// costs [HeuristicParams.tichuLimit] or less.
+  double costOfFreshHand(List<Card> hand) => _Thinker(
+    SeatView(
+      seat: 0,
+      targetPoints: 1000,
+      roundIndex: 0,
+      totals: const [0, 0],
+      rounds: const [],
+      phase: Phase.playing,
+      hand: hand,
+      cardCounts: const [14, 14, 14, 14],
+      grandTichuDecided: const [true, true, true, true],
+      calls: const [
+        TichuCall.none,
+        TichuCall.none,
+        TichuCall.none,
+        TichuCall.none,
+      ],
+      exchanged: const [true, true, true, true],
+      given: null,
+      received: null,
+      turn: 0,
+      seatsToAct: const [0],
+      trick: const [],
+      passes: const [],
+      won: const [[], [], [], []],
+      tricks: const [],
+      wish: null,
+      finishOrder: const [],
+      result: null,
+      readyForNextRound: const [false, false, false, false],
+    ),
+    _numbers,
+  )._handCost;
+
   /// True when the engine accepts a Tichu call of the seat of [view].
   static bool _mayCall(SeatView view) =>
       view.calls[view.seat] == TichuCall.none &&

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'bot.dart';
@@ -794,6 +796,69 @@ List<List<Card>> dealUnseenCards(SeatView view, Rng rng) {
   }
   return hands;
 }
+
+/// Deals the unseen cards as [dealUnseenCards] does, so that the hand of a
+/// seat that has called Tichu or Grand Tichu is one with which seats call.
+///
+/// The first 14 cards of a seat that has called are the cards of its hand
+/// in the deal and the cards that it has played. [judge] names the cost of
+/// such a hand, see [HeuristicBot.costOfFreshHand], and the chance of a
+/// call falls with the cost as [callChanceOf] says. The function deals up
+/// to [tries] times and takes each deal with the chance that all seats
+/// that have called would call with it. With none taken, the answer is
+/// the deal with the highest such chance.
+///
+/// With no call of another seat the answer is the one of [dealUnseenCards]
+/// with the same [rng].
+List<List<Card>> dealFittingCalls(
+  SeatView view,
+  Rng rng,
+  HeuristicBot judge, {
+  int tries = 16,
+}) {
+  final seat = view.seat;
+  final callers = [
+    for (var other = 0; other < seatCount; other++)
+      if (other != seat &&
+          view.calls[other] != TichuCall.none &&
+          view.cardCounts[other] > 0)
+        other,
+  ];
+  if (callers.isEmpty) return dealUnseenCards(view, rng);
+  final played = [for (var other = 0; other < seatCount; other++) <Card>[]];
+  for (final trick in view.tricks) {
+    for (final play in trick.plays) {
+      played[play.seat].addAll(play.combination.cards);
+    }
+  }
+  for (final play in view.trick) {
+    played[play.seat].addAll(play.combination.cards);
+  }
+  List<List<Card>>? best;
+  var bestChance = -1.0;
+  for (var i = 0; i < tries; i++) {
+    final hands = dealUnseenCards(view, rng);
+    var chance = 1.0;
+    for (final caller in callers) {
+      chance *= callChanceOf(
+        judge.costOfFreshHand([...hands[caller], ...played[caller]]..sort()),
+      );
+    }
+    if (rng.nextInt(1 << 20) < chance * (1 << 20)) return hands;
+    if (chance > bestChance) {
+      bestChance = chance;
+      best = hands;
+    }
+  }
+  return best!;
+}
+
+/// The chance that a seat calls Tichu or Grand Tichu with a hand of the
+/// [cost] of [HeuristicBot.costOfFreshHand] with the tuned numbers of the
+/// rules. The curve fits the calls of the network bot in 12,000 rounds:
+/// 87 % of the hands with a cost under -3, half of the hands with the cost
+/// 0.5, 9 % with the cost 4.5.
+double callChanceOf(double cost) => 1 / (1 + math.exp((cost - 0.5) / 1.7));
 
 /// The seed of the random numbers of one request: a mix of [seed] and of
 /// what [request] shows. The mix uses 32-bit integer operations only, so it

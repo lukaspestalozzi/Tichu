@@ -392,6 +392,71 @@ void main() {
       expect(dealUnseenCards(view, Rng(5)), dealUnseenCards(view, Rng(5)));
     });
 
+    test('a deal that fits the calls: the same cards as a plain deal, with '
+        'a better hand for a seat that has called', () {
+      final judge = HeuristicBot(
+        const BotSpec(botId: HeuristicBot.id, level: 1, seed: 0),
+        params: HeuristicParams.tuned,
+      );
+      var withCall = 0;
+      var withNoCall = 0;
+      var plainCost = 0.0;
+      var fittingCost = 0.0;
+      for (var i = 0; i < recording.asked.length; i++) {
+        final (:request, move: _) = recording.asked[i];
+        if (!inPlay(request)) continue;
+        final view = request.view;
+        final seat = view.seat;
+        final plain = dealUnseenCards(view, Rng(i));
+        final fitting = dealFittingCalls(view, Rng(i), judge);
+        final callers = [
+          for (var other = 0; other < seatCount; other++)
+            if (other != seat &&
+                view.calls[other] != TichuCall.none &&
+                view.cardCounts[other] > 0)
+              other,
+        ];
+        if (callers.isEmpty) {
+          withNoCall++;
+          expect(fitting, plain);
+          continue;
+        }
+        withCall++;
+        expect(fitting[seat], view.hand);
+        for (var other = 0; other < seatCount; other++) {
+          expect(fitting[other], hasLength(view.cardCounts[other]));
+          expect(fitting[other], [...fitting[other]]..sort());
+        }
+        expect(
+          {for (final hand in fitting) ...hand},
+          {for (final hand in plain) ...hand},
+        );
+        // The first 14 cards of a seat that has called.
+        final played = [for (var s = 0; s < seatCount; s++) <Card>[]];
+        for (final trick in view.tricks) {
+          for (final play in trick.plays) {
+            played[play.seat].addAll(play.combination.cards);
+          }
+        }
+        for (final play in view.trick) {
+          played[play.seat].addAll(play.combination.cards);
+        }
+        for (final caller in callers) {
+          plainCost += judge.costOfFreshHand(
+            [...plain[caller], ...played[caller]]..sort(),
+          );
+          fittingCost += judge.costOfFreshHand(
+            [...fitting[caller], ...played[caller]]..sort(),
+          );
+        }
+        // The same random numbers give the same deal.
+        expect(dealFittingCalls(view, Rng(i), judge), fitting);
+      }
+      expect(withCall, greaterThan(50));
+      expect(withNoCall, greaterThan(50));
+      expect(fittingCost, lessThan(plainCost - withCall * 0.5));
+    });
+
     test('E02-REQ-13, AD-3: 2 search bots with the same seed and playout '
         'count give the same move for the same request, also after other '
         'requests', () async {

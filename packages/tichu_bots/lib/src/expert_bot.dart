@@ -14,15 +14,17 @@ final class ExpertOptions {
     this.searchEarlyCalls = true,
     this.searchGrandTichu = true,
     this.callMargin = 0,
+    this.dealsFitCalls = false,
   });
 
   /// Reads the letters of [text]: `h` halving, `c` the Tichu call at the
-  /// first play, `e` the Tichu call before the exchange, `g` Grand Tichu.
+  /// first play, `e` the Tichu call before the exchange, `g` Grand Tichu,
+  /// `a` deals that fit the calls of the other seats.
   /// A number behind `m` is the call margin. `-` alone switches all off.
   factory ExpertOptions.parse(String text) {
     final margin = RegExp(r'm(-?[0-9]+)').firstMatch(text);
     final letters = text.replaceAll(RegExp(r'm-?[0-9]+'), '');
-    if (!RegExp(r'^(-|[hceg]+)$').hasMatch(letters)) {
+    if (!RegExp(r'^(-|[hcega]+)$').hasMatch(letters)) {
       throw FormatException('"$text" are no options of the expert bot');
     }
     return ExpertOptions(
@@ -31,6 +33,7 @@ final class ExpertOptions {
       searchEarlyCalls: letters.contains('e'),
       searchGrandTichu: letters.contains('g'),
       callMargin: margin == null ? 0 : double.parse(margin.group(1)!),
+      dealsFitCalls: letters.contains('a'),
     );
   }
 
@@ -50,6 +53,10 @@ final class ExpertOptions {
 
   /// A call must be this many points better than no call.
   final double callMargin;
+
+  /// In the deals of the play a seat that has called holds a hand with
+  /// which seats call, see [dealFittingCalls]. Off: its cards are random.
+  final bool dealsFitCalls;
 }
 
 /// The strongest bot: level 3 of the bot ladder.
@@ -74,6 +81,7 @@ final class ExpertBot implements Bot, DealCounter {
     this.options = const ExpertOptions(),
     this.playerParams = const HeuristicParams(),
     RoundPlayer? player,
+    this.caller,
     this._startClock = _startStopwatch,
   }) : _search = SearchBot(
          BotSpec(
@@ -111,6 +119,10 @@ final class ExpertBot implements Bot, DealCounter {
   /// The numbers of the rules of the heuristic bot in the playouts.
   final HeuristicParams playerParams;
 
+  /// The player that decides on Grand Tichu and on the Tichu call before
+  /// the exchange in place of the playouts, or null.
+  final RoundPlayer? caller;
+
   final SearchClock _startClock;
 
   /// The candidates, the deals and the playouts are those of the search
@@ -118,6 +130,13 @@ final class ExpertBot implements Bot, DealCounter {
   final SearchBot _search;
 
   final RoundPlayer _player;
+
+  /// Names the cost of a hand for [dealFittingCalls]. Its numbers are the
+  /// tuned ones: the curve of the call chance was measured with them.
+  static final HeuristicBot _judge = HeuristicBot(
+    const BotSpec(botId: HeuristicBot.id, level: HeuristicBot.level, seed: 0),
+    params: HeuristicParams.tuned,
+  );
 
   @override
   int? get fewestDeals => _fewestDeals;
@@ -133,6 +152,7 @@ final class ExpertBot implements Bot, DealCounter {
     final budget = _Budget(spec, request, _startClock);
     switch (view.phase) {
       case Phase.grandTichu:
+        if (caller != null) return caller!.choose(request);
         if (!options.searchGrandTichu || view.grandTichuDecided[seat]) {
           return _player.choose(request);
         }
@@ -141,6 +161,7 @@ final class ExpertBot implements Bot, DealCounter {
         );
       case Phase.exchange:
         if (request.mustAct) return _player.choose(request);
+        if (caller != null) return caller!.choose(request);
         if (!options.searchEarlyCalls) return _player.choose(request);
         if (!_mayCall(view) || view.exchanged.contains(true)) return null;
         return _callIsBetter(request, budget, const CallTichu())
@@ -197,7 +218,7 @@ final class ExpertBot implements Bot, DealCounter {
           share: 1 / 3,
           halving: false,
           playDeal: (deal, alive, sums) {
-            final hands = dealUnseenCards(
+            final hands = _deal(
               view,
               Rng.forRound(requestSeed ^ _callSalt, deal),
             );
@@ -220,6 +241,12 @@ final class ExpertBot implements Bot, DealCounter {
     return candidates[_searchMoves(request, candidates, budget, 1)];
   }
 
+  /// The hands of one deal of the cards that the seat of [view] has not
+  /// seen.
+  List<List<Card>> _deal(SeatView view, Rng rng) => options.dealsFitCalls
+      ? dealFittingCalls(view, rng, _judge)
+      : dealUnseenCards(view, rng);
+
   /// Plays out [candidates] and returns the index of the best one.
   int _searchMoves(
     BotRequest request,
@@ -239,7 +266,7 @@ final class ExpertBot implements Bot, DealCounter {
       playDeal: (deal, alive, sums) {
         // The same deal for every candidate: the luck of the deal cancels
         // out when two candidates are compared.
-        final hands = dealUnseenCards(view, Rng.forRound(requestSeed, deal));
+        final hands = _deal(view, Rng.forRound(requestSeed, deal));
         final root = _search.rootOf(view, hands);
         for (final i in alive) {
           sums[i] += _search.playOut(root, seat, candidates[i]);
