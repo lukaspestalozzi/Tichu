@@ -80,3 +80,4 @@ hitl = true
 risk = "medium"
 references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-6)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md (the design files of E05 are added here when they exist)"]
 refine = true
+notes = ["From story 4: the times of OKR-6 (table opened, 4 seats held) go to the app log, which no table screen shows. Story 5 needs a way to read them, or Q's stopwatch. Also carried: the question before the host leaves, the notice for a seat that waits, and a host whose Bluetooth goes off (deferred-work.md)."]

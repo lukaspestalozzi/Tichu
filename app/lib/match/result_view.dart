@@ -17,6 +17,9 @@ import 'texts.dart';
 /// match the same view names the winning team (E01-REQ-34) and offers "Play
 /// again" (E05-REQ-43). It shows no played card (E05-REQ-42).
 ///
+/// A match with no [onPlayAgain], the match of a Bluetooth table, shows
+/// no "Play again": its players go home after the result.
+///
 /// At the end of the match the view also names the bot level of each bot
 /// seat (E02-REQ-19), and the button "Bot report" opens the bot report of
 /// the game session (E02-REQ-11). A session with no bot report gets no
@@ -31,7 +34,9 @@ class ResultView extends StatelessWidget {
 
   final MatchController controller;
   final VoidCallback onHome;
-  final VoidCallback onPlayAgain;
+
+  /// "Play again", or null for a match that offers none.
+  final VoidCallback? onPlayAgain;
 
   @override
   Widget build(BuildContext context) {
@@ -179,15 +184,16 @@ class ResultView extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (winner != null)
-                  _button(
-                    FilledButton(
-                      key: const Key('play-again'),
-                      onPressed: onPlayAgain,
-                      child: Text(l10n.playAgain),
+                if (winner != null) ...[
+                  if (onPlayAgain != null)
+                    _button(
+                      FilledButton(
+                        key: const Key('play-again'),
+                        onPressed: onPlayAgain,
+                        child: Text(l10n.playAgain),
+                      ),
                     ),
-                  )
-                else if (controller.canStartNextRound)
+                ] else if (controller.canStartNextRound)
                   _button(
                     FilledButton(
                       key: const Key('next-round'),

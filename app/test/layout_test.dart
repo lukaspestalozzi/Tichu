@@ -5,15 +5,19 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/ble/bluetooth_parts.dart';
 import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
-import 'package:tichu_table/tichu_table.dart' show TableSnapshot;
+import 'package:tichu_table/tichu_table.dart'
+    show TableClosed, TableClosedReason, TableSnapshot;
 
+import 'ble/fake_ble.dart';
 import 'support.dart';
+import 'table/table_support.dart';
 
 /// One view for each state of the match screen, with long texts and many
 /// cards.
@@ -1003,5 +1007,552 @@ void main() {
     expect(find.bySemanticsLabel('Star K'), findsOneWidget);
     expect(find.bySemanticsLabel('Dragon'), findsOneWidget);
     handle.dispose();
+  });
+
+  // Story 4 of E03: the screens and sheets of the Bluetooth table, with the
+  // font of a phone, the largest font of the phone and the longest names.
+  group('the Bluetooth table', () {
+    const sizes = [Size(568, 320), phoneSize];
+    // 16 wide characters: the longest name of a player.
+    const anna = 'WWWWWWWWWWWWWWWW';
+    const berta = 'MMMMMMMMMMMMMMMM';
+    const carl = 'Maximilian-Josef';
+    late FakeRadio radio;
+    late FakePeripheralPort peripheral;
+    late FakeCentralPort central;
+    late List<TablePhone> others;
+
+    setUp(() {
+      radio = FakeRadio();
+      peripheral = radio.peripheral('this-phone');
+      central = radio.central('this-phone');
+      others = [];
+    });
+
+    bool inside(Rect outer, Rect inner) =>
+        outer.expandToInclude(inner) == outer;
+
+    /// Starts the app with the stored name [name], with the largest font
+    /// of the phone.
+    Future<void> pumpApp(
+      WidgetTester tester, {
+      required String locale,
+      required Size size,
+      String? name = anna,
+      String? savedMatch,
+    }) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+      final storage = playerStorage('aaaa000000000000', name);
+      if (savedMatch != null) {
+        await storage.write(savedSoloMatchKey, savedMatch);
+      }
+      await tester.pumpWidget(
+        TichuApp(
+          key: UniqueKey(),
+          newSession: (_, _) => throw StateError('not started'),
+          storage: storage,
+          locale: Locale(locale),
+          bluetooth: BluetoothParts(
+            peripheral: peripheral,
+            central: central,
+            keepScreenOn: (on) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(WidgetTester tester, String key) async {
+      await tester.tap(byKey(key));
+      await tester.pumpAndSettle();
+      await settle(tester);
+    }
+
+    Future<void> pumpTables(
+      WidgetTester tester, {
+      required String locale,
+      required Size size,
+      String? name = anna,
+    }) async {
+      await pumpApp(tester, locale: locale, size: size, name: name);
+      await tap(tester, 'play-with-friends');
+    }
+
+    Future<TablePhone> hostOf(
+      WidgetTester tester,
+      String deviceId,
+      String name,
+    ) async {
+      final host = TablePhone(
+        radio,
+        deviceId,
+        name: name,
+        playerId: 'bbbb00000000000${others.length}',
+      );
+      others.add(host);
+      await host.openOn(tester);
+      await host.createOn(tester);
+      return host;
+    }
+
+    Future<TablePhone> joinerOf(
+      WidgetTester tester,
+      String hostDeviceId,
+      String deviceId,
+      String name,
+    ) async {
+      final joiner = TablePhone(
+        radio,
+        deviceId,
+        name: name,
+        playerId: 'bbbb00000000000${others.length}',
+      );
+      others.add(joiner);
+      await joiner.openOn(tester);
+      await joiner.joinOn(tester, hostDeviceId);
+      return joiner;
+    }
+
+    Future<void> end(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+      for (final phone in others) {
+        await phone.closeOn(tester);
+      }
+      others.clear();
+      await settle(tester);
+    }
+
+    /// Every widget of [keys] lies in the screen, in full, where a finger
+    /// reaches it.
+    void expectInView(WidgetTester tester, Size size, List<String> keys) {
+      expect(tester.takeException(), isNull);
+      for (final key in keys) {
+        final rect = tester.getRect(byKey(key));
+        expect(inside(Offset.zero & size, rect), isTrue, reason: '$key: $rect');
+        expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+      }
+    }
+
+    /// No line of the text [key] is cut or scaled down.
+    void expectWhole(WidgetTester tester, String key) {
+      final text = tester.renderObject<RenderParagraph>(byKey(key));
+      expect(text.didExceedMaxLines, isFalse, reason: key);
+      // The rectangle on the screen is as wide as the paragraph: no
+      // `FittedBox` has made the text smaller.
+      expect(
+        tester.getRect(byKey(key)).width,
+        closeTo(text.size.width, 0.01),
+        reason: key,
+      );
+    }
+
+    for (final size in sizes) {
+      for (final locale in ['en', 'de']) {
+        final at = '${size.width.toInt()} x ${size.height.toInt()} ($locale)';
+
+        testWidgets('the home screen with "Play with friends" fits $at', (
+          tester,
+        ) async {
+          await tester.runAsync(loadPhoneFont);
+          TableSnapshot? match;
+          newSoloSession((
+            bots: {for (final place in botSeatPlaces) place: rulesBotLevel},
+            targetPoints: soloTargetPoints,
+          ), (snapshot) => match = snapshot).dispose();
+          for (final (saved, keys) in [
+            (null, ['new-match', 'play-with-friends', 'link-test']),
+            (
+              'no table snapshot',
+              [
+                'save-unreadable',
+                'new-match',
+                'play-with-friends',
+                'link-test',
+              ],
+            ),
+            (
+              jsonEncode(match!.toJson()),
+              [
+                'continue-match',
+                'saved-standing',
+                'new-match',
+                'play-with-friends',
+                'link-test',
+              ],
+            ),
+          ]) {
+            await pumpApp(
+              tester,
+              locale: locale,
+              size: size,
+              savedMatch: saved,
+            );
+            expectInView(tester, size, keys);
+            var bottom = 0.0;
+            for (final key in keys) {
+              final rect = tester.getRect(byKey(key));
+              expect(rect.top, greaterThanOrEqualTo(bottom), reason: key);
+              bottom = rect.bottom;
+            }
+            // The text of the button is not cut.
+            final label = find.descendant(
+              of: byKey('play-with-friends'),
+              matching: find.byType(Text),
+            );
+            expect(
+              inside(
+                tester.getRect(byKey('play-with-friends')),
+                tester.getRect(label),
+              ),
+              isTrue,
+            );
+          }
+          await end(tester);
+        });
+
+        testWidgets('the list of tables fits $at', (tester) async {
+          await tester.runAsync(loadPhoneFont);
+          // The longest text of a problem, with "Try again".
+          central.permissionDenied = true;
+          await pumpTables(tester, locale: locale, size: size);
+          expectInView(tester, size, [
+            'tables-title',
+            'tables-problem',
+            'table-create',
+            'table-try-again',
+            'tables-back',
+          ]);
+          expectWhole(tester, 'tables-title');
+          for (final key in [
+            'table-create',
+            'table-try-again',
+            'tables-back',
+          ]) {
+            expect(tester.getSize(byKey(key)), const Size(184, 44));
+          }
+          final sheet = tester.getRect(find.byType(ListView));
+          expect(
+            inside(sheet, tester.getRect(byKey('tables-problem'))),
+            isTrue,
+          );
+          await end(tester);
+
+          // No table, and then 3 tables with the longest names, after a
+          // table that refused the phone.
+          central.permissionDenied = false;
+          await pumpTables(tester, locale: locale, size: size);
+          expectInView(tester, size, ['tables-none', 'table-create']);
+          final full = await hostOf(tester, 'host-1', berta);
+          for (final (i, name) in ['Carl', 'Dora', 'Emil'].indexed) {
+            await joinerOf(tester, 'host-1', 'phone-$i', name);
+          }
+          await hostOf(tester, 'host-2', carl);
+          await hostOf(tester, 'host-3', anna);
+          await settle(tester);
+          expect(full.controller.seating!.emptySeats, isEmpty);
+          await tap(tester, 'table-host-1');
+          expectInView(tester, size, [
+            'tables-problem',
+            'table-host-1',
+            'table-host-2',
+            'table-create',
+            'tables-back',
+          ]);
+          for (final id in ['host-1', 'host-2', 'host-3']) {
+            // A row is a tap target, and its name is not cut.
+            final row = tester.getRect(byKey('table-$id'));
+            expect(row.height, greaterThanOrEqualTo(44));
+            final name = find.descendant(
+              of: byKey('table-$id'),
+              matching: find.byType(Text),
+            );
+            expect(inside(row, tester.getRect(name)), isTrue, reason: id);
+            expect(
+              tester.renderObject<RenderParagraph>(name).didExceedMaxLines,
+              isFalse,
+            );
+          }
+          // The third table is in reach with the list.
+          await tester.ensureVisible(byKey('table-host-3'));
+          await tester.pump();
+          expectInView(tester, size, ['table-host-3']);
+          await end(tester);
+        });
+
+        testWidgets('the name sheet and "Connecting" fit $at', (tester) async {
+          await tester.runAsync(loadPhoneFont);
+          final host = await hostOf(tester, 'host-1', berta);
+          await pumpTables(tester, locale: locale, size: size, name: null);
+          await tap(tester, 'table-host-1');
+          expectInView(tester, size, [
+            'name-sheet',
+            'name-field',
+            'name-confirm',
+          ]);
+          expect(tester.getSize(byKey('name-confirm')).height, 44);
+          // The upper half: a keyboard covers the lower one.
+          expect(
+            tester.getRect(byKey('name-sheet')).bottom,
+            lessThanOrEqualTo(size.height / 2),
+          );
+          final button = tester.getRect(byKey('name-confirm'));
+          final label = find.descendant(
+            of: byKey('name-confirm'),
+            matching: find.byType(Text),
+          );
+          expect(inside(button, tester.getRect(label)), isTrue);
+          // The longest name is in the field in full.
+          await tester.enterText(byKey('name-field'), anna);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          final field = tester.getRect(byKey('name-field'));
+          final typed = tester.getRect(
+            find.descendant(
+              of: byKey('name-field'),
+              matching: find.byType(EditableText),
+            ),
+          );
+          expect(inside(field, typed), isTrue);
+          expect(typed.width, greaterThan(190));
+
+          host.peripheral.reachable = false;
+          await tap(tester, 'name-confirm');
+          expectInView(tester, size, [
+            'table-wait-name',
+            'table-wait',
+            'table-back',
+          ]);
+          expectWhole(tester, 'table-wait-name');
+          expectWhole(tester, 'table-wait');
+          expect(tester.getSize(byKey('table-back')), const Size(184, 44));
+          await end(tester);
+        });
+
+        testWidgets('the open table of the host and its sheets fit $at', (
+          tester,
+        ) async {
+          await tester.runAsync(loadPhoneFont);
+          await pumpTables(tester, locale: locale, size: size);
+          await tap(tester, 'table-create');
+          await joinerOf(tester, 'this-phone', 'phone-b', berta);
+          await joinerOf(tester, 'this-phone', 'phone-c', carl);
+          await settle(tester);
+          // The longest name of a level at the empty seat.
+          await tap(tester, 'table-seat-3');
+          await tap(tester, 'seat-level-3');
+
+          const side = [
+            'table-hint',
+            'table-target',
+            'table-start',
+            'table-leave',
+          ];
+          expectInView(tester, size, [
+            for (var seat = 0; seat < seatCount; seat++) 'table-seat-$seat',
+            ...side,
+          ]);
+          expectWhole(tester, 'table-hint');
+          for (final key in ['table-target', 'table-start', 'table-leave']) {
+            expect(
+              tester.getSize(byKey(key)),
+              const Size(184, 44),
+              reason: key,
+            );
+          }
+          // No seat lies on another seat or on the column of buttons, and
+          // each is a tap target.
+          final seats = [
+            for (var seat = 0; seat < seatCount; seat++)
+              tester.getRect(byKey('table-seat-$seat')),
+          ];
+          final column = tester.getRect(byKey('table-target')).left;
+          for (final (i, seat) in seats.indexed) {
+            expect(seat.height, greaterThanOrEqualTo(44));
+            expect(seat.right, lessThanOrEqualTo(column), reason: '$i');
+            for (final other in seats.skip(i + 1)) {
+              expect(seat.overlaps(other), isFalse, reason: '$i: $seat $other');
+            }
+            for (final line in ['name', 'team']) {
+              final text = tester.getRect(byKey('table-seat-$i-$line'));
+              expect(inside(seat, text), isTrue, reason: '$i $line');
+            }
+          }
+          // The longest names are not cut and not scaled down.
+          for (var seat = 0; seat < seatCount; seat++) {
+            expectWhole(tester, 'table-seat-$seat-name');
+            expectWhole(tester, 'table-seat-$seat-team');
+          }
+
+          // The menu of the target points.
+          await tap(tester, 'table-target');
+          expectInView(tester, size, [
+            for (final points in targetPointsChoices) 'table-target-$points',
+          ]);
+          await tap(tester, 'table-target-2000');
+          expectInView(tester, size, ['table-target']);
+          final target = tester.getRect(byKey('table-target'));
+          expect(
+            inside(target, tester.getRect(byKey('table-target-text'))),
+            isTrue,
+          );
+
+          // The sheet of an empty seat: the bot with its limits, the 4
+          // levels and the 2 players to swap with.
+          await tap(tester, 'table-seat-3');
+          expectInView(tester, size, [
+            'seat-sheet-title',
+            'seat-sheet-plays',
+            'seat-sheet-information',
+            'seat-sheet-limits',
+            for (var level = 0; level < 4; level++) 'seat-level-$level',
+          ]);
+          for (final seat in [0, 1, 2]) {
+            await tester.ensureVisible(byKey('seat-swap-$seat'));
+            await tester.pump();
+            expectInView(tester, size, ['seat-swap-$seat']);
+            final button = tester.getRect(byKey('seat-swap-$seat'));
+            for (final text in tester.widgetList(
+              find.descendant(
+                of: byKey('seat-swap-$seat'),
+                matching: find.byType(Text),
+              ),
+            )) {
+              expect(
+                inside(button, tester.getRect(find.byWidget(text))),
+                isTrue,
+                reason: '$seat',
+              );
+            }
+          }
+          await tester.tapAt(const Offset(4, 4));
+          await tester.pumpAndSettle();
+          expect(byKey('seat-sheet'), findsNothing);
+
+          // The sheet of a player: 3 seats to swap with.
+          await tap(tester, 'table-seat-1');
+          expectInView(tester, size, [
+            'seat-sheet-title',
+            'seat-swap-0',
+            'seat-swap-2',
+            'seat-swap-3',
+          ]);
+          await end(tester);
+        });
+
+        testWidgets('the open table of a joiner and its sheet fit $at', (
+          tester,
+        ) async {
+          await tester.runAsync(loadPhoneFont);
+          final host = await hostOf(tester, 'host-1', berta);
+          await joinerOf(tester, 'host-1', 'phone-c', carl);
+          host.controller
+            ..setLevel(3, searchStrongBotLevel)
+            ..setTargetPoints(2000);
+          await pumpTables(tester, locale: locale, size: size);
+          await tap(tester, 'table-host-1');
+          // The link is down: the column has its most lines.
+          host.peripheral.reachable = false;
+          radio.breakConnection(central);
+          await settle(tester);
+
+          expectInView(tester, size, [
+            for (var seat = 0; seat < seatCount; seat++) 'table-seat-$seat',
+            'table-target-text',
+            'table-host-starts',
+            'table-not-linked',
+            'table-leave',
+          ]);
+          for (final key in [
+            'table-target-text',
+            'table-host-starts',
+            'table-not-linked',
+          ]) {
+            expectWhole(tester, key);
+          }
+          final seats = [
+            for (var seat = 0; seat < seatCount; seat++)
+              tester.getRect(byKey('table-seat-$seat')),
+          ];
+          for (final (i, seat) in seats.indexed) {
+            for (final other in seats.skip(i + 1)) {
+              expect(seat.overlaps(other), isFalse, reason: '$i: $seat $other');
+            }
+          }
+
+          await tap(tester, 'table-seat-3');
+          expectInView(tester, size, [
+            'seat-sheet-title',
+            'seat-sheet-plays',
+            'seat-sheet-information',
+            'seat-sheet-limits',
+            'seat-sheet-close',
+          ]);
+          // The cross lies on no text.
+          final cross = tester.getRect(byKey('seat-sheet-close'));
+          for (final key in [
+            'seat-sheet-title',
+            'seat-sheet-plays',
+            'seat-sheet-information',
+            'seat-sheet-limits',
+          ]) {
+            expectWhole(tester, key);
+            expect(cross.overlaps(tester.getRect(byKey(key))), isFalse);
+          }
+          await end(tester);
+        });
+
+        testWidgets('a table whose match runs fits $at', (tester) async {
+          await tester.runAsync(loadPhoneFont);
+          final host = await hostOf(tester, 'host-1', berta);
+          await joinerOf(tester, 'host-1', 'phone-c', carl);
+          host.controller.startMatch();
+          await settle(tester);
+          await pumpTables(tester, locale: locale, size: size);
+          await tap(tester, 'table-host-1');
+          expectInView(tester, size, ['table-waiting', 'table-leave']);
+          expectWhole(tester, 'table-waiting');
+          await end(tester);
+        });
+
+        testWidgets('E03-REQ-45: the texts of a closed table and the match '
+            'result of a table fit $at', (tester) async {
+          await tester.runAsync(loadPhoneFont);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          for (final reason in TableClosedReason.values) {
+            final session = await pumpTableMatch(
+              tester,
+              seatView(
+                hand: '2j 3j 4j 5j 6j 7j 8j 9j Tj Jj Qj Kj Aj Dra',
+                turn: 1,
+                trick: [trickPlay(3, '5s')],
+              ),
+              locale: Locale(locale),
+              size: size,
+            );
+            session.fail(TableClosed(reason));
+            await tester.pumpAndSettle();
+            expectInView(tester, size, ['failure', 'failure-home']);
+            expectWhole(tester, 'failure');
+            expect(tester.getSize(byKey('failure-home')).height, 44);
+          }
+          await pumpTableMatch(
+            tester,
+            matchEndView(),
+            locale: Locale(locale),
+            size: size,
+          );
+          expectInView(tester, size, ['winner', 'bot-levels', 'back-home']);
+          expect(byKey('play-again'), findsNothing);
+        });
+      }
+    }
   });
 }

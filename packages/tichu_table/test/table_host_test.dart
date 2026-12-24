@@ -1873,6 +1873,260 @@ void main() {
     });
   });
 
+  group('story 4: the bots and the target points of the open table', () {
+    const rules = BotSpec(
+      botId: HeuristicBot.id,
+      level: HeuristicBot.level,
+      seed: 5,
+    );
+    const search = BotSpec(
+      botId: SearchBot.id,
+      level: SearchBot.level,
+      seed: 7,
+      playouts: 40,
+      budget: Duration(seconds: 1),
+    );
+    const random = BotSpec(botId: RandomBot.id, seed: 9);
+
+    test('E03-REQ-41, E03-REQ-40: a new table names no bot and no target '
+        'points, and its seating message has neither', () async {
+      expect(table.host.bots, isEmpty);
+      expect(table.host.targetPoints, isNull);
+      final a = await table.join('a');
+      expect(a.seating.bots, isEmpty);
+      expect(a.seating.targetPoints, isNull);
+      expect(a.seating.toJson().containsKey('bots'), isFalse);
+      expect(a.seating.toJson().containsKey('targetPoints'), isFalse);
+    });
+
+    test('E03-REQ-41: the host player chooses the bot of an empty seat: '
+        'every joiner gets the seating with it, and the listeners are '
+        'called', () async {
+      final a = await table.join('a');
+      final b = await table.join('b');
+      var changes = 0;
+      table.host.addListener(() => changes++);
+
+      table.host.setBot(3, search);
+      await settle();
+      expect(table.host.bots, const {3: search});
+      expect(changes, 1);
+      final seating = table.host.seating;
+      expect(
+        a.seating,
+        SeatingMessage(seating, yourSeat: 1, bots: const {3: search}),
+      );
+      expect(
+        b.seating,
+        SeatingMessage(seating, yourSeat: 2, bots: const {3: search}),
+      );
+
+      // Another bot takes its place.
+      table.host.setBot(3, rules);
+      await settle();
+      expect(table.host.bots, const {3: rules});
+      expect(a.seating.bots, const {3: rules});
+      expect(changes, 2);
+
+      // The same bot again: no message.
+      final count = a.messages.length;
+      table.host.setBot(3, rules);
+      await settle();
+      expect(a.messages, hasLength(count));
+      expect(changes, 2);
+      expect(() => table.host.bots[0] = rules, throwsUnsupportedError);
+    });
+
+    test('E03-REQ-40: the host player chooses the target points: every '
+        'joiner gets the seating with them, and the listeners are '
+        'called', () async {
+      final a = await table.join('a');
+      var changes = 0;
+      table.host.addListener(() => changes++);
+
+      table.host.setTargetPoints(500);
+      await settle();
+      expect(table.host.targetPoints, 500);
+      expect(changes, 1);
+      expect(
+        a.seating,
+        SeatingMessage(table.host.seating, yourSeat: 1, targetPoints: 500),
+      );
+
+      final count = a.messages.length;
+      table.host.setTargetPoints(500);
+      await settle();
+      expect(a.messages, hasLength(count));
+      expect(changes, 1);
+
+      expect(() => table.host.setTargetPoints(0), throwsRangeError);
+      expect(() => table.host.setTargetPoints(-250), throwsRangeError);
+      expect(table.host.targetPoints, 500);
+    });
+
+    test('E03-REQ-41: a chosen bot stays with its seat number through '
+        'joins, leaves and swaps', () async {
+      for (final (seat, spec) in [rules, search, random, rules].indexed) {
+        table.host.setBot(seat, spec);
+      }
+      table.host.setTargetPoints(250);
+      // The seat of the host player has no bot now.
+      expect(table.host.bots, const {1: search, 2: random, 3: rules});
+
+      // A joiner takes seat 1: the bot of the seat is not in the message.
+      final a = await table.join('a');
+      expect(table.host.bots, const {2: random, 3: rules});
+      expect(
+        a.seating,
+        SeatingMessage(
+          table.host.seating,
+          yourSeat: 1,
+          bots: const {2: random, 3: rules},
+          targetPoints: 250,
+        ),
+      );
+
+      // A swap with an empty seat: seat 1 is empty and has its bot again,
+      // seat 3 has the player.
+      table.host.movePlayer(1, 3);
+      await settle();
+      expect(table.host.bots, const {1: search, 2: random});
+      expect(a.seating.yourSeat, 3);
+      expect(a.seating.bots, const {1: search, 2: random});
+      expect(a.seating.targetPoints, 250);
+
+      // The host player moves to seat 2: seat 0 shows its bot.
+      table.host.movePlayer(0, 2);
+      await settle();
+      expect(table.host.bots, const {0: rules, 1: search});
+      expect(a.seating.bots, const {0: rules, 1: search});
+
+      // The joiner leaves: seat 3 has its bot of before.
+      final b = await table.join('b');
+      expect(b.seating.yourSeat, 0);
+      expect(b.seating.bots, const {1: search});
+      await a.link.close();
+      await settle();
+      expect(table.host.bots, const {1: search, 3: rules});
+      expect(b.seating.bots, const {1: search, 3: rules});
+      expect(b.seating.targetPoints, 250);
+    });
+
+    test('a bot for a held seat is kept for the time when the seat is '
+        'empty, and no joiner hears of it before', () async {
+      final a = await table.join('a');
+      final count = a.messages.length;
+      table.host.setBot(1, search);
+      await settle();
+      expect(table.host.bots, isEmpty);
+      expect(a.messages, hasLength(count));
+      await a.link.close();
+      await settle();
+      expect(table.host.bots, const {1: search});
+    });
+
+    test('E03-REQ-09: the match starts with the chosen bots and the chosen '
+        'target points', () async {
+      for (var seat = 0; seat < seatCount; seat++) {
+        table.host.setBot(seat, seat == 2 ? random : rules);
+      }
+      table.host.setTargetPoints(250);
+      final a = await table.join('a');
+      final session = table.host.start(
+        setup: MatchSetup(seed: 3, targetPoints: table.host.targetPoints!),
+        bots: table.host.bots,
+        botPace: Duration.zero,
+      );
+      await settle();
+      expect(session.view.holders, const [
+        HumanHolder('Q'),
+        HumanHolder('A'),
+        BotHolder(random),
+        BotHolder(rules),
+      ]);
+      expect(session.view.view.targetPoints, 250);
+      expect(a.snapshots.first.holders, session.view.holders);
+    });
+
+    test('a hello after the start gets the seating with the bots and the '
+        'target points: a player that is back, and a player that '
+        'waits', () async {
+      table.host.setBot(2, random);
+      table.host.setBot(3, rules);
+      table.host.setTargetPoints(250);
+      final a = await table.join('a');
+      table.host.start(
+        setup: const MatchSetup(seed: 3, targetPoints: 250),
+        bots: table.host.bots,
+        botPace: Duration.zero,
+      );
+      await settle();
+      final expected = SeatingMessage(
+        table.host.seating,
+        yourSeat: 1,
+        bots: const {2: random, 3: rules},
+        targetPoints: 250,
+      );
+
+      await a.link.close();
+      await settle();
+      final back = Peer(table.link, 'a again');
+      await settle();
+      back.say(const Hello(playerId: 'p-a', playerName: 'A'));
+      await settle();
+      expect(back.seating, expected);
+
+      final x = await table.join('x');
+      expect(
+        x.seating,
+        SeatingMessage(
+          table.host.seating,
+          yourSeat: null,
+          bots: const {2: random, 3: rules},
+          targetPoints: 250,
+        ),
+      );
+    });
+
+    test('a hello with the player id of a seat at the open table gets the '
+        'seating with the bots and the target points', () async {
+      table.host.setBot(3, rules);
+      table.host.setTargetPoints(500);
+      await table.join('a');
+      final again = Peer(table.link, 'a again');
+      await settle();
+      again.say(const Hello(playerId: 'p-a', playerName: 'A'));
+      await settle();
+      expect(again.messages, [
+        SeatingMessage(
+          table.host.seating,
+          yourSeat: 1,
+          bots: const {3: rules},
+          targetPoints: 500,
+        ),
+      ]);
+    });
+
+    test('after the start and after the close the 2 choices throw a '
+        'StateError; a seat out of range throws a RangeError', () async {
+      expect(() => table.host.setBot(4, rules), throwsRangeError);
+      expect(() => table.host.setBot(-1, rules), throwsRangeError);
+      table.host.setBot(3, rules);
+      table.host.setTargetPoints(500);
+      await table.join('a');
+      table.start();
+      expect(() => table.host.setBot(3, random), throwsStateError);
+      expect(() => table.host.setTargetPoints(250), throwsStateError);
+      expect(table.host.bots[3], rules);
+      expect(table.host.targetPoints, 500);
+
+      final closed = OpenTable();
+      await closed.host.close();
+      expect(() => closed.host.setBot(3, random), throwsStateError);
+      expect(() => closed.host.setTargetPoints(250), throwsStateError);
+    });
+  });
+
   group('close', () {
     test('close ends the session and the link of every joiner', () async {
       final a = await table.join('a');

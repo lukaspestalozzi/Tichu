@@ -28,6 +28,10 @@ import 'solo.dart';
 /// level for each bot seat (E02-REQ-07). The game session is made at
 /// "Start match" there, so a saved match stays until then. The state of
 /// this screen remembers the chosen levels while the app runs.
+///
+/// An app with Bluetooth has the entry "Play with friends" under "New
+/// match": it leads to the Bluetooth tables nearby (E03-REQ-42). The saved
+/// solo match stays as it is.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -35,8 +39,14 @@ class HomeScreen extends StatefulWidget {
     required this.resumeSession,
     required this.savedMatch,
     this.botLevels = appBotLevels,
+    this.tables,
     this.linkTest,
   });
+
+  /// Builds the screen "Play with friends" with the bot levels of the
+  /// level screen (E03-REQ-42). Null for an app with no Bluetooth: the
+  /// screen then shows no entry for it.
+  final Widget Function(BuildContext context, List<BotLevel> levels)? tables;
 
   /// Builds the link test (E03-REQ-35). Null for an app with no link test:
   /// the screen then shows no entry for it.
@@ -225,6 +235,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final snapshot = store.snapshot;
     const width = 184.0;
     const height = 44.0;
+    // With a saved match, or the line on a save that cannot be read, and
+    // the entry of the Bluetooth table the menu has its most lines: it
+    // then stands closer, to fit a small phone.
+    final close =
+        (snapshot != null || store.unreadable) && widget.tables != null;
+    // The line on the save is 5 lines high in German.
+    final tight = close && store.unreadable;
     return Align(
       alignment: Alignment.centerLeft,
       child: SizedBox(
@@ -241,14 +258,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: theme.displayMedium?.copyWith(fontSize: 64, height: 1.2),
               ),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: tight ? 4 : (close ? 8 : 12)),
             if (store.unreadable) ...[
               Text(
                 l10n.saveUnreadable,
                 key: const Key('save-unreadable'),
                 style: theme.bodyMedium?.copyWith(color: Look.wish),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: tight ? 4 : 12),
             ],
             if (snapshot != null) ...[
               SizedBox(
@@ -261,7 +278,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 6),
               _standing(l10n, snapshot),
-              const SizedBox(height: 18),
+              SizedBox(height: close ? 8 : 18),
               SizedBox(
                 height: height,
                 child: OutlinedButton(
@@ -279,8 +296,27 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Text(l10n.newMatch),
                 ),
               ),
+            if (widget.tables case final tables?) ...[
+              SizedBox(height: close ? 6 : 8),
+              SizedBox(
+                height: height,
+                child: OutlinedButton(
+                  key: const Key('play-with-friends'),
+                  // The levels with the limits of the last "Start match".
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => tables(context, _levels),
+                    ),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(l10n.playWithFriends),
+                  ),
+                ),
+              ),
+            ],
             if (widget.linkTest case final linkTest?) ...[
-              const SizedBox(height: 6),
+              SizedBox(height: close ? 0 : 6),
               TextButton(
                 key: const Key('link-test'),
                 onPressed: () =>

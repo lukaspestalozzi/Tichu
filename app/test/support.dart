@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -5,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/bot_levels.dart';
+import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/card_face.dart';
+import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/match/memory_helper.dart';
 import 'package:tichu_app/match/trick_on_table.dart';
 import 'package:tichu_app/match/trick_pile.dart';
@@ -265,6 +268,65 @@ Future<FakeGameSession> pumpMatch(
   await tester.tap(find.byKey(const Key('new-match')));
   await tester.pumpAndSettle();
   await startMatch(tester);
+  return session;
+}
+
+/// The holders of a table of 2 players and 2 bots, as the phone of the
+/// joiner "Anna" at seat 0 gets them from the host: the host player at seat
+/// 2, a bot of the level "Rules" at seat 1 and a bot of the level "Search"
+/// with limits of the host at seat 3.
+const List<SeatHolder> tableHolders = [
+  HumanHolder('Anna'),
+  BotHolder(
+    BotSpec(botId: HeuristicBot.id, level: HeuristicBot.level, seed: 1),
+  ),
+  HumanHolder('Berta'),
+  BotHolder(
+    BotSpec(
+      botId: SearchBot.id,
+      level: SearchBot.level,
+      seed: 3,
+      playouts: 80,
+      budget: Duration(seconds: 2),
+    ),
+  ),
+];
+
+/// Shows the match screen of a Bluetooth table on top of a home route: a
+/// match screen with no "Play again", as the tables screen opens it. The
+/// session shows [view] with [holders]. The home route has the key
+/// `home`.
+Future<FakeGameSession> pumpTableMatch(
+  WidgetTester tester,
+  SeatView view, {
+  Locale locale = const Locale('en'),
+  Size size = phoneSize,
+  List<SeatHolder> holders = tableHolders,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final session = FakeGameSession(sessionView(view, holders: holders));
+  final navigator = GlobalKey<NavigatorState>();
+  await tester.pumpWidget(
+    MaterialApp(
+      key: UniqueKey(),
+      navigatorKey: navigator,
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: woodTheme,
+      home: const Scaffold(key: Key('home')),
+    ),
+  );
+  unawaited(
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (context) => MatchScreen(session: session, onPlayAgain: null),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
   return session;
 }
 

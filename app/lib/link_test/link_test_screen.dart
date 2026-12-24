@@ -4,26 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu_engine/tichu_engine.dart' show Phase, seatCount;
 
-import '../ble/ble_ports.dart';
+import '../ble/bluetooth_parts.dart';
 import '../l10n/app_localizations.dart';
 import '../storage.dart';
 import 'link_test_controller.dart';
-
-/// What the link test needs from the phone: its Bluetooth radio and its
-/// wake lock. `main.dart` makes the real ones, a test passes fakes.
-final class LinkTestParts {
-  const LinkTestParts({
-    required this.peripheral,
-    required this.central,
-    required this.keepScreenOn,
-  });
-
-  final BlePeripheralPort peripheral;
-  final BleCentralPort central;
-
-  /// Turns the wake lock of the phone on and off (E03-REQ-34).
-  final Future<void> Function(bool on) keepScreenOn;
-}
 
 /// The text of [problem] in the language of [l10n].
 String linkTestProblemText(AppLocalizations l10n, LinkTestProblem problem) =>
@@ -53,7 +37,7 @@ String linkTestProblemText(AppLocalizations l10n, LinkTestProblem problem) =>
 class LinkTestScreen extends StatefulWidget {
   const LinkTestScreen({super.key, required this.parts, required this.storage});
 
-  final LinkTestParts parts;
+  final BluetoothParts parts;
 
   /// Where the app keeps the player id.
   final AppStorage storage;

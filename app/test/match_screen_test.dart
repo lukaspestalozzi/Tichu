@@ -11,6 +11,8 @@ import 'package:tichu_app/match/moments.dart';
 import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_engine/tichu_engine.dart';
+import 'package:tichu_table/tichu_table.dart'
+    show TableClosed, TableClosedReason;
 
 import 'support.dart';
 
@@ -1511,6 +1513,193 @@ void main() {
       // The way back to the home screen stays.
       await leaveMatch(tester);
       expect(byKey('new-match'), findsOneWidget);
+    });
+  });
+
+  group('E03-REQ-45 the match of a Bluetooth table', () {
+    const closed = TableClosed(TableClosedReason.endedByHost);
+    const lost = TableClosed(TableClosedReason.lost);
+    final playing = seatView(
+      hand: '2j 9j 9s Kp',
+      turn: 0,
+      trick: [trickPlay(3, '5s')],
+    );
+    final matchEnd = seatView(
+      phase: Phase.matchEnd,
+      cardCounts: [0, 5, 0, 7],
+      finishOrder: [0, 2],
+      result: const RoundResult(
+        cardPoints: [200, 0],
+        callPoints: [0, 0],
+        doubleVictory: true,
+      ),
+      totals: [1040, 615],
+      roundIndex: 7,
+    );
+    final roundEnd = seatView(
+      phase: Phase.roundEnd,
+      cardCounts: [0, 0, 3, 0],
+      finishOrder: [1, 0, 3],
+      result: const RoundResult(
+        cardPoints: [35, 65],
+        callPoints: [0, 0],
+        doubleVictory: false,
+      ),
+      totals: [35, 65],
+    );
+
+    testWidgets('a match screen with no "Play again": the match result has '
+        'the way home and no "Play again"', (tester) async {
+      await pumpTableMatch(tester, matchEnd);
+      expect(textOf(tester, 'winner'), 'Your team wins the match');
+      expect(textOf(tester, 'total-own'), '1040');
+      expect(byKey('play-again'), findsNothing);
+      expect(find.text('Play again'), findsNothing);
+      expect(byKey('back-home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tapButton(tester, 'back-home');
+      expect(find.byType(MatchScreen), findsNothing);
+      expect(byKey('home'), findsOneWidget);
+    });
+
+    testWidgets('the round result of such a match is the one of every '
+        'match', (tester) async {
+      await pumpTableMatch(tester, roundEnd);
+      expect(byKey('next-round'), findsOneWidget);
+      expect(byKey('back-home'), findsOneWidget);
+      expect(byKey('play-again'), findsNothing);
+    });
+
+    testWidgets('the host has closed the table during a round: the screen '
+        'says so with a button home, shows no raw error and offers no '
+        'move', (tester) async {
+      final session = await pumpTableMatch(tester, playing);
+      expect(isEnabled(tester, 'pass'), isTrue);
+
+      session.fail(closed);
+      await tester.pump();
+
+      expect(textOf(tester, 'failure'), 'The host has closed the table.');
+      expect(find.textContaining('TableClosed'), findsNothing);
+      expect(find.textContaining('endedByHost'), findsNothing);
+      expect(find.textContaining('error'), findsNothing);
+      expect(byKey('pass'), findsNothing);
+      expect(byKey('play'), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tapButton(tester, 'failure-home');
+      expect(find.byType(MatchScreen), findsNothing);
+      expect(byKey('home'), findsOneWidget);
+      expect(session.disposed, isTrue);
+    });
+
+    testWidgets('a table that is lost has its own text', (tester) async {
+      final session = await pumpTableMatch(tester, playing);
+      session.fail(lost);
+      await tester.pump();
+      expect(textOf(tester, 'failure'), 'The link to the table was lost.');
+      expect(find.textContaining('TableClosed'), findsNothing);
+      expect(byKey('failure-home'), findsOneWidget);
+    });
+
+    testWidgets('INV-7: both texts and the button are German on a German '
+        'phone', (tester) async {
+      final session = await pumpTableMatch(
+        tester,
+        playing,
+        locale: const Locale('de'),
+      );
+      session.fail(closed);
+      await tester.pump();
+      expect(
+        textOf(tester, 'failure'),
+        'Der Gastgeber hat den Tisch geschlossen.',
+      );
+      expect(find.text('Zum Start'), findsOneWidget);
+      session.fail(lost);
+      await tester.pump();
+      expect(
+        textOf(tester, 'failure'),
+        'Die Verbindung zum Tisch ist verloren gegangen.',
+      );
+    });
+
+    testWidgets('the host goes home from the match result: the result '
+        'stays, nothing covers it, and the way home works', (tester) async {
+      final session = await pumpTableMatch(tester, matchEnd);
+      session.fail(closed);
+      await tester.pump();
+
+      expect(textOf(tester, 'winner'), 'Your team wins the match');
+      expect(textOf(tester, 'total-other'), '615');
+      expect(byKey('failure'), findsNothing);
+      expect(byKey('failure-home'), findsNothing);
+      await tapButton(tester, 'back-home');
+      expect(byKey('home'), findsOneWidget);
+    });
+
+    testWidgets('the host closes the table while a round result shows: no '
+        '"Next round" that leads nowhere, but the text and the button '
+        'home', (tester) async {
+      final session = await pumpTableMatch(tester, roundEnd);
+      expect(byKey('next-round'), findsOneWidget);
+      session.fail(closed);
+      await tester.pump();
+
+      expect(byKey('next-round'), findsNothing);
+      expect(textOf(tester, 'failure'), 'The host has closed the table.');
+      expect(tester.takeException(), isNull);
+      await tapButton(tester, 'failure-home');
+      expect(byKey('home'), findsOneWidget);
+    });
+
+    testWidgets('an error of another kind keeps its text for a bug report, '
+        'with no button', (tester) async {
+      final session = await pumpTableMatch(tester, playing);
+      session.fail(const FormatException('a bad snapshot'));
+      await tester.pump();
+      expect(
+        textOf(tester, 'failure'),
+        'The match stopped because of an error in the app.',
+      );
+      expect(find.textContaining('a bad snapshot'), findsOneWidget);
+      expect(byKey('failure-home'), findsNothing);
+    });
+
+    testWidgets('E03-REQ-46, INV-2: a tap on a bot seat on the phone of a '
+        'joiner names the level and what the bot may know, from the bot '
+        'specification of the host', (tester) async {
+      await pumpTableMatch(tester, playing);
+      // The other player has the name that the host sent.
+      expect(labelOf(tester, 'seat-2-name'), 'Berta');
+
+      await tester.tap(byKey('seat-3'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: byKey('seat-3-information'),
+          matching: find.text(
+            'Bot, level Search. It sees only what a player in this seat sees.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pumpAndSettle();
+
+      await tester.tap(byKey('seat-1'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: byKey('seat-1-information'),
+          matching: find.text(
+            'Bot, level Rules. It sees only what a player in this seat sees.',
+          ),
+        ),
+        findsOneWidget,
+      );
     });
   });
 

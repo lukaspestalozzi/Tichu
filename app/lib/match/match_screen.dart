@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
-import 'package:tichu_table/tichu_table.dart' show GameSession, SessionView;
+import 'package:tichu_table/tichu_table.dart'
+    show GameSession, SessionView, TableClosed, TableClosedReason;
 
 import '../l10n/app_localizations.dart';
 import '../look.dart';
@@ -39,8 +40,9 @@ class MatchScreen extends StatefulWidget {
   final GameSession session;
 
   /// Called at "Play again" with the last view of the ended match
-  /// (E05-REQ-43).
-  final void Function(SessionView ended) onPlayAgain;
+  /// (E05-REQ-43). Null for a match with no "Play again": the match of a
+  /// Bluetooth table.
+  final void Function(SessionView ended)? onPlayAgain;
 
   @override
   State<MatchScreen> createState() => _MatchScreenState();
@@ -247,9 +249,14 @@ class _MatchScreenState extends State<MatchScreen> {
                 listenable: Listenable.merge([_controller, _trick, _moments]),
                 builder: (context, _) {
                   final phase = _controller.view.phase;
+                  // A table that is closed has no next round: its text
+                  // shows in place of a round result. Nothing covers a
+                  // match result (E03-REQ-45).
+                  final closed = _controller.failure is TableClosed;
                   // The last trick of the round stays for its moment.
                   final ended =
-                      (phase == Phase.roundEnd || phase == Phase.matchEnd) &&
+                      (phase == Phase.matchEnd ||
+                          (phase == Phase.roundEnd && !closed)) &&
                       !_trick.isBusy;
                   final layout = TableLayout(
                     constraints.biggest,
@@ -266,8 +273,12 @@ class _MatchScreenState extends State<MatchScreen> {
                           child: ResultView(
                             controller: _controller,
                             onHome: _leave,
-                            onPlayAgain: () =>
-                                widget.onPlayAgain(_controller.sessionView),
+                            onPlayAgain: switch (widget.onPlayAgain) {
+                              null => null,
+                              final onPlayAgain => () => onPlayAgain(
+                                _controller.sessionView,
+                              ),
+                            },
                           ),
                         )
                       else ...[
@@ -603,6 +614,14 @@ class _MatchScreenState extends State<MatchScreen> {
 
     final failure = _controller.failure;
     final rejection = _controller.rejection;
+    // E03-REQ-45: the table of a joiner is closed. The text names the
+    // reason, and the one step that is left is the way home.
+    final closed = switch (failure) {
+      TableClosed(reason: TableClosedReason.endedByHost) =>
+        l10n.tableProblemClosed,
+      TableClosed(reason: TableClosedReason.lost) => l10n.tableProblemLost,
+      _ => null,
+    };
     if (failure != null || rejection != null) {
       return [
         Positioned(
@@ -622,16 +641,29 @@ class _MatchScreenState extends State<MatchScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      failure != null
-                          ? l10n.matchFailed
-                          : rejectReasonText(l10n, rejection!),
+                      closed ??
+                          (failure != null
+                              ? l10n.matchFailed
+                              : rejectReasonText(l10n, rejection!)),
                       key: Key(failure != null ? 'failure' : 'rejection'),
                       style: strongText,
                       textAlign: TextAlign.center,
                     ),
+                    if (closed != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 4),
+                        child: SizedBox(
+                          height: TableLayout.buttonHeight,
+                          child: FilledButton(
+                            key: const Key('failure-home'),
+                            onPressed: _leave,
+                            child: Text(l10n.backToHome),
+                          ),
+                        ),
+                      )
                     // The error itself, for a bug report. No move is
                     // offered.
-                    if (failure != null)
+                    else if (failure != null)
                       Text(
                         '$failure',
                         style: tableText,

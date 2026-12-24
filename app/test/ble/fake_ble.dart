@@ -160,6 +160,9 @@ class FakePeripheralPort implements BlePeripheralPort {
   /// When set, [start] fails with it.
   Exception? startFailure;
 
+  /// When set, a [start] waits until it completes.
+  Future<void>? holdStart;
+
   /// False while no central can reach this phone: a connect fails, and a
   /// scan does not find it.
   bool reachable = true;
@@ -207,6 +210,7 @@ class FakePeripheralPort implements BlePeripheralPort {
     required String localName,
   }) async {
     starts++;
+    if (holdStart case final hold?) await hold;
     if (startFailure case final failure?) throw failure;
     toHostId = toHostCharacteristicId;
     toJoinerId = toJoinerCharacteristicId;
@@ -325,8 +329,22 @@ class FakeCentralPort implements BleCentralPort {
   @override
   Stream<bool> get radioOn => _radioOn.stream;
 
+  /// When set, a [requestPermissions] waits until it completes, like a
+  /// phone that shows its question. A second request in that time fails,
+  /// as the plugin does it on Android.
+  Future<void>? holdPermissions;
+  bool _asking = false;
+
   @override
   Future<void> requestPermissions() async {
+    if (_asking) {
+      throw const FakeBleFailure('permission request already in progress');
+    }
+    if (holdPermissions case final hold?) {
+      _asking = true;
+      await hold;
+      _asking = false;
+    }
     if (permissionDenied) throw const FakeBleFailure('permission denied');
   }
 

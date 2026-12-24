@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:tichu_bots/tichu_bots.dart' show BotSpec;
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'game_session.dart';
@@ -53,7 +54,8 @@ final class TableClosed implements Exception {
 /// link.
 ///
 /// The joiner calls its listeners after each change of [seating], [seat],
-/// [waiting], [refusal], [session], [failure] and [connected].
+/// [bots], [targetPoints], [waiting], [refusal], [session], [failure] and
+/// [connected].
 final class TableJoiner {
   /// A joiner on [link] for the player [playerId] with the name
   /// [playerName], see [TablePlayer]. The joiner writes its log lines to
@@ -104,6 +106,17 @@ final class TableJoiner {
   /// The seat of this joiner, or null until the host has seated it.
   int? get seat => _seat;
   int? _seat;
+
+  /// The bot that the host player chose for each empty seat, by seat
+  /// number, as the host sent it last (E03-REQ-41). Empty when the host
+  /// names none. Unmodifiable.
+  Map<int, BotSpec> get bots => _bots;
+  Map<int, BotSpec> _bots = const {};
+
+  /// The target points that the host player chose for the match, as the
+  /// host sent them last (E03-REQ-40), or null when the host names none.
+  int? get targetPoints => _targetPoints;
+  int? _targetPoints;
 
   /// Why the host refused this joiner, or null. The app turns the code
   /// into text.
@@ -223,6 +236,8 @@ final class TableJoiner {
         }
         _seating = seating;
         _seat = yourSeat;
+        _bots = message.bots;
+        _targetPoints = message.targetPoints;
         _notify();
       case SnapshotMessage(:final snapshot):
         if (session != null) return session._onSnapshot(snapshot);
