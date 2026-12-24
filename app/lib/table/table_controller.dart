@@ -306,8 +306,8 @@ class TableController extends ChangeNotifier implements MatchTable {
   /// looks for that table and joins it, see [rejoinTarget].
   Future<void> open({RejoinRecord? rejoin}) async {
     _rejoinTarget = rejoin;
-    final id = await playerId(_storage);
-    final name = await readPlayerName(_storage);
+    final id = await playerId(_storage, log: _log);
+    final name = await readPlayerName(_storage, log: _log);
     if (_closed) return;
     _playerId = id;
     _name ??= name;
@@ -325,7 +325,7 @@ class TableController extends ChangeNotifier implements MatchTable {
     _name = checked;
     _notify();
     // A phone that does not store the name asks again at its next start.
-    storePlayerName(_storage, checked).then<void>(
+    storePlayerName(_storage, checked, log: _log).then<void>(
       (_) {},
       onError: (Object error) {
         _log('the name of the player is not stored: $error');

@@ -16,7 +16,7 @@ const ms = Duration(milliseconds: 1);
 /// its wake lock and its controller.
 class Phone {
   Phone(this.radio, this.time, this.deviceId, String playerId, {int mtu = 185})
-    : storage = MemoryStorage({playerIdKey: playerId}) {
+    : storage = MemoryStorage({playerRecordKey: playerText(playerId)}) {
     peripheral = radio.peripheral(deviceId);
     central = radio.central(deviceId, mtu: mtu);
     controller = LinkTestController(
@@ -861,7 +861,7 @@ void main() {
       final storage = MemoryStorage();
       final first = controllerOn(storage, 'phone-8');
       await first.hostTable();
-      final id = storage.values[playerIdKey]!;
+      final id = storedPlayer(storage)!.id;
       expect(id, matches(RegExp(r'^[0-9a-f]{16}$')));
       expect(first.seating![0]!.id, id);
       expect(first.seating![0]!.name, 'Phone ${id.substring(0, 4)}');
@@ -870,19 +870,19 @@ void main() {
       final second = controllerOn(storage, 'phone-9');
       await second.hostTable();
       expect(second.seating![0]!.id, id);
-      expect(storage.values[playerIdKey], id);
+      expect(storedPlayer(storage)?.id, id);
       // Another phone has another id.
       final otherStorage = MemoryStorage();
       await controllerOn(otherStorage, 'phone-7').hostTable();
-      expect(otherStorage.values[playerIdKey], isNot(id));
+      expect(storedPlayer(otherStorage)?.id, isNot(id));
     });
 
     test('a stored value that is no player id is replaced', () async {
-      final storage = MemoryStorage({playerIdKey: 'ab'});
+      final storage = MemoryStorage({playerRecordKey: playerText('ab')});
       final controller = controllerOn(storage, 'phone-8');
       await controller.hostTable();
-      expect(storage.values[playerIdKey], matches(RegExp(r'^[0-9a-f]{16}$')));
-      expect(controller.seating![0]!.id, storage.values[playerIdKey]);
+      expect(storedPlayer(storage)?.id, matches(RegExp(r'^[0-9a-f]{16}$')));
+      expect(controller.seating![0]!.id, storedPlayer(storage)?.id);
     });
   });
 

@@ -12,6 +12,7 @@ import 'package:tichu_table/tichu_table.dart';
 
 import '../ble/fake_ble.dart';
 import '../ble/fake_time.dart';
+import '../support.dart' show playerText;
 
 const second = Duration(seconds: 1);
 
@@ -45,7 +46,7 @@ BluetoothParts partsOn(
 
 /// A storage with the player [id] and, when given, the stored [name].
 MemoryStorage playerStorage(String id, [String? name]) =>
-    MemoryStorage({playerIdKey: id, playerNameKey: ?name});
+    MemoryStorage({playerRecordKey: playerText(id, name)});
 
 /// One phone of a table on the fake radio with no screen: its 2 ports, its
 /// storage, its wake lock and its table controller.

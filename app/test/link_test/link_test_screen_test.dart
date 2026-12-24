@@ -41,7 +41,7 @@ class OtherPhone {
     controller = LinkTestController(
       peripheral: peripheral,
       central: radio.central(deviceId),
-      storage: MemoryStorage({playerIdKey: playerId}),
+      storage: MemoryStorage({playerRecordKey: playerText(playerId)}),
       keepScreenOn: (on) async {},
     );
   }
@@ -103,7 +103,9 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: LinkTestScreen(
           parts: parts,
-          storage: MemoryStorage({playerIdKey: 'aaaa000000000000'}),
+          storage: MemoryStorage({
+            playerRecordKey: playerText('aaaa000000000000'),
+          }),
         ),
       ),
     );
@@ -515,7 +517,9 @@ void main() {
 
     testWidgets('the link test uses the storage of the app for the player '
         'id', (tester) async {
-      final storage = MemoryStorage({playerIdKey: 'cccc000000000002'});
+      final storage = MemoryStorage({
+        playerRecordKey: playerText('cccc000000000002'),
+      });
       await tester.pumpWidget(
         TichuApp(
           storage: storage,

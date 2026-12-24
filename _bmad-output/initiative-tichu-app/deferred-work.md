@@ -61,7 +61,7 @@
   evidence: `app/lib/ble/ble_joiner_link.dart` (`_reconnect`). Inferred. If H4 shows it: scan first after a "Bluetooth off", or shorten the connect timeout.
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-phones-play-a-bot-match-over-bluetooth-in-the-link-test-plan.md`
   summary: The player id is stored with `shared_preferences`, and the manifest sets no `android:allowBackup`. A backup that is restored on a second phone would give 2 phones one player id.
-  evidence: `app/android/app/src/main/AndroidManifest.xml`, `app/lib/storage.dart` (`playerIdKey`). For the app shell (E04), with the app ids and the signing key.
+  evidence: `app/android/app/src/main/AndroidManifest.xml`, `app/lib/storage.dart` (`playerRecordKey`, before E04 story 1 `playerIdKey`). For the app shell (E04), with the app ids and the signing key.
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-players-create-join-and-play-a-bluetooth-table-on-their-phon-plan.md`
   summary: A match at a Bluetooth table stands still when a joiner leaves it or loses its link: the seat waits for its player, no phone says so, and no bot takes over. A joiner that went home gets no offer to come back. The other players can only leave.
   evidence: `app/lib/table/table_controller.dart` (the controller never calls `TableHost.seatStandIn`), test "the back button of the phone leaves the match of a table to the home screen" in `app/test/table/tables_screen_test.dart` (the seat is `HumanHolder('Anna', waiting: true)` at the host). Story 5 of E03 adds the notice, the stand-in bot and the rejoin offer (E03-REQ-49 and after).
@@ -89,6 +89,7 @@
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-players-create-join-and-play-a-bluetooth-table-on-their-phon-plan.md`
   summary: The player id and the player name are stored as bare text with no schema version, against the storage rule of the spine.
   evidence: `app/lib/player.dart`, keys `player_id` (story 3) and `player_name` (story 4) in `app/lib/storage.dart`. Review of story 4, finding A7. E04 defines the stored settings and can give both a form with a version.
+  resolved: 2026-12-24 in story 1 of E04 (the app remembers the match choices and the player after a restart). The player id and the player name are one stored value, the player record under the key `player`: JSON with `schema` 1 (E04-REQ-05, E04-REQ-08). The old keys `player_id` and `player_name` are not read any more.
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-a-player-drops-and-rejoins-on-the-phone-and-4-phones-finish-plan.md`
   summary: The drop, the stand-in bot, the rejoin offer and the seat for a new player have run on the fake radio only. Not seen on a phone: how long a phone takes to notice a lost link, whether the search finds the table again after a restart of the app, and the 5 matches with 4 phones (OKR-5, OKR-6).
   evidence: `app/test/table/table_match_test.dart` and `tables_screen_test.dart` use `app/test/ble/fake_ble.dart`. The steps for Q are in `docs/link-test.md`, section "Match test".
@@ -101,3 +102,6 @@
 - source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-bluetooth-table/tickets/story-a-player-drops-and-rejoins-on-the-phone-and-4-phones-finish-plan.md`
   summary: 3 choices on the match screen of a table that only a phone can judge. The buttons of a round result move down when a line of the table appears there. A waiting seat whose player has finished the round shows the place, not "waits". The Dragon question has no text line while the phone has no link.
   evidence: Review of story 5 of E03, findings B7, B4 and B5 (`app/lib/match/result_view.dart`, `seat_panel.dart`, `table_layout.dart`). To look at in the drop test of `docs/link-test.md`.
+- source_plan: `_bmad-output/initiative-tichu-app/tickets/epic-app-shell/tickets/story-the-app-remembers-the-match-choices-and-the-player-after-a-restart-plan.md`
+  summary: The read of the saved solo match at the start of the app has no time limit. With a storage that never answers, "New match" never opens, and while that tap waits the home screen drops a tap on "Play with friends" and the rejoin offer.
+  evidence: `app/lib/saved_match.dart` (`_load`, no `timeout`), `app/lib/home_screen.dart` (`_newMatch`, `_openAfter`). The settings store has a limit of 5 s (`SettingsStore.readLimit`). A limit for the saved match needs a rule for what "Start match" does to a saved match that was not read.
