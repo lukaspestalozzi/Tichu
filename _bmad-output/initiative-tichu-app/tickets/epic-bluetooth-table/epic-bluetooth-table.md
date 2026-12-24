@@ -140,7 +140,7 @@ Stories 1 and 2 need no radio and no screen: they run in CI over the in-memory l
 - prd — _bmad-output/initiative-tichu-app/prd-tichu-app/prd-tichu-app.md, section Epic map (E03)
 - architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-6, AD-8, AD-9)
 - device tests — _bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md, section Spike and verification (H1 to H6)
-- prototype — prototypes/ble_link/README.md, section Tests (T1 to T6)
+- device test instructions — docs/link-test.md (the prototype and its README were removed in story 3)
 
 ## Notes
 

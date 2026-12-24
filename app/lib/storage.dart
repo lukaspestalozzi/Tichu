@@ -4,6 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// text of a table snapshot (AD-8).
 const String savedSoloMatchKey = 'solo_match';
 
+/// The key of the player id in the storage: a random text that the app
+/// makes one time. A table host knows a player that comes back by it
+/// (E03-REQ-22).
+const String playerIdKey = 'player_id';
+
 /// The storage service of the app: text values under keys, kept on the
 /// phone. The rest of the app reads and writes stored values only here.
 ///

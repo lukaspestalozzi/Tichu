@@ -5,6 +5,7 @@ import 'app_log.dart';
 import 'bot_levels.dart';
 import 'home_screen.dart';
 import 'l10n/app_localizations.dart';
+import 'link_test/link_test_screen.dart';
 import 'look.dart';
 import 'saved_match.dart';
 import 'solo.dart';
@@ -37,6 +38,7 @@ typedef ResumeFactory = GameSession Function(
 class TichuApp extends StatefulWidget {
   /// The app. A test passes its own [newSession] and [resumeSession], a
   /// [storage] in memory, a fixed [locale] and its own [botLevels].
+  /// `main.dart` passes [linkTest].
   const TichuApp({
     super.key,
     this.newSession = newSoloSession,
@@ -44,7 +46,12 @@ class TichuApp extends StatefulWidget {
     this.storage = const SharedPreferencesStorage(),
     this.locale,
     this.botLevels = appBotLevels,
+    this.linkTest,
   });
+
+  /// The radio and the wake lock of the link test (E03-REQ-35). Null for
+  /// an app with no link test: the home screen then has no entry for it.
+  final LinkTestParts? linkTest;
 
   /// Called at each start of a new match, with the bot levels that the
   /// player chose on the level screen.
@@ -56,7 +63,7 @@ class TichuApp extends StatefulWidget {
   /// Called at each tap on "Continue".
   final ResumeFactory resumeSession;
 
-  /// Where the app keeps the saved match.
+  /// Where the app keeps the saved match and the player id.
   final AppStorage storage;
 
   /// Null for the language of the phone.
@@ -113,6 +120,13 @@ class _TichuAppState extends State<TichuApp> {
         resumeSession: widget.resumeSession,
         savedMatch: _savedMatch,
         botLevels: widget.botLevels,
+        linkTest: switch (widget.linkTest) {
+          null => null,
+          final parts => (context) => LinkTestScreen(
+            parts: parts,
+            storage: widget.storage,
+          ),
+        },
       ),
     );
   }

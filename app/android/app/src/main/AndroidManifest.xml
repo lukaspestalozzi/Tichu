@@ -1,8 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- INV-3: the app makes no network call. This manifest asks for no
-         permission, and CI fails when the release APK declares INTERNET.
-         The manifests of debug and profile ask for it, for the Flutter
-         tools only. -->
+    <!-- INV-3: the app makes no network call. This manifest asks for the
+         Bluetooth permissions only, and CI fails when the release APK
+         declares the permission for the network. The manifests of debug
+         and profile ask for that one, for the Flutter tools only. -->
+    <!-- The Bluetooth table (E03): a host advertises and serves the table,
+         a joiner scans and connects. Android 12 and newer have these 3
+         permissions; the scan is not used to find out where the phone is. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <!-- Android 11 and older: Bluetooth needs these, and a scan needs a
+         location permission there. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <application
         android:label="Tichu"
         android:name="${applicationName}"
