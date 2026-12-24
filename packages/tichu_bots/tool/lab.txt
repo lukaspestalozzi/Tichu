@@ -1,6 +1,5 @@
 # The duels of the bot lab, see .github/workflows/bot-lab.yml.
 # <name> <bot A> <bot B> <deals of one part> <parts>
-x200-s200 expert:200:heg search:200 100 8
-x200t-x200 expert:200:heg@tuned expert:200:heg 100 8
-x40t-x40 expert:40:heg@tuned expert:40:heg 250 6
-x800-x200 expert:800:heg expert:200:heg 40 12
+n1-s200 neural:0@tools/train/models/step1-256x3.bin search:200 150 4
+n1-x200t neural:0@tools/train/models/step1-256x3.bin expert:200:heg@tuned 150 4
+n1-h neural:0@tools/train/models/step1-256x3.bin heuristic 2000 1

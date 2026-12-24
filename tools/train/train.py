@@ -183,8 +183,16 @@ def main():
         os.replace(checkpoint + ".tmp", checkpoint)
 
     def load(paths):
-        arrays = [read_samples(path) for path in paths]
-        return torch.from_numpy(np.concatenate(arrays)).to(device)
+        # One array for all files: the data of a long run fills the memory
+        # only one time.
+        counts = [(os.path.getsize(path) - 20) // SAMPLE_BYTES
+                  for path in paths]
+        rows = np.empty((sum(counts), SAMPLE_BYTES), dtype=np.uint8)
+        start = 0
+        for path, count in zip(paths, counts):
+            rows[start:start + count] = read_samples(path)[:count]
+            start += count
+        return torch.from_numpy(rows).to(device)
 
     def train(rows, count):
         nonlocal steps
@@ -206,12 +214,13 @@ def main():
 
     if not args.watch:
         paths = files()
-        rows = load(paths)
-        # The samples of the last file in every 20 are not trained on.
-        held = load(paths[::20]) if len(paths) >= 20 else rows[-len(rows) // 20:]
+        # One file in every 20 is not trained on.
         if len(paths) >= 20:
+            held = load(paths[::20])
             rows = load([p for i, p in enumerate(paths) if i % 20])
         else:
+            rows = load(paths)
+            held = rows[-len(rows) // 20:]
             rows = rows[: -len(rows) // 20]
         target = batches.unpack(held[:200_000], False)[1]
         print(f"{rows.shape[0]} samples, {held.shape[0]} held back, "
