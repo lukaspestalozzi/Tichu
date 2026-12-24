@@ -35,8 +35,11 @@ final class TablePlayer {
 /// Who holds each seat of an open table: 4 seats, each empty or a player.
 /// Immutable.
 ///
-/// The seating exists from the opening of the table to the start of the
-/// match. From then on the table snapshot names the holder of each seat.
+/// The seating names the players from the opening of the table on. After
+/// the start of the match the table snapshot names the holder of each seat,
+/// and the seating changes only when a new player gets a bot seat
+/// (E03-REQ-55). The host knows a player that comes back by the player id
+/// in it (E03-REQ-22).
 final class Seating {
   /// A seating. [seats] holds the player of each seat, or null for an
   /// empty seat. Throws an [ArgumentError] unless it has 4 entries.
@@ -100,11 +103,9 @@ enum RefuseReason {
   /// The joiner names another protocol version or schema version.
   versionMismatch,
 
-  /// Every seat of the table is held.
+  /// Every seat of the table is held. During a match: no bot holds a seat
+  /// from the start, so no seat is there for a new player (E03-REQ-25).
   tableFull,
-
-  /// The match has started.
-  matchRunning,
 }
 
 /// How the host answers a proposal.
@@ -129,7 +130,7 @@ enum ProposalResult {
 /// message have the JSON form of AD-8, unchanged.
 ///
 /// A joiner sends [Hello] and [Proposal]. The host sends [Refused],
-/// [SeatingMessage], [SnapshotMessage] and [Answer].
+/// [SeatingMessage], [SnapshotMessage], [Answer] and [TableEnded].
 sealed class TableMessage {
   const TableMessage();
 
@@ -179,13 +180,19 @@ sealed class TableMessage {
             length: seatCount,
           ),
         );
-        final yourSeat = object.integer('yourSeat', min: 0, max: seatCount - 1);
-        if (seating[yourSeat] == null) {
+        final yourSeat = object.integerOrNull(
+          'yourSeat',
+          min: 0,
+          max: seatCount - 1,
+        );
+        if (yourSeat != null && seating[yourSeat] == null) {
           throw FormatException(
             'table message.yourSeat: the seat $yourSeat is empty',
           );
         }
         return SeatingMessage(seating, yourSeat: yourSeat);
+      case TableEnded._type:
+        return const TableEnded();
       case SnapshotMessage._type:
         return SnapshotMessage(
           TableSnapshot.fromJson(object.value('snapshot')),
@@ -336,8 +343,12 @@ final class Refused extends TableMessage {
   String toString() => 'Refused(${reason.name})';
 }
 
-/// The seating of the open table, for one joiner (E03-REQ-07). The seating
-/// is a message of its own, because a table snapshot needs a game state.
+/// The seating of the table, for one joiner (E03-REQ-07). The seating is a
+/// message of its own, because a table snapshot needs a game state.
+///
+/// The host sends it at each change of the seating, and to a phone that
+/// says hello during the match: a player that is back, or a new player
+/// that waits for a seat (E03-REQ-22, E03-REQ-25).
 final class SeatingMessage extends TableMessage {
   const SeatingMessage(this.seating, {required this.yourSeat});
 
@@ -345,8 +356,9 @@ final class SeatingMessage extends TableMessage {
 
   final Seating seating;
 
-  /// The seat of the joiner that gets the message.
-  final int yourSeat;
+  /// The seat of the joiner that gets the message. Null for a player that
+  /// waits for a seat.
+  final int? yourSeat;
 
   @override
   Map<String, Object?> toJson() => _messageJson(_type, {
@@ -368,6 +380,26 @@ final class SeatingMessage extends TableMessage {
 
   @override
   String toString() => 'SeatingMessage($seating, your seat $yourSeat)';
+}
+
+/// The table has ended: the host player closed it, or the match of the host
+/// stopped on an error (E03-REQ-26). The host ends the link after it.
+final class TableEnded extends TableMessage {
+  const TableEnded();
+
+  static const String _type = 'tableEnded';
+
+  @override
+  Map<String, Object?> toJson() => _messageJson(_type, const {});
+
+  @override
+  bool operator ==(Object other) => other is TableEnded;
+
+  @override
+  int get hashCode => (TableEnded).hashCode;
+
+  @override
+  String toString() => 'TableEnded()';
 }
 
 /// A table snapshot of the host (AD-5, E03-REQ-10).

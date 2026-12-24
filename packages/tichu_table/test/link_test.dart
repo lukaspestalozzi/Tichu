@@ -296,4 +296,144 @@ void main() {
       },
     );
   });
+
+  group('in-memory link: break and restore', () {
+    test('drop: both ends get PeerDisconnected, and the messages that wait '
+        'on that connection are lost', () async {
+      final hostLink = MemoryLink();
+      final host = End(hostLink);
+      final a = End(hostLink.join('a'));
+      final b = End(hostLink.join('b'));
+      await settle();
+      host.events.clear();
+      a.events.clear();
+      b.events.clear();
+
+      unawaited(hostLink.send('a', bytes([1])));
+      unawaited(a.link.send('host', bytes([2])));
+      unawaited(hostLink.send('b', bytes([3])));
+      hostLink.drop('a');
+      // No end knows yet: a message of this moment is lost too.
+      expect(hostLink.peers, {'a', 'b'});
+      expect(a.link.peers, {'host'});
+      unawaited(a.link.send('host', bytes([4])));
+      unawaited(hostLink.send('a', bytes([5])));
+      await settle();
+
+      expect(host.events, ['disconnected a']);
+      expect(a.events, ['disconnected host']);
+      expect(b.events, ['message host [3]']);
+      expect(hostLink.peers, {'b'});
+      expect(a.link.peers, isEmpty);
+      // The end of the joiner is not closed.
+      expect(a.done, isFalse);
+      await expectLater(hostLink.send('a', bytes([6])), throwsStateError);
+      await expectLater(a.link.send('host', bytes([7])), throwsStateError);
+    });
+
+    test('reconnect: the same joiner end and the host get PeerConnected '
+        'again, and messages flow', () async {
+      final hostLink = MemoryLink();
+      final host = End(hostLink);
+      final a = End(hostLink.join('a'));
+      await settle();
+      hostLink.drop('a');
+      await settle();
+      host.events.clear();
+      a.events.clear();
+
+      hostLink.reconnect('a');
+      expect(hostLink.peers, isEmpty);
+      await settle();
+
+      expect(host.events, ['connected a']);
+      expect(a.events, ['connected host']);
+      expect(hostLink.peers, {'a'});
+      expect(a.link.peers, {'host'});
+      unawaited(hostLink.send('a', bytes([1])));
+      unawaited(a.link.send('host', bytes([2])));
+      await settle();
+      expect(host.events.last, 'message a [2]');
+      expect(a.events.last, 'message host [1]');
+
+      // A second break of the same joiner.
+      hostLink.drop('a');
+      await settle();
+      hostLink.reconnect('a');
+      await settle();
+      expect(host.events.sublist(2), ['disconnected a', 'connected a']);
+      expect(a.events.sublist(2), ['disconnected host', 'connected host']);
+    });
+
+    test('drop and reconnect in the same moment: each end gets the 2 '
+        'events in order, and no message of the old connection '
+        'arrives', () async {
+      final hostLink = MemoryLink();
+      final host = End(hostLink);
+      final a = End(hostLink.join('a'));
+      await settle();
+      host.events.clear();
+      a.events.clear();
+
+      unawaited(a.link.send('host', bytes([1])));
+      hostLink
+        ..drop('a')
+        ..reconnect('a');
+      // Still on the old connection.
+      unawaited(hostLink.send('a', bytes([2])));
+      await settle();
+      unawaited(a.link.send('host', bytes([3])));
+      await settle();
+
+      expect(host.events, ['disconnected a', 'connected a', 'message a [3]']);
+      expect(a.events, ['disconnected host', 'connected host']);
+    });
+
+    test('a joiner that the host disconnected can connect again', () async {
+      final hostLink = MemoryLink();
+      final host = End(hostLink);
+      final a = End(hostLink.join('a'));
+      await settle();
+      await hostLink.disconnect('a');
+      await settle();
+
+      hostLink.reconnect('a');
+      await settle();
+
+      expect(host.events, ['connected a', 'connected a']);
+      expect(a.events, [
+        'connected host',
+        'disconnected host',
+        'connected host',
+      ]);
+    });
+
+    test('drop of a peer that is not connected, and reconnect of a peer '
+        'that is connected, unknown or closed: StateError', () async {
+      final hostLink = MemoryLink();
+      End(hostLink);
+      final a = End(hostLink.join('a'));
+      final b = End(hostLink.join('b'));
+      await settle();
+
+      expect(() => hostLink.drop('nobody'), throwsStateError);
+      expect(() => hostLink.reconnect('nobody'), throwsStateError);
+      expect(() => hostLink.reconnect('a'), throwsStateError);
+      hostLink.drop('a');
+      expect(() => hostLink.drop('a'), throwsStateError);
+      await settle();
+      expect(() => hostLink.drop('a'), throwsStateError);
+
+      // The joiner closed its end: nothing is there to connect.
+      await b.link.close();
+      await settle();
+      expect(() => hostLink.drop('b'), throwsStateError);
+      expect(() => hostLink.reconnect('b'), throwsStateError);
+
+      await hostLink.close();
+      expect(() => hostLink.reconnect('a'), throwsStateError);
+      await settle();
+      expect(a.events, ['connected host', 'disconnected host']);
+    });
+  });
 }

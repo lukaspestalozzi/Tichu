@@ -56,6 +56,30 @@ Future<Move?>? Function(BotRequest request) onCallRequest(
   return isCallRequest(request) ? answer(request) : null;
 };
 
+/// A human driver that proposes what the test gives it.
+class ManualHuman implements SeatDriver {
+  ManualHuman(this.name);
+
+  final String name;
+  Completer<Move?>? _answer;
+
+  @override
+  SeatHolder get holder => HumanHolder(name);
+
+  @override
+  Future<Move?> requestMove(MoveRequest request) =>
+      (_answer = Completer()).future;
+
+  /// Answers the open request with [move].
+  void answer(Move move) => _answer!.complete(move);
+
+  @override
+  void cancelRequest() {}
+
+  @override
+  void moveRejected(Move move, RejectReason reason) {}
+}
+
 void main() {
   group('table loop', () {
     test('a table of 4 random bots plays a match to its end', () async {
@@ -577,6 +601,47 @@ void main() {
       }
     });
 
+    test(
+      'replaceDriver cancels the open request of every seat before it '
+      'publishes the snapshot, and the table asks every seat again',
+      () async {
+        final humans = [
+          for (var seat = 0; seat < seatCount; seat++) WaitingHuman(),
+        ];
+        final openAtSnapshot = <List<bool>>[];
+        final table = Table(
+          setup: shortMatch(16),
+          drivers: humans,
+          onSnapshot: (_) => openAtSnapshot.add([
+            for (final human in humans) human.hasOpenRequest,
+          ]),
+        );
+        final done = table.run();
+        await pumpEventQueue();
+        expect([
+          for (final human in humans) human.hasOpenRequest,
+        ], everyElement(isTrue));
+
+        final next = WaitingHuman();
+        table.replaceDriver(2, next);
+
+        // A driver that answers a request from now on answers a request of
+        // the table as it is after the replacement.
+        expect(openAtSnapshot.last, everyElement(isFalse));
+        await pumpEventQueue();
+        expect(next.hasOpenRequest, isTrue);
+        for (final seat in [0, 1, 3]) {
+          expect(humans[seat].hasOpenRequest, isTrue);
+          expect(humans[seat].requests, hasLength(2));
+          expect(humans[seat].cancels, 1);
+          expect(humans[seat].requests.last.stateVersion, 1);
+        }
+        expect(humans[2].requests, hasLength(1));
+        table.stop();
+        await done;
+      },
+    );
+
     test('a bot with an open request is replaced before its time limit: '
         'no fault', () async {
       final silent = SilentBot(randomSpec(13, 0));
@@ -707,6 +772,140 @@ void main() {
       expect(human.requests.last.stateVersion, greaterThan(61));
     });
   });
+  group('E03-REQ-28, INV-1 driver change window', () {
+    /// The places where the loop takes the answer of a driver. Each one
+    /// gives a table that waits for the driver of seat 0, and the function
+    /// that lets that driver answer with a call.
+    ///
+    /// In the first 2 the human of seat 1 proposes a pass in the same
+    /// moment, just before: the table rejects it and then finds the answer
+    /// of seat 0 already there. It takes such an answer one microtask
+    /// later, and the driver of the seat can change in between.
+    final cases =
+        <
+          String,
+          (Table, void Function()) Function(
+            void Function(TableSnapshot snapshot) onSnapshot,
+          )
+        >{
+          'the proposal of a human': (onSnapshot) {
+            final old = ManualHuman('Old');
+            final other = ManualHuman('Other');
+            final table = Table(
+              setup: shortMatch(31),
+              drivers: [old, other, WaitingHuman(), WaitingHuman()],
+              onSnapshot: onSnapshot,
+            );
+            return (
+              table,
+              () {
+                other.answer(const Pass());
+                old.answer(const GrandTichuDecision(true));
+              },
+            );
+          },
+          'the answer of a bot that must act': (onSnapshot) {
+            final answer = Completer<Move?>();
+            final old = ScriptBot(randomSpec(31, 0), (_) => answer.future);
+            final other = ManualHuman('Other');
+            final table = Table(
+              setup: shortMatch(31),
+              drivers: [BotDriver(old), other, WaitingHuman(), WaitingHuman()],
+              onSnapshot: onSnapshot,
+            );
+            return (
+              table,
+              () {
+                other.answer(const Pass());
+                answer.complete(const GrandTichuDecision(true));
+              },
+            );
+          },
+          'the answer of a bot to the call request': (onSnapshot) {
+            final answer = Completer<Move?>();
+            final old = ScriptBot(
+              randomSpec(31, 0),
+              onCallRequest((_) => answer.future),
+            );
+            final table = Table(
+              setup: shortMatch(31),
+              drivers: [
+                BotDriver(old),
+                for (var seat = 1; seat < seatCount; seat++)
+                  BotDriver(
+                    ScriptBot(
+                      randomSpec(31, seat),
+                      onCallRequest((_) => Future.value()),
+                    ),
+                  ),
+              ],
+              onSnapshot: onSnapshot,
+            );
+            return (table, () => answer.complete(const CallTichu()));
+          },
+        };
+
+    for (final MapEntry(key: what, value: open) in cases.entries) {
+      test('$what, and replaceDriver in each microtask after it: no '
+          'snapshot after the snapshot of the replacement holds a move of '
+          'the old driver', () async {
+        final applied = <int, bool>{};
+        for (var k = 0; k <= 8; k++) {
+          final snapshots = <TableSnapshot>[];
+          final (table, answer) = open(snapshots.add);
+          final done = table.run();
+          await pumpEventQueue();
+          expect(table.snapshot.state.calls[0], TichuCall.none);
+
+          answer();
+          for (var hop = 0; hop < k; hop++) {
+            await null;
+          }
+          table.replaceDriver(0, ManualHuman('New'));
+          final at = snapshots.length - 1;
+          await pumpEventQueue();
+
+          expect(snapshots[at].holders[0], const HumanHolder('New'));
+          // The table took the move before the replacement, or never.
+          final call = snapshots[at].state.calls[0];
+          for (final later in snapshots.skip(at + 1)) {
+            expect(later.state.calls[0], call, reason: 'k = $k, $later');
+          }
+          expect(table.snapshot.state.calls[0], call, reason: 'k = $k');
+          applied[k] = call != TichuCall.none;
+          table.stop();
+          await done;
+        }
+        // The hops reach from an answer that the table has not seen to a
+        // move that it has applied: the window lies between them.
+        expect(applied[0], isFalse);
+        expect(applied[8], isTrue);
+      });
+
+      test('$what, and stop in each microtask after it: no further '
+          'snapshot comes', () async {
+        for (var k = 0; k <= 8; k++) {
+          final snapshots = <TableSnapshot>[];
+          final (table, answer) = open(snapshots.add);
+          final done = table.run();
+          await pumpEventQueue();
+
+          answer();
+          for (var hop = 0; hop < k; hop++) {
+            await null;
+          }
+          table.stop();
+          final count = snapshots.length;
+          final last = await done;
+          await pumpEventQueue();
+
+          expect(snapshots, hasLength(count), reason: 'k = $k');
+          expect(last, same(snapshots.last.state), reason: 'k = $k');
+        }
+      });
+    }
+  });
+
   group('E02-REQ-05 call before the exchange', () {
     test('the table asks each bot seat one time for a call before it asks '
         'any seat for exchange cards', () async {

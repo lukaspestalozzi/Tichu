@@ -109,6 +109,16 @@ jobs:
       - name: A host player, a joiner and 2 bots play their matches
         working-directory: packages/tichu_table
         run: dart run tichu_table:simulate --matches 50 --seed 1 --joiners 1
+      # E03-REQ-30, INV-4: the gate for drops and rejoins. The links of the
+      # joiners break and come back at random, from fixed seeds, and the
+      # host seats stand-in bots. The step fails when a match fails or when
+      # the game session of a connected player differs from the host (exit
+      # code 1). The run takes about 30 s on a development machine.
+      - name: Players drop and rejoin at tables over the in-memory link
+        working-directory: packages/tichu_table
+        run: >-
+          dart run tichu_table:simulate --matches 100 --seed 1 --joiners 3
+          --drops 20
 
   app:
     runs-on: ubuntu-latest

@@ -46,6 +46,8 @@ void main() {
       ),
       for (final reason in RefuseReason.values) Refused(reason),
       SeatingMessage(Seating([anna, null, ben, null]), yourSeat: 2),
+      SeatingMessage(Seating([anna, null, ben, null]), yourSeat: null),
+      const TableEnded(),
       SnapshotMessage(snapshot),
       const Proposal(id: 0, stateVersion: 0, move: Pass()),
       Proposal(
@@ -228,6 +230,80 @@ void main() {
       expect(
         () =>
             TableMessage.fromBytes(wire({...message.toJson(), 'yourSeat': 1})),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('story 2: a waiting player and the end of the table', () {
+    test('E03-REQ-25: a seating message for a waiting player has no seat '
+        'for the receiver', () {
+      final seating = Seating([anna, null, ben, null]);
+      final message = SeatingMessage(seating, yourSeat: null);
+      expect(message.yourSeat, isNull);
+      expect(message.toJson(), {
+        'protocolVersion': 1,
+        'type': 'seating',
+        'seats': [
+          {'id': 'p-anna', 'name': 'Anna'},
+          null,
+          {'id': 'p-ben', 'name': 'Ben'},
+          null,
+        ],
+        'yourSeat': null,
+      });
+      final back = TableMessage.fromBytes(message.toBytes()) as SeatingMessage;
+      expect(back, message);
+      expect(back.yourSeat, isNull);
+      expect(back, isNot(SeatingMessage(seating, yourSeat: 0)));
+      expect(back.hashCode, message.hashCode);
+      expect('$message', isNot('${SeatingMessage(seating, yourSeat: 0)}'));
+    });
+
+    test('a seating message with another type of yourSeat, or with none, '
+        'is a FormatException', () {
+      final json = SeatingMessage(
+        Seating([anna, null, ben, null]),
+        yourSeat: null,
+      ).toJson();
+      for (final value in <Object?>['2', 2.5, true, -1, 4, <Object?>[]]) {
+        expect(
+          () => TableMessage.fromBytes(wire({...json, 'yourSeat': value})),
+          throwsFormatException,
+          reason: '$value',
+        );
+      }
+      expect(
+        () => TableMessage.fromBytes(wire({...json}..remove('yourSeat'))),
+        throwsFormatException,
+      );
+    });
+
+    test('E03-REQ-26: the message "table ended" comes back from its '
+        'bytes', () {
+      const message = TableEnded();
+      expect(message.toJson(), {'protocolVersion': 1, 'type': 'tableEnded'});
+      final back = TableMessage.fromBytes(message.toBytes());
+      expect(back, isA<TableEnded>());
+      expect(back, message);
+      expect(back.hashCode, message.hashCode);
+      expect('$message', 'TableEnded()');
+    });
+
+    test('a refusal has no reason "matchRunning": a hello during a match '
+        'is a rejoin, a waiting player or a full table', () {
+      expect(
+        [for (final reason in RefuseReason.values) reason.name],
+        ['versionMismatch', 'tableFull'],
+      );
+      expect(
+        () => TableMessage.fromBytes(
+          wire({
+            'protocolVersion': 1,
+            'type': 'refused',
+            'reason': 'matchRunning',
+          }),
+        ),
         throwsFormatException,
       );
     });

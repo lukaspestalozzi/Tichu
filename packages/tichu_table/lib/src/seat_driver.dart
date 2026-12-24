@@ -8,6 +8,11 @@ import 'package:tichu_engine/tichu_engine.dart';
 /// The JSON form (AD-8) has a `type` field: `human` with the name, or `bot`
 /// with the bot specification. The bot specification of a seat lives here
 /// and not in the match setup.
+///
+/// A human holder that waits for its player has the field `waiting`, and a
+/// stand-in bot has the field `standInFor` (E03-REQ-19, E03-REQ-20). Both
+/// fields are optional: a form with no such field reads as a holder with
+/// its player and as a bot of the table, so the schema version stays.
 sealed class SeatHolder {
   const SeatHolder();
 
@@ -17,10 +22,21 @@ sealed class SeatHolder {
   /// input.
   factory SeatHolder.fromJson(Object? json) {
     final object = JsonObject(json, 'seat holder');
+    final fields = json as Map<String, Object?>;
     final type = object.string('type');
     return switch (type) {
-      HumanHolder._type => HumanHolder(object.string('name')),
-      BotHolder._type => BotHolder(BotSpec.fromJson(object.value('spec'))),
+      HumanHolder._type => HumanHolder(
+        object.string('name'),
+        waiting:
+            fields.containsKey(HumanHolder._waitingKey) &&
+            object.boolean(HumanHolder._waitingKey),
+      ),
+      BotHolder._type => BotHolder(
+        BotSpec.fromJson(object.value('spec')),
+        standInFor: fields.containsKey(BotHolder._standInForKey)
+            ? object.string(BotHolder._standInForKey)
+            : null,
+      ),
       _ => throw FormatException('seat holder: unknown type $type'),
     };
   }
@@ -31,46 +47,69 @@ sealed class SeatHolder {
 
 /// A human holds the seat.
 final class HumanHolder extends SeatHolder {
-  const HumanHolder(this.name);
+  const HumanHolder(this.name, {this.waiting = false});
 
   static const String _type = 'human';
+  static const String _waitingKey = 'waiting';
 
   /// The name that the player chose.
   final String name;
 
-  @override
-  Map<String, Object?> toJson() => {'type': _type, 'name': name};
+  /// True when the seat waits for its player: the link to the phone of the
+  /// player has ended (E03-REQ-19).
+  final bool waiting;
 
   @override
-  bool operator ==(Object other) => other is HumanHolder && other.name == name;
+  Map<String, Object?> toJson() => {
+    'type': _type,
+    'name': name,
+    if (waiting) _waitingKey: true,
+  };
 
   @override
-  int get hashCode => Object.hash(HumanHolder, name);
+  bool operator ==(Object other) =>
+      other is HumanHolder && other.name == name && other.waiting == waiting;
 
   @override
-  String toString() => 'HumanHolder($name)';
+  int get hashCode => Object.hash(HumanHolder, name, waiting);
+
+  @override
+  String toString() => 'HumanHolder($name${waiting ? ', waiting' : ''})';
 }
 
 /// A bot holds the seat.
 final class BotHolder extends SeatHolder {
-  const BotHolder(this.spec);
+  const BotHolder(this.spec, {this.standInFor});
 
   static const String _type = 'bot';
+  static const String _standInForKey = 'standInFor';
 
   /// The bot specification, with the declared information access.
   final BotSpec spec;
 
-  @override
-  Map<String, Object?> toJson() => {'type': _type, 'spec': spec.toJson()};
+  /// The name of the player that the bot stands in for (E03-REQ-20). Null
+  /// for a bot that holds its seat from the start of the match.
+  final String? standInFor;
 
   @override
-  bool operator ==(Object other) => other is BotHolder && other.spec == spec;
+  Map<String, Object?> toJson() => {
+    'type': _type,
+    'spec': spec.toJson(),
+    _standInForKey: ?standInFor,
+  };
 
   @override
-  int get hashCode => Object.hash(BotHolder, spec);
+  bool operator ==(Object other) =>
+      other is BotHolder &&
+      other.spec == spec &&
+      other.standInFor == standInFor;
 
   @override
-  String toString() => 'BotHolder($spec)';
+  int get hashCode => Object.hash(BotHolder, spec, standInFor);
+
+  @override
+  String toString() =>
+      'BotHolder($spec${standInFor == null ? '' : ', stand-in for $standInFor'})';
 }
 
 /// What the table asks the driver of a seat.
@@ -161,16 +200,20 @@ abstract interface class SeatDriver {
 /// specification declares (AD-7). A bot with "seat view" gets the seat view
 /// of its seat and the time budget, nothing else.
 final class BotDriver implements SeatDriver {
-  /// A driver for [bot].
-  BotDriver(this.bot);
+  /// A driver for [bot]. With [standInFor] the bot is a stand-in: the
+  /// holder names the player whose seat it plays.
+  BotDriver(this.bot, {this.standInFor});
 
   /// A driver for the bot that [spec] names, see [createBot].
-  BotDriver.fromSpec(BotSpec spec) : bot = createBot(spec);
+  BotDriver.fromSpec(BotSpec spec) : bot = createBot(spec), standInFor = null;
 
   final Bot bot;
 
+  /// See [BotHolder.standInFor].
+  final String? standInFor;
+
   @override
-  SeatHolder get holder => BotHolder(bot.spec);
+  SeatHolder get holder => BotHolder(bot.spec, standInFor: standInFor);
 
   @override
   Future<Move?> requestMove(MoveRequest request) => bot.chooseMove(

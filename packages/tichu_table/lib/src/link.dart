@@ -11,6 +11,11 @@ import 'dart:typed_data';
 /// A link carries whole messages: the receiver gets the bytes that the
 /// sender gave, and the messages of one sender to one peer arrive in the
 /// order of sending.
+///
+/// A link can break and come back: after the [PeerDisconnected] of a peer a
+/// [PeerConnected] of the same peer id can follow. No message of the old
+/// connection comes after its [PeerDisconnected]: a message that was on its
+/// way is lost.
 abstract interface class Link {
   /// What happens at this end: a peer connects, a peer is gone, a message
   /// arrives. The stream has one listener, and it keeps the events until
@@ -85,6 +90,9 @@ final class MessageReceived extends LinkEvent {
 /// the other side has left can still send for a moment, and that message is
 /// lost. The end that calls [disconnect] or [close] gets no
 /// [PeerDisconnected] for it.
+///
+/// A test breaks the connection of a joiner with [drop] and restores it
+/// with [reconnect].
 final class MemoryLink implements Link {
   /// A host end with no joiner. A joiner sees the host as the peer
   /// [hostId].
@@ -126,13 +134,54 @@ final class MemoryLink implements Link {
       throw StateError('a joiner with the id $peerId is connected');
     }
     final joiner = _MemoryEnd(this);
+    _connect(joiner, peerId);
+    return joiner;
+  }
+
+  /// Breaks the connection of the joiner [peerId], as a radio does: both
+  /// ends get a [PeerDisconnected] in a later microtask, and the messages
+  /// that wait on the connection are lost, in both directions. The end of
+  /// the joiner stays open, so [reconnect] can restore the connection.
+  ///
+  /// Throws a [StateError] when no joiner with that id is connected.
+  void drop(String peerId) {
+    final connection = _connections[peerId];
+    if (connection == null || !connection.open) {
+      throw StateError('no joiner with the id $peerId is connected');
+    }
+    connection
+      ..open = false
+      ..lost = true;
+    final joiner = connection.joiner;
+    _host._connections.remove(connection);
+    joiner._connections.remove(connection);
+    _schedule(_host, connection, _EventKind.disconnected);
+    _schedule(joiner, connection, _EventKind.disconnected);
+  }
+
+  /// Connects the joiner [peerId] again, on the end that [join] returned.
+  /// Both ends get a [PeerConnected] in a later microtask.
+  ///
+  /// Throws a [StateError] when the joiner is connected, when no joiner had
+  /// that id, and when its end or the host end is closed.
+  void reconnect(String peerId) {
+    final old = _connections[peerId];
+    if (old == null) throw StateError('no joiner had the id $peerId');
+    if (old.open) throw StateError('the joiner $peerId is connected');
+    if (_host._closed || old.joiner._closed) {
+      throw StateError('an end of the link to $peerId is closed');
+    }
+    _connect(old.joiner, peerId);
+  }
+
+  /// Makes a new connection between the host end and [joiner].
+  void _connect(_MemoryEnd joiner, String peerId) {
     final connection = _Connection(_host, joiner, peerId);
     _connections[peerId] = connection;
     _host._connections.add(connection);
     joiner._connections.add(connection);
     _schedule(_host, connection, _EventKind.connected);
     _schedule(joiner, connection, _EventKind.connected);
-    return joiner;
   }
 
   @override
@@ -176,8 +225,12 @@ final class _Connection {
   final _MemoryEnd joiner;
   final String joinerId;
 
-  /// False when one side has ended the connection.
+  /// False when one side has ended the connection, or the connection broke.
   bool open = true;
+
+  /// True when the connection broke, see [MemoryLink.drop]: its messages
+  /// are lost.
+  bool lost = false;
 
   _MemoryEnd otherThan(_MemoryEnd end) => identical(end, host) ? joiner : host;
 
@@ -269,8 +322,9 @@ final class _MemoryEnd implements Link {
         _peers.remove(peerId);
         _controller.add(PeerDisconnected(peerId));
       case _EventKind.message:
-        // This end has ended the connection: the message is lost.
-        if (!identical(_peers[peerId], connection)) return;
+        // This end has ended the connection, or the connection broke: the
+        // message is lost.
+        if (!identical(_peers[peerId], connection) || connection.lost) return;
         _controller.add(MessageReceived(peerId, message!));
     }
   }

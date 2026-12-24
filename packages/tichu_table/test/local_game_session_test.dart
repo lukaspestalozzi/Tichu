@@ -1618,6 +1618,292 @@ void main() {
       );
     });
   });
+
+  group('replaceHolder: a new holder for a seat during the match (E03)', () {
+    const ben = HumanHolder('Ben');
+    const benWaits = HumanHolder('Ben', waiting: true);
+    final standInSpec = BotSpec(botId: RandomBot.id, seed: 77);
+    final standIn = BotHolder(standInSpec, standInFor: 'Ben');
+
+    /// A session with Anna at seat 0, Ben at seat 2 and a random bot at
+    /// the seats 1 and 3. The bots have answered "Grand Tichu?".
+    Future<LocalGameSession> table(
+      int seed, {
+      List<TableSnapshot>? snapshots,
+      Duration botPace = Duration.zero,
+      Duration botTimeLimit = Table.defaultBotTimeLimit,
+      BotFactory botFactory = createBot,
+      TimerFactory createTimer = Timer.new,
+    }) async {
+      final session = LocalGameSession(
+        setup: MatchSetup(seed: seed),
+        playerName: 'Anna',
+        otherHumans: const {2: ben},
+        bots: {1: randomSpec(seed, 1), 3: randomSpec(seed, 3)},
+        botPace: botPace,
+        botTimeLimit: botTimeLimit,
+        botFactory: botFactory,
+        createTimer: createTimer,
+        onSnapshot: snapshots?.add,
+      );
+      addTearDown(session.dispose);
+      await settle();
+      expect(session.view.view.phase, Phase.grandTichu);
+      expect(session.view.view.seatsToAct, [0, 2]);
+      return session;
+    }
+
+    test('a waiting human, a stand-in bot and the human again: the next '
+        'snapshot has that holder at the seat and a state version that is '
+        '1 higher', () async {
+      final snapshots = <TableSnapshot>[];
+      final session = await table(5, snapshots: snapshots);
+      var views = 0;
+      session.addListener(() => views++);
+      final version = session.view.stateVersion;
+      final state = snapshots.last.state;
+
+      session.replaceHolder(2, benWaits);
+      expect(snapshots.last.stateVersion, version + 1);
+      expect(snapshots.last.holders[2], benWaits);
+      expect(snapshots.last.state, same(state));
+      expect(session.view.stateVersion, version + 1);
+      expect(session.view.holders, snapshots.last.holders);
+      expect(views, 1);
+      // A waiting seat is a human seat: the table asks no bot for it.
+      await settle();
+      expect(session.view.stateVersion, version + 1);
+      expect(session.botReport.seats.keys, [1, 3]);
+
+      session.replaceHolder(2, standIn);
+      expect(snapshots.last.stateVersion, version + 2);
+      expect(snapshots.last.holders[2], standIn);
+      expect(snapshots.last.state, same(state));
+      expect(session.botReport.seats.keys, [1, 2, 3]);
+      // The bot plays the seat.
+      await settle();
+      expect(session.view.stateVersion, version + 3);
+      expect(session.view.view.grandTichuDecided[2], isTrue);
+      expect(
+        () => session.sendFor(2, const GrandTichuDecision(false)),
+        throwsArgumentError,
+      );
+
+      session.replaceHolder(2, ben);
+      expect(snapshots.last.stateVersion, version + 4);
+      expect(snapshots.last.holders[2], ben);
+      expect(session.botReport.seats.keys, [1, 3]);
+      for (var i = 0; i < snapshots.length; i++) {
+        expect(snapshots[i].stateVersion, i);
+      }
+    });
+
+    test('a human holder, waiting or not, gives a seat that sendFor '
+        'serves', () async {
+      final session = await table(6);
+      session.replaceHolder(2, benWaits);
+      expect(await session.sendFor(2, const Pass()), RejectReason.wrongPhase);
+      expect(await session.sendFor(2, const GrandTichuDecision(true)), isNull);
+      expect(session.view.view.calls[2], TichuCall.grandTichu);
+
+      session.replaceHolder(2, ben);
+      expect(await session.send(const GrandTichuDecision(false)), isNull);
+      await settle();
+      expect(session.view.view.phase, Phase.exchange);
+      expect(
+        await session.sendFor(2, const StartNextRound()),
+        RejectReason.wrongPhase,
+      );
+    });
+
+    test('the moves of the old human seat that wait are dropped: they get '
+        'no answer, and the table does not apply them', () async {
+      final snapshots = <TableSnapshot>[];
+      final session = await table(7, snapshots: snapshots);
+      final version = session.view.stateVersion;
+      var answers = 0;
+      // The first move is with the table, the second one waits.
+      for (final move in const [GrandTichuDecision(true), CallTichu()]) {
+        unawaited(session.sendFor(2, move).whenComplete(() => answers++));
+      }
+
+      session.replaceHolder(2, ben);
+      await settle();
+
+      expect(answers, 0);
+      expect(session.view.stateVersion, version + 1);
+      expect(session.view.view.grandTichuDecided[2], isFalse);
+      // The new seat takes the moves of its player.
+      expect(await session.sendFor(2, const GrandTichuDecision(false)), isNull);
+      expect(session.view.view.calls[2], TichuCall.none);
+      expect(answers, 0);
+    });
+
+    test('a move of another seat in the moment of a holder change is not '
+        'lost', () async {
+      final session = await table(12);
+      session.replaceHolder(2, benWaits);
+      // The table has not asked the seats again yet.
+      expect(await session.send(const GrandTichuDecision(true)), isNull);
+      expect(session.view.view.calls[0], TichuCall.grandTichu);
+
+      // The same for a move that the table had when the holder changed.
+      final answer = session.sendFor(2, const GrandTichuDecision(true));
+      session.replaceHolder(2, benWaits);
+      var done = false;
+      unawaited(answer.whenComplete(() => done = true));
+      await settle();
+      expect(done, isFalse);
+      expect(session.view.view.grandTichuDecided[2], isFalse);
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test('a bot holder gives a bot of the bot factory of the session, and '
+        'the session paces it like its other bots', () async {
+      final clock = FakeClock();
+      final built = <BotSpec>[];
+      final snapshots = <TableSnapshot>[];
+      final session = await table(
+        8,
+        snapshots: snapshots,
+        botPace: const Duration(seconds: 1),
+        createTimer: clock.createTimer,
+        botFactory: (spec) {
+          built.add(spec);
+          return createBot(spec);
+        },
+      );
+      // The humans play until the match waits for seat 2 in a trick.
+      GameState state() => snapshots.last.state;
+      while (!(state().phase == Phase.playing &&
+          seatsToAct(state()).contains(2))) {
+        final actors = seatsToAct(state());
+        if (actors.contains(0)) {
+          expect(await session.send(fallbackMove(state(), 0)), isNull);
+        } else if (actors.contains(2)) {
+          expect(await session.sendFor(2, fallbackMove(state(), 2)), isNull);
+        } else {
+          await settle();
+          if (clock.hasTimers) clock.fireNext();
+        }
+        await settle();
+      }
+      expect(built, [randomSpec(8, 1), randomSpec(8, 3)]);
+      final version = session.view.stateVersion;
+      final before = clock.now;
+
+      session.replaceHolder(2, standIn);
+      expect(built.last, standInSpec);
+      expect(session.view.stateVersion, version + 1);
+
+      // The bot has its answer, and the answer waits for the pace.
+      await settle();
+      expect(session.view.stateVersion, version + 1);
+      expect(clock.hasTimers, isTrue);
+      clock.fireNext();
+      await settle();
+      expect(clock.now - before, const Duration(seconds: 1));
+      expect(session.view.stateVersion, version + 2);
+      expect(snapshots.last.state, isNot(same(snapshots[version + 1].state)));
+      expect(session.botReport.seats[2]!.faults, 0);
+    });
+
+    test('E03-REQ-28: a stand-in bot that answers after the player took '
+        'the seat back: the table does not apply the answer', () async {
+      // The player takes the seat back in each microtask after the answer
+      // of the bot.
+      final applied = <int, bool>{};
+      for (var k = -1; k <= 12; k++) {
+        final answer = Completer<Move?>();
+        final snapshots = <TableSnapshot>[];
+        late final ScriptBot bot;
+        final session = await table(
+          9,
+          snapshots: snapshots,
+          botFactory: (spec) => spec == standInSpec
+              ? bot = ScriptBot(spec, (_) => answer.future)
+              : createBot(spec),
+        );
+        session.replaceHolder(2, standIn);
+        await settle();
+        expect(bot.requests, hasLength(1));
+        expect(bot.requests.single.mustAct, isTrue);
+
+        // The index of the snapshot in which the player has the seat back.
+        final int at;
+        if (k < 0) {
+          // The answer comes when the player has the seat.
+          session.replaceHolder(2, ben);
+          at = snapshots.length - 1;
+          await settle();
+          answer.complete(const GrandTichuDecision(true));
+        } else {
+          answer.complete(const GrandTichuDecision(true));
+          for (var hop = 0; hop < k; hop++) {
+            await null;
+          }
+          session.replaceHolder(2, ben);
+          at = snapshots.length - 1;
+        }
+        await settle();
+        expect(snapshots[at].holders[2], ben);
+        expect(snapshots[at - 1].holders[2], standIn);
+
+        final call = snapshots[at].state.calls[2];
+        for (final later in snapshots.skip(at + 1)) {
+          expect(later.state.calls[2], call, reason: 'k = $k, $later');
+        }
+        expect(session.view.view.calls[2], call, reason: 'k = $k');
+        expect(session.view.holders[2], ben);
+        applied[k] = call != TichuCall.none;
+        session.dispose();
+      }
+      expect(applied[-1], isFalse);
+      expect(applied[0], isFalse);
+      expect(applied[12], isTrue);
+    });
+
+    test('the own seat of the session or a seat out of range: '
+        'ArgumentError, and nothing changes', () async {
+      final session = await table(10);
+      final view = session.view;
+      for (final seat in [0, -1, 4]) {
+        for (final holder in [ben, benWaits, standIn]) {
+          expect(
+            () => session.replaceHolder(seat, holder),
+            throwsArgumentError,
+            reason: 'seat $seat, $holder',
+          );
+        }
+      }
+      expect(session.view, same(view));
+    });
+
+    test('a disposed session and a session whose match has ended: '
+        'StateError', () async {
+      final disposed = await table(11);
+      disposed.dispose();
+      expect(() => disposed.replaceHolder(2, benWaits), throwsStateError);
+
+      final snapshots = <TableSnapshot>[];
+      final ended = LocalGameSession.solo(
+        seed: 3,
+        targetPoints: 100,
+        botPace: Duration.zero,
+        onSnapshot: snapshots.add,
+      );
+      addTearDown(ended.dispose);
+      ScriptedPlayer(ended);
+      final last = await ended.done;
+      expect(last.phase, Phase.matchEnd);
+      final count = snapshots.length;
+      expect(
+        () => ended.replaceHolder(1, const HumanHolder('Ben')),
+        throwsStateError,
+      );
+      expect(snapshots, hasLength(count));
+      expect(ended.view.holders[1], isA<BotHolder>());
+    });
+  });
 }
 
 /// A bot that answers its first request when [release] completes, with "no

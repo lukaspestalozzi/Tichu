@@ -112,10 +112,52 @@ class RandomPlayer {
   }
 }
 
+/// Fake time for the timer of a lost table: a timer fires when the test
+/// says so.
+class FakeTimers {
+  /// The timers that run, oldest first.
+  final running = <FakeTimer>[];
+
+  Timer create(Duration duration, void Function() callback) {
+    final timer = FakeTimer(this, duration, callback);
+    running.add(timer);
+    return timer;
+  }
+}
+
+class FakeTimer implements Timer {
+  FakeTimer(this._timers, this.duration, this._callback);
+
+  final FakeTimers _timers;
+  final Duration duration;
+  final void Function() _callback;
+
+  /// The time of the timer has passed.
+  void fire() {
+    expect(_timers.running.remove(this), isTrue);
+    _callback();
+  }
+
+  @override
+  void cancel() => _timers.running.remove(this);
+
+  @override
+  bool get isActive => _timers.running.contains(this);
+
+  @override
+  int get tick => 0;
+}
+
+/// The failure of a joiner or a session whose table is closed for
+/// [reason].
+Matcher isTableClosed(TableClosedReason reason) =>
+    isA<TableClosed>().having((closed) => closed.reason, 'reason', reason);
+
 void main() {
   late final List<TableSnapshot> snapshots;
   late FakeHost host;
   late TableJoiner joiner;
+  late FakeTimers timers;
   final log = <String>[];
   var changes = 0;
 
@@ -126,12 +168,14 @@ void main() {
   /// A joiner whose link to the fake host is there.
   setUp(() async {
     host = FakeHost();
+    timers = FakeTimers();
     log.clear();
     changes = 0;
     joiner = TableJoiner(
       link: host.link.join('a'),
       playerId: anna.id,
       playerName: anna.name,
+      createTimer: timers.create,
       log: log.add,
     )..addListener(() => changes++);
     addTearDown(joiner.close);
@@ -651,8 +695,13 @@ void main() {
         expect(session.view.stateVersion, 3, reason: what);
       }
 
-      await check('a seating', (session, host) async {
-        host.say(SeatingMessage(seating, yourSeat: 1));
+      await check('a seating that names another seat', (session, host) async {
+        host.say(
+          SeatingMessage(Seating([hostPlayer, null, null, anna]), yourSeat: 3),
+        );
+      });
+      await check('a seating with no seat', (session, host) async {
+        host.say(SeatingMessage(seating, yourSeat: null));
       });
       await check('an answer with no proposal', (session, host) async {
         host.say(const Answer.accepted(0));
@@ -672,6 +721,444 @@ void main() {
         await settle();
         host.say(const Answer.stale(0));
       });
+    });
+  });
+
+  group('E03-REQ-27 a joiner with no link to the host', () {
+    test('the link to the host breaks: the joiner is not connected, and a '
+        'timer of 60 s runs', () async {
+      final session = await started(3);
+      final before = changes;
+
+      host.link.drop('a');
+      await settle();
+
+      expect(joiner.connected, isFalse);
+      expect(changes, before + 1);
+      expect(timers.running.single.duration, const Duration(seconds: 60));
+      expect(joiner.failure, isNull);
+      expect(session.failure, isNull);
+      expect(log, isEmpty);
+    });
+
+    test('the timer fires: the joiner and its session report the table as '
+        'lost, the joiner closes its end of the link, and the session '
+        'takes no move', () async {
+      final session = await started(3);
+      var calls = 0;
+      session.addListener(() => calls++);
+      var done = false;
+      unawaited(session.send(const Pass()).whenComplete(() => done = true));
+      await settle();
+      host.link.drop('a');
+      await settle();
+      final before = changes;
+
+      timers.running.single.fire();
+      await settle();
+
+      expect(joiner.failure, isTableClosed(TableClosedReason.lost));
+      expect(session.failure, same(joiner.failure));
+      expect(joiner.failure, isA<Exception>());
+      expect(calls, 1);
+      expect(changes, before + 1);
+      expect(log, hasLength(1));
+      // The end of the joiner is closed: nothing is there to connect.
+      expect(() => host.link.reconnect('a'), throwsStateError);
+      expect(joiner.connected, isFalse);
+      expect(timers.running, isEmpty);
+      // The move that waited gets no answer, and a new one gets an error.
+      expect(done, isFalse);
+      await expectLater(session.send(const Pass()), throwsStateError);
+      expect(session.view.stateVersion, 3);
+    });
+
+    test('a joiner that the host refused before a seating: no timer runs, '
+        'and the joiner keeps the reason', () async {
+      host.say(const Refused(RefuseReason.tableFull));
+      unawaited(host.link.disconnect('a'));
+      await settle();
+
+      expect(joiner.connected, isFalse);
+      expect(timers.running, isEmpty);
+      expect(joiner.refusal, RefuseReason.tableFull);
+      expect(joiner.failure, isNull);
+    });
+
+    test('the same before the match: the joiner reports the table as '
+        'lost', () async {
+      host.say(SeatingMessage(seating, yourSeat: 1));
+      await settle();
+      host.link.drop('a');
+      await settle();
+
+      timers.running.single.fire();
+      await settle();
+
+      expect(joiner.failure, isTableClosed(TableClosedReason.lost));
+      expect(joiner.session, isNull);
+      expect(() => host.link.reconnect('a'), throwsStateError);
+    });
+
+    test('the joiner takes the time from the caller', () async {
+      final other = FakeHost();
+      final short = TableJoiner(
+        link: other.link.join('a'),
+        playerId: 'p',
+        playerName: 'n',
+        lostAfter: const Duration(milliseconds: 20),
+      );
+      addTearDown(short.close);
+      await settle();
+      other.link.drop('a');
+      await settle();
+      expect(short.failure, isNull);
+
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(short.failure, isTableClosed(TableClosedReason.lost));
+    });
+
+    test('the link comes back before the timer fires: the timer is '
+        'cancelled, the joiner says hello again, and nothing is '
+        'lost', () async {
+      final session = await started(3);
+      host.link.drop('a');
+      await settle();
+      final timer = timers.running.single;
+      final before = changes;
+
+      host.link.reconnect('a');
+      await settle();
+
+      expect(timers.running, isEmpty);
+      expect(timer.isActive, isFalse);
+      expect(joiner.connected, isTrue);
+      expect(changes, before + 1);
+      expect(host.messages, [
+        const Hello(playerId: 'p-anna', playerName: 'Anna'),
+        const Hello(playerId: 'p-anna', playerName: 'Anna'),
+      ]);
+      expect(joiner.failure, isNull);
+      expect(session.failure, isNull);
+      expect(joiner.session, same(session));
+
+      // The host gives the seat back: the seating and the snapshot of the
+      // rejoin.
+      host
+        ..say(SeatingMessage(seating, yourSeat: 1))
+        ..say(SnapshotMessage(snapshots[5]));
+      await settle();
+      expect(session.failure, isNull);
+      expect(session.view.stateVersion, 5);
+      expect(joiner.seat, 1);
+
+      // A second break has a timer of its own.
+      host.link.drop('a');
+      await settle();
+      expect(timers.running, hasLength(1));
+      await joiner.close();
+      expect(timers.running, isEmpty);
+    });
+
+    test('a refusal after the joiner had a seating: the table is lost at '
+        'once', () async {
+      final session = await started(3);
+      host.link.drop('a');
+      await settle();
+      host.link.reconnect('a');
+      await settle();
+
+      host.say(const Refused(RefuseReason.tableFull));
+      await settle();
+
+      expect(joiner.failure, isTableClosed(TableClosedReason.lost));
+      expect(session.failure, same(joiner.failure));
+      expect(joiner.connected, isFalse);
+      expect(host.events.last, 'disconnected a');
+      expect(timers.running, isEmpty);
+
+      // The same for a joiner with a seat and no session.
+      final other = FakeHost();
+      final seated = TableJoiner(
+        link: other.link.join('a'),
+        playerId: 'p',
+        playerName: 'n',
+      );
+      addTearDown(seated.close);
+      await settle();
+      other
+        ..say(SeatingMessage(seating, yourSeat: 1))
+        ..say(const Refused(RefuseReason.versionMismatch));
+      await settle();
+      expect(seated.failure, isTableClosed(TableClosedReason.lost));
+      expect(seated.refusal, isNull);
+    });
+  });
+
+  group('E03-REQ-26 the host ends the table', () {
+    test('the message "table ended" during the match: the joiner and its '
+        'session report the table as ended by the host, and the joiner '
+        'closes its end of the link', () async {
+      final session = await started(3);
+      var calls = 0;
+      session.addListener(() => calls++);
+      var done = false;
+      unawaited(session.send(const Pass()).whenComplete(() => done = true));
+      await settle();
+      final before = changes;
+
+      host.say(const TableEnded());
+      await settle();
+
+      expect(joiner.failure, isTableClosed(TableClosedReason.endedByHost));
+      expect(session.failure, same(joiner.failure));
+      expect('${joiner.failure}', contains('endedByHost'));
+      expect(calls, 1);
+      expect(changes, before + 1);
+      expect(joiner.connected, isFalse);
+      expect(host.events.last, 'disconnected a');
+      expect(log, hasLength(1));
+      expect(timers.running, isEmpty);
+      expect(done, isFalse);
+      await expectLater(session.send(const Pass()), throwsStateError);
+    });
+
+    test('the same before the match, and for a player that waits for a '
+        'seat', () async {
+      host.say(const TableEnded());
+      await settle();
+      expect(joiner.failure, isTableClosed(TableClosedReason.endedByHost));
+      expect(joiner.session, isNull);
+      expect(host.events.last, 'disconnected a');
+
+      final other = FakeHost();
+      final waiting = TableJoiner(
+        link: other.link.join('a'),
+        playerId: 'p',
+        playerName: 'n',
+      );
+      addTearDown(waiting.close);
+      await settle();
+      other
+        ..say(SeatingMessage(seating, yourSeat: null))
+        ..say(const TableEnded());
+      await settle();
+      expect(waiting.failure, isTableClosed(TableClosedReason.endedByHost));
+    });
+  });
+
+  group('E03-REQ-23 a move with no answer at a break of the link', () {
+    const move = GrandTichuDecision(false);
+
+    /// The link breaks and comes back, and the joiner has said hello
+    /// again.
+    Future<void> breakAndRestore() async {
+      host.link.drop('a');
+      await settle();
+      expect(joiner.connected, isFalse);
+      host.link.reconnect('a');
+      await settle();
+      expect(joiner.connected, isTrue);
+      expect(host.messages.last, isA<Hello>());
+    }
+
+    test('a listener sends a move on the view of the rejoin: the move goes '
+        'to the host', () async {
+      final session = await started(3);
+      await breakAndRestore();
+      host.say(SeatingMessage(seating, yourSeat: 1));
+      await settle();
+      Future<RejectReason?>? answer;
+      session.addListener(() => answer ??= session.send(move));
+
+      host.say(SnapshotMessage(snapshots[5]));
+      await settle();
+
+      expect(host.proposals, [
+        const Proposal(id: 0, stateVersion: 5, move: move),
+      ]);
+      host
+        ..say(SnapshotMessage(snapshots[6]))
+        ..say(const Answer.accepted(0));
+      expect(await answer, isNull);
+      expect(session.view.stateVersion, 6);
+    });
+
+    test('a proposal that is with the host when the link breaks: the '
+        'session does not send the move again, and send completes with '
+        'null when the session shows the snapshot of the rejoin', () async {
+      final session = await started(3);
+      final order = <String>[];
+      session.addListener(() => order.add('view ${session.view.stateVersion}'));
+      unawaited(
+        session.send(move).then((reason) {
+          order.add('answer $reason at ${session.view.stateVersion}');
+        }),
+      );
+      // A second move waits behind it.
+      unawaited(
+        session.send(const CallTichu()).then((reason) {
+          order.add('answer $reason at ${session.view.stateVersion}');
+        }),
+      );
+      await settle();
+      expect(host.proposals, [
+        const Proposal(id: 0, stateVersion: 3, move: move),
+      ]);
+
+      await breakAndRestore();
+      expect(order, isEmpty);
+      host.say(SeatingMessage(seating, yourSeat: 1));
+      await settle();
+      expect(order, isEmpty);
+      host.say(SnapshotMessage(snapshots[5]));
+      await settle();
+
+      expect(order, ['view 5', 'answer null at 5', 'answer null at 5']);
+      // No move went out again.
+      expect(host.proposals, hasLength(1));
+      expect(session.failure, isNull);
+
+      // The player moves again on the view of the rejoin.
+      final next = session.send(move);
+      await settle();
+      expect(
+        host.proposals.last,
+        const Proposal(id: 1, stateVersion: 5, move: move),
+      );
+      host
+        ..say(SnapshotMessage(snapshots[6]))
+        ..say(const Answer.accepted(1));
+      expect(await next, isNull);
+    });
+
+    test('send while the link is gone, and send before the snapshot of the '
+        'rejoin: dropped moves too', () async {
+      final session = await started(3);
+      host.link.drop('a');
+      await settle();
+      final answers = <RejectReason?>[];
+      var done = 0;
+      void send() => unawaited(
+        session.send(move).then((reason) {
+          answers.add(reason);
+          done++;
+        }),
+      );
+
+      send();
+      await settle();
+      host.link.reconnect('a');
+      await settle();
+      // The link is there, and the view is the one before the break.
+      send();
+      await settle();
+      expect(done, 0);
+      expect(host.proposals, isEmpty);
+
+      host
+        ..say(SeatingMessage(seating, yourSeat: 1))
+        ..say(SnapshotMessage(snapshots[5]));
+      await settle();
+
+      expect(answers, [null, null]);
+      expect(host.proposals, isEmpty);
+      expect(session.view.stateVersion, 5);
+    });
+
+    test('the snapshot of the rejoin has the state version of the view, '
+        'after the end of the match: the dropped move completes, and the '
+        'view stays', () async {
+      final session = await started(5);
+      var calls = 0;
+      session.addListener(() => calls++);
+      final answer = session.send(move);
+      await settle();
+      final view = session.view;
+
+      await breakAndRestore();
+      host
+        ..say(SeatingMessage(seating, yourSeat: 1))
+        ..say(SnapshotMessage(snapshots[5]));
+
+      expect(await answer, isNull);
+      expect(session.view, same(view));
+      expect(calls, 0);
+    });
+
+    test('the table is lost first: send does not complete', () async {
+      final session = await started(3);
+      var done = false;
+      unawaited(session.send(move).whenComplete(() => done = true));
+      await settle();
+      host.link.drop('a');
+      await settle();
+      unawaited(session.send(move).whenComplete(() => done = true));
+
+      timers.running.single.fire();
+      await settle();
+
+      expect(session.failure, isTableClosed(TableClosedReason.lost));
+      expect(done, isFalse);
+    });
+  });
+
+  group('story 2: a seating during the match', () {
+    test('a seating with the seat of the session is the new seating of '
+        'the joiner', () async {
+      final session = await started(3);
+      final next = Seating([hostPlayer, anna, null, ben]);
+      final before = changes;
+
+      host.say(SeatingMessage(next, yourSeat: 1));
+      await settle();
+
+      expect(joiner.seating, next);
+      expect(joiner.seat, 1);
+      expect(changes, before + 1);
+      expect(session.failure, isNull);
+      expect(joiner.failure, isNull);
+      expect(joiner.connected, isTrue);
+    });
+
+    test('E03-REQ-25: a seating with no seat for the phone: the joiner '
+        'waits for a seat, and a snapshot has no place', () async {
+      expect(joiner.waiting, isFalse);
+
+      host.say(SeatingMessage(seating, yourSeat: null));
+      await settle();
+
+      expect(joiner.waiting, isTrue);
+      expect(joiner.seating, seating);
+      expect(joiner.seat, isNull);
+      expect(joiner.session, isNull);
+      expect(joiner.failure, isNull);
+      expect(changes, 2);
+
+      host.say(SnapshotMessage(snapshots[3]));
+      await settle();
+      expect(joiner.failure, isFormatException);
+      expect(joiner.session, isNull);
+    });
+
+    test('E03-REQ-55: a waiting player gets a seat: the joiner has the '
+        'seat, and a game session with the next snapshot', () async {
+      host.say(SeatingMessage(seating, yourSeat: null));
+      await settle();
+      final next = Seating([hostPlayer, ben, null, anna]);
+
+      host
+        ..say(SeatingMessage(next, yourSeat: 3))
+        ..say(SnapshotMessage(snapshots[7]));
+      await settle();
+
+      expect(joiner.waiting, isFalse);
+      expect(joiner.seat, 3);
+      expect(joiner.seating, next);
+      final session = joiner.session!;
+      expect(session.seat, 3);
+      expectSameView(session.view, SessionView.of(snapshots[7], 3));
     });
   });
 
@@ -829,6 +1316,374 @@ void main() {
       for (final session in <GameSession>[hostSession, a, b]) {
         expectSameView(session.view, SessionView.of(snapshot, session.seat));
       }
+    });
+  });
+
+  group('story 2: joiners that drop and rejoin at the table of a host', () {
+    late MemoryLink link;
+    late TableHost tableHost;
+    late LocalGameSession hostSession;
+    late List<TableJoiner> joiners;
+    late List<TableSnapshot> hostSnapshots;
+
+    /// Called with each snapshot of the host, after the host has sent it.
+    void Function(TableSnapshot snapshot)? onHostSnapshot;
+    const names = ['Anna', 'Ben', 'Cleo'];
+
+    String phoneOf(int seat) => 'phone of ${names[seat - 1]}';
+
+    /// A table with the host player (seat 0) and [count] joiners in the
+    /// seats 1 to [count], and a bot in each other seat. The bots have
+    /// answered "Grand Tichu?", and the humans have not.
+    Future<void> open(int count) async {
+      link = MemoryLink();
+      hostSnapshots = [];
+      onHostSnapshot = null;
+      tableHost = TableHost(link: link, playerId: 'p-host', playerName: 'Q');
+      addTearDown(tableHost.close);
+      joiners = [
+        for (var seat = 1; seat <= count; seat++)
+          TableJoiner(
+            link: link.join(phoneOf(seat)),
+            playerId: 'p-${names[seat - 1]}',
+            playerName: names[seat - 1],
+            createTimer: timers.create,
+          ),
+      ];
+      for (final joiner in joiners) {
+        addTearDown(joiner.close);
+      }
+      await settle();
+      hostSession = tableHost.start(
+        setup: const MatchSetup(seed: 3),
+        bots: {
+          for (var seat = count + 1; seat < seatCount; seat++)
+            seat: randomSpec(3, seat),
+        },
+        botPace: Duration.zero,
+        onSnapshot: (snapshot) {
+          hostSnapshots.add(snapshot);
+          onHostSnapshot?.call(snapshot);
+        },
+      );
+      await settle();
+      expect(hostSession.view.view.phase, Phase.grandTichu);
+      expect(hostSession.view.view.seatsToAct, [
+        for (var seat = 0; seat <= count; seat++) seat,
+      ]);
+    }
+
+    /// The humans of the seats 0 to 2 play to the round result with the
+    /// fallback move of the engine, past the link.
+    Future<void> playToRoundEnd() async {
+      while (hostSnapshots.last.state.phase != Phase.roundEnd) {
+        final state = hostSnapshots.last.state;
+        final seat = seatsToAct(state).firstWhere((seat) => seat < 3);
+        expect(
+          await hostSession.sendFor(seat, fallbackMove(state, seat)),
+          isNull,
+        );
+        await settle();
+      }
+    }
+
+    /// Every session of a connected phone shows the newest snapshot of the
+    /// host.
+    void expectOneGameState(List<GameSession> sessions) {
+      final snapshot = hostSnapshots.last;
+      expect(tableHost.snapshot, snapshot);
+      for (final session in sessions) {
+        expectSameView(session.view, SessionView.of(snapshot, session.seat));
+      }
+    }
+
+    test('E03-REQ-19, E03-REQ-22, E03-REQ-23, INV-4: a joiner drops and '
+        'rejoins, and then sends a legal move: the host accepts it, and '
+        'all 4 sessions show the same state version', () async {
+      await open(3);
+      final anna = joiners[0].session!;
+      final ben = joiners[1].session!;
+      final cleo = joiners[2].session!;
+      final version = hostSession.view.stateVersion;
+
+      link.drop(phoneOf(2));
+      await settle();
+
+      // The other phones show the seat that waits for its player.
+      expect(hostSession.view.stateVersion, version + 1);
+      expectOneGameState([hostSession, anna, cleo]);
+      expect(anna.view.holders[2], const HumanHolder('Ben', waiting: true));
+      expect(joiners[1].connected, isFalse);
+      expect(ben.view.stateVersion, version);
+      expect(timers.running, hasLength(1));
+
+      link.reconnect(phoneOf(2));
+      await settle();
+
+      // The phone has its seat and the current snapshot.
+      expect(timers.running, isEmpty);
+      expect(joiners[1].connected, isTrue);
+      expect(joiners[1].seat, 2);
+      expect(joiners[1].session, same(ben));
+      expect(ben.failure, isNull);
+      expect(hostSession.view.stateVersion, version + 2);
+      expectOneGameState([hostSession, anna, ben, cleo]);
+      expect(ben.view.holders[2], const HumanHolder('Ben'));
+
+      expect(await ben.send(const GrandTichuDecision(true)), isNull);
+      await settle();
+
+      expect(hostSnapshots.last.stateVersion, version + 3);
+      expect(hostSnapshots.last.state.calls[2], TichuCall.grandTichu);
+      expectOneGameState([hostSession, anna, ben, cleo]);
+      for (final session in <GameSession>[hostSession, anna, ben, cleo]) {
+        expect(session.view.stateVersion, version + 3);
+      }
+    });
+
+    test('E03-REQ-22: a joiner rejoins while a stand-in bot holds its '
+        'seat: it shows the table as the bot left it', () async {
+      await open(2);
+      final ben = joiners[1].session!;
+      link.drop(phoneOf(2));
+      await settle();
+      tableHost.seatStandIn(2, const BotSpec(botId: RandomBot.id, seed: 99));
+      await settle();
+      expect(hostSnapshots.last.state.grandTichuDecided[2], isTrue);
+      final version = hostSnapshots.last.stateVersion;
+      expect(ben.view.view.grandTichuDecided[2], isFalse);
+
+      link.reconnect(phoneOf(2));
+      await settle();
+
+      expect(hostSnapshots.last.stateVersion, version + 1);
+      expectOneGameState([hostSession, joiners[0].session!, ben]);
+      expect(ben.view.holders[2], const HumanHolder('Ben'));
+      expect(ben.view.view.grandTichuDecided[2], isTrue);
+      expect(ben.view.mustAct, isFalse);
+    });
+
+    test('E03-REQ-23: a proposal that is lost at the break: the session '
+        'does not send the move again, and send completes with null at '
+        'the snapshot of the rejoin', () async {
+      await open(2);
+      final ben = joiners[1].session!;
+      final order = <String>[];
+      ben.addListener(() => order.add('view ${ben.view.stateVersion}'));
+      final version = ben.view.stateVersion;
+
+      // The proposal is on the link when the link breaks.
+      unawaited(
+        ben.send(const GrandTichuDecision(true)).then((reason) {
+          order.add('answer $reason');
+        }),
+      );
+      link.drop(phoneOf(2));
+      await settle();
+      expect(order, isEmpty);
+      link.reconnect(phoneOf(2));
+      await settle();
+
+      expect(order, ['view ${version + 2}', 'answer null']);
+      // The table has no move of the seat: the player moves again.
+      expect(hostSnapshots.last.stateVersion, version + 2);
+      expect(hostSnapshots.last.state.grandTichuDecided[2], isFalse);
+      expectOneGameState([hostSession, joiners[0].session!, ben]);
+      expect(ben.view.mustAct, isTrue);
+      expect(await ben.send(const GrandTichuDecision(false)), isNull);
+      expect(ben.view.view.calls[2], TichuCall.none);
+    });
+
+    test('E03-REQ-23: a move that the host applied, with an answer that is '
+        'lost at the break: send completes with null at the snapshot of '
+        'the rejoin, and the move is applied one time', () async {
+      await open(2);
+      final ben = joiners[1].session!;
+      final version = ben.view.stateVersion;
+      // The link breaks in the moment in which the host has applied the
+      // move: the snapshot and the answer are lost.
+      onHostSnapshot = (snapshot) {
+        if (snapshot.state.grandTichuDecided[2]) {
+          onHostSnapshot = null;
+          link.drop(phoneOf(2));
+        }
+      };
+      var answers = 0;
+      RejectReason? answer;
+      unawaited(
+        ben.send(const GrandTichuDecision(true)).then((reason) {
+          answers++;
+          answer = reason;
+        }),
+      );
+      await settle();
+      expect(answers, 0);
+      expect(ben.view.stateVersion, version);
+      expect(joiners[1].connected, isFalse);
+      expect(hostSnapshots.last.stateVersion, version + 2);
+
+      link.reconnect(phoneOf(2));
+      await settle();
+
+      expect(answers, 1);
+      expect(answer, isNull);
+      expect(hostSnapshots.last.stateVersion, version + 3);
+      expect(hostSnapshots.last.state.calls[2], TichuCall.grandTichu);
+      expectOneGameState([hostSession, joiners[0].session!, ben]);
+      expect(ben.view.mustAct, isFalse);
+    });
+
+    test('E03-REQ-24: a joiner leaves the running match on purpose: the '
+        'host handles the seat as the seat of a dropped player', () async {
+      await open(2);
+      final anna = joiners[0].session!;
+      final version = hostSession.view.stateVersion;
+
+      await joiners[1].close();
+      await settle();
+
+      expect(hostSession.view.stateVersion, version + 1);
+      expect(
+        hostSession.view.holders[2],
+        const HumanHolder('Ben', waiting: true),
+      );
+      expectOneGameState([hostSession, anna]);
+      expect(tableHost.seating[2], const TablePlayer(id: 'p-Ben', name: 'Ben'));
+    });
+
+    test('E03-REQ-25, E03-REQ-55: a new player waits during the match and '
+        'gets no snapshot; with a bot seat at the end of the round its '
+        'phone has a game session at that seat', () async {
+      await open(2);
+      final zoe = TableJoiner(
+        link: link.join('phone of Zoe'),
+        playerId: 'p-Zoe',
+        playerName: 'Zoe',
+      );
+      addTearDown(zoe.close);
+      await settle();
+      expect(zoe.waiting, isTrue);
+      expect(zoe.seating, tableHost.seating);
+      expect(zoe.refusal, isNull);
+      expect(tableHost.waitingPlayers, [
+        const TablePlayer(id: 'p-Zoe', name: 'Zoe'),
+      ]);
+
+      await playToRoundEnd();
+      expect(zoe.session, isNull);
+      expect(zoe.failure, isNull);
+
+      tableHost.seatWaitingPlayer('p-Zoe', 3);
+      await settle();
+
+      expect(zoe.waiting, isFalse);
+      expect(zoe.seat, 3);
+      expect(zoe.seating, tableHost.seating);
+      expect(joiners[0].seating, tableHost.seating);
+      final session = zoe.session!;
+      expect(session.seat, 3);
+      expect(session.view.holders[3], const HumanHolder('Zoe'));
+      expectOneGameState([
+        hostSession,
+        joiners[0].session!,
+        joiners[1].session!,
+        session,
+      ]);
+      expect(joiners[0].session!.failure, isNull);
+    });
+
+    test('E03-REQ-26: the host player ends the table: each joiner and its '
+        'session, and each waiting player, report the table as ended by '
+        'the host', () async {
+      await open(2);
+      final zoe = TableJoiner(
+        link: link.join('phone of Zoe'),
+        playerId: 'p-Zoe',
+        playerName: 'Zoe',
+      );
+      addTearDown(zoe.close);
+      await settle();
+      expect(zoe.waiting, isTrue);
+      final sessions = [for (final joiner in joiners) joiner.session!];
+
+      await tableHost.close();
+      await settle();
+
+      for (final joiner in [...joiners, zoe]) {
+        expect(joiner.failure, isTableClosed(TableClosedReason.endedByHost));
+        expect(joiner.connected, isFalse);
+      }
+      for (final session in sessions) {
+        expect(session.failure, isTableClosed(TableClosedReason.endedByHost));
+      }
+      expect(timers.running, isEmpty);
+    });
+
+    test('E03-REQ-22: a second phone says hello with the player id of a '
+        'seated player: the new phone holds the seat, and the old phone '
+        'has no link any more', () async {
+      await open(3);
+      final ben = joiners[1].session!;
+      final version = hostSession.view.stateVersion;
+
+      final other = TableJoiner(
+        link: link.join('new phone of Ben'),
+        playerId: 'p-Ben',
+        playerName: 'Ben',
+      );
+      addTearDown(other.close);
+      await settle();
+
+      final session = other.session!;
+      expect(session.seat, 2);
+      expect(hostSession.view.stateVersion, version + 1);
+      expectOneGameState([hostSession, joiners[0].session!, session]);
+      expect(await session.send(const GrandTichuDecision(false)), isNull);
+      // The old phone: the host ended its link, and its timer runs.
+      expect(joiners[1].connected, isFalse);
+      expect(ben.view.stateVersion, version);
+      expect(ben.failure, isNull);
+      timers.running.single.fire();
+      expect(ben.failure, isTableClosed(TableClosedReason.lost));
+    });
+
+    test('E03-REQ-27: a waiting player whose link comes back when the '
+        'table has no seat for a new player: refused, and the table is '
+        'lost for its phone at once', () async {
+      await open(2);
+      final waiting = [
+        for (final name in ['Yann', 'Zoe'])
+          TableJoiner(
+            link: link.join('phone of $name'),
+            playerId: 'p-$name',
+            playerName: name,
+            createTimer: timers.create,
+          ),
+      ];
+      for (final joiner in waiting) {
+        addTearDown(joiner.close);
+      }
+      await settle();
+      expect(waiting[1].waiting, isTrue);
+      await playToRoundEnd();
+      // The one bot seat goes to the other waiting player.
+      tableHost.seatWaitingPlayer('p-Yann', 3);
+      await settle();
+      expect(waiting[1].waiting, isTrue);
+      expect(waiting[1].seating, tableHost.seating);
+
+      link.drop('phone of Zoe');
+      await settle();
+      expect(tableHost.waitingPlayers, isEmpty);
+      expect(waiting[1].failure, isNull);
+      link.reconnect('phone of Zoe');
+      await settle();
+
+      expect(waiting[1].failure, isTableClosed(TableClosedReason.lost));
+      expect(waiting[1].refusal, isNull);
+      expect(waiting[1].connected, isFalse);
+      expect(timers.running, isEmpty);
+      expect(tableHost.waitingPlayers, isEmpty);
     });
   });
 

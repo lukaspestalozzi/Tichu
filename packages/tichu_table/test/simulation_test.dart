@@ -63,10 +63,17 @@ List<String> winnersOf(Iterable<String> lines) => [
           : 'B',
 ];
 
+/// The line of a match in a run with `--drops`.
+final RegExp dropMatchLine = RegExp(
+  r'^match (\d+) seed (-?\d+): (-?\d+):(-?\d+) in (\d+) rounds, '
+  r'drops (\d+), stand-ins (\d+), rejoins (\d+)$',
+);
+
 void main() {
   teamTests();
   searchTests();
   tableTests();
+  dropTests();
 
   group('E01-REQ-23 simulation', () {
     test('simulate --matches 20 --seed 7 runs 20 matches', () async {
@@ -1219,6 +1226,277 @@ void tableTests() {
         'failed seed 1: 3 joiners',
         'failed seed 2: 3 joiners',
         'finished 0, failed 2',
+      ]);
+    });
+  });
+}
+
+/// E03-REQ-30: matches at a table whose joiners drop and rejoin at random.
+void dropTests() {
+  group('E03-REQ-30 the runner plays tables with random drops', () {
+    /// The sums of the drops, the stand-ins and the rejoins of [lines].
+    List<int> countsOf(Iterable<String> lines) {
+      final counts = [0, 0, 0];
+      for (final line in lines) {
+        final found = dropMatchLine.firstMatch(line);
+        expect(found, isNotNull, reason: line);
+        for (var i = 0; i < counts.length; i++) {
+          final count = int.parse(found![6 + i]!);
+          counts[i] += count;
+          // A dropped player gets at most one stand-in bot and comes back
+          // at most one time.
+          if (i > 0) expect(count, lessThanOrEqualTo(int.parse(found[6]!)));
+        }
+      }
+      return counts;
+    }
+
+    test('simulate --matches 4 --seed 1 --joiners 3 --drops 30: one line '
+        'for each match that ends with the counts, and "finished 4, '
+        'failed 0"; the counts are above 0; the same arguments print the '
+        'same text', () async {
+      const arguments = [
+        '--matches',
+        '4',
+        '--seed',
+        '1',
+        '--joiners',
+        '3',
+        '--drops',
+        '30',
+      ];
+      final result = await run(arguments);
+
+      expect(result.err, isEmpty);
+      expect(result.out, isNot(contains('failed,')));
+      expect(result.exitCode, 0);
+      final lines = result.lines;
+      expect(lines, hasLength(5));
+      for (var match = 0; match < 4; match++) {
+        final found = dropMatchLine.firstMatch(lines[match]);
+        expect(found, isNotNull, reason: lines[match]);
+        expect(found![1], '$match');
+        expect(found[2], '${1 + match}');
+        final totals = [int.parse(found[3]!), int.parse(found[4]!)];
+        expect(totals[0] >= 1000 || totals[1] >= 1000, isTrue);
+      }
+      expect(lines.last, 'finished 4, failed 0');
+      expect(countsOf(lines.take(4)), everyElement(greaterThan(0)));
+
+      expect((await run(arguments)).out, result.out);
+    });
+
+    for (final joiners in [1, 2]) {
+      test('--joiners $joiners --drops 100: tables with bots finish their '
+          'matches', () async {
+        final arguments = [
+          '--matches=6',
+          '--seed=5',
+          '--target=300',
+          '--joiners=$joiners',
+          '--drops=100',
+        ];
+        final result = await run(arguments);
+        expect(result.err, isEmpty);
+        expect(result.out, isNot(contains('failed,')));
+        expect(result.exitCode, 0);
+        expect(result.lines.last, 'finished 6, failed 0');
+        expect(countsOf(result.lines.take(6)), everyElement(greaterThan(0)));
+        expect((await run(arguments)).out, result.out);
+      });
+    }
+
+    test('a run with no --drops prints no counts', () async {
+      final result = await run(['--matches', '2', '--joiners', '3']);
+      expect(result.exitCode, 0);
+      expect(result.lines.take(2), everyElement(matches(matchLine)));
+      expect(result.out, isNot(contains('drops')));
+    });
+
+    for (final arguments in [
+      ['--drops', '20'],
+      ['--matches', '2', '--drops', '20'],
+      ['--team-a', 'heuristic', '--drops', '20'],
+      ['--joiners', '3', '--drops', '0'],
+      ['--joiners', '3', '--drops', '1001'],
+      ['--joiners', '3', '--drops', '-1'],
+      ['--joiners', '3', '--drops', 'some'],
+      ['--joiners', '3', '--drops', '1.5'],
+      ['--joiners', '3', '--drops'],
+      ['--joiners', '3', '--drops', '20', '--drops', '30'],
+    ]) {
+      test('bad arguments $arguments: usage text, exit code 64', () async {
+        final result = await run(arguments);
+        expect(result.exitCode, 64);
+        expect(result.out, isEmpty);
+        expect(result.err, contains('Usage: dart run tichu_table:simulate'));
+        expect(result.err.split('\n').first, contains('--drops'));
+      });
+    }
+
+    test('the bounds 1 and 1000 are values of --drops, and the usage text '
+        'names the option', () async {
+      for (final drops in ['1', '1000']) {
+        final result = await run([
+          '--matches',
+          '1',
+          '--target',
+          '100',
+          '--joiners',
+          '2',
+          '--drops',
+          drops,
+        ]);
+        expect(result.exitCode, 0, reason: '$drops: ${result.out}');
+        expect(result.lines.first, matches(dropMatchLine));
+      }
+      final help = await run(['--help']);
+      expect(help.exitCode, 0);
+      expect(help.out, contains('--drops <n>'));
+    });
+
+    test('INV-4: a connected joiner that loses a snapshot: the match '
+        'fails, because its session differs from the host', () async {
+      var wrapped = 0;
+      var lost = false;
+      const arguments = [
+        '--matches',
+        '2',
+        '--seed',
+        '7',
+        '--target',
+        '300',
+        '--joiners',
+        '3',
+        '--drops',
+        '10',
+      ];
+      final result = await run(
+        arguments,
+        // In the first match the second joiner loses one table snapshot
+        // with no break of its link.
+        joinerLink: (link) => ++wrapped == 2
+            ? TamperedLink(link, (number, message) {
+                if (lost ||
+                    number < 30 ||
+                    TableMessage.fromBytes(message) is! SnapshotMessage) {
+                  return message;
+                }
+                lost = true;
+                return null;
+              })
+            : link,
+      );
+
+      expect(lost, isTrue);
+      expect(result.exitCode, 1);
+      final lines = result.lines;
+      expect(lines, hasLength(4));
+      expect(
+        lines[0],
+        matches(
+          RegExp(
+            r'^match 0 seed 7: failed, seat 2 shows the state version '
+            r'\d+, and the host has the state version \d+$',
+          ),
+        ),
+      );
+      expect(lines[1], matches(dropMatchLine));
+      expect(lines[2], 'failed seed 7: 3 joiners');
+      expect(lines[3], 'finished 1, failed 1');
+      // The other match is the match of a run with no failure.
+      final clean = await run(arguments);
+      expect(clean.exitCode, 0);
+      expect(lines[1], clean.lines[1]);
+    });
+
+    test('INV-4: a connected joiner that loses the snapshot before a '
+        'change of a holder: the match fails, because its session passes '
+        'over a state version with no break of its link', () async {
+      var wrapped = 0;
+      final result = await run(
+        [
+          '--matches',
+          '1',
+          '--seed',
+          '7',
+          '--target',
+          '300',
+          '--joiners',
+          '3',
+          '--drops',
+          '300',
+        ],
+        // Another joiner drops at the state version 7. The first joiner
+        // loses that snapshot and gets the next one, with the waiting seat,
+        // before the link is idle.
+        joinerLink: (link) => ++wrapped == 1
+            ? TamperedLink(
+                link,
+                (number, message) => switch (TableMessage.fromBytes(message)) {
+                  SnapshotMessage(:final snapshot)
+                      when snapshot.stateVersion == 7 =>
+                    null,
+                  _ => message,
+                },
+              )
+            : link,
+      );
+
+      expect(result.exitCode, 1);
+      expect(result.lines, [
+        'match 0 seed 7: failed, seat 1 shows the state version 8, and its '
+            'next one is the state version 7',
+        'failed seed 7: 3 joiners',
+        'finished 0, failed 1',
+      ]);
+    });
+
+    test('--drops 1000, a drop after each snapshot: no joiner drops while '
+        'it is away, and the matches finish', () async {
+      final result = await run([
+        '--matches',
+        '2',
+        '--seed',
+        '5',
+        '--target',
+        '300',
+        '--joiners',
+        '3',
+        '--drops',
+        '1000',
+      ]);
+      expect(result.err, isEmpty);
+      expect(result.out, isNot(contains('failed,')));
+      expect(result.exitCode, 0);
+      expect(countsOf(result.lines.take(2)), everyElement(greaterThan(0)));
+    });
+
+    test('a table that does not reach the end of its match: the match '
+        'fails', () async {
+      var wrapped = 0;
+      final result = await run(
+        ['--matches', '2', '--target', '300', '--joiners', '3', '--drops', '5'],
+        // The first joiner of the first match gets no answer of the host:
+        // its moves wait, and the table waits for its seat.
+        joinerLink: (link) => ++wrapped == 1
+            ? TamperedLink(
+                link,
+                (number, message) =>
+                    TableMessage.fromBytes(message) is Answer ? null : message,
+              )
+            : link,
+        stallLimit: const Duration(milliseconds: 200),
+      );
+      expect(result.exitCode, 1);
+      expect(result.lines, [
+        startsWith(
+          'match 0 seed 1: failed, no new state version after the state '
+          'version ',
+        ),
+        matches(dropMatchLine),
+        'failed seed 1: 3 joiners',
+        'finished 1, failed 1',
       ]);
     });
   });

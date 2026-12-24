@@ -383,10 +383,14 @@ final class Table {
   /// The table cancels the open request of the old driver, raises the state
   /// version, publishes a snapshot with the new holder and asks the new
   /// driver when the seat has a move. The open requests of the other seats
-  /// are cancelled too and asked again.
+  /// are cancelled too and asked again. The table applies no later move of
+  /// the old driver (E03-REQ-28).
   void replaceDriver(int seat, SeatDriver driver) {
     RangeError.checkValidIndex(seat, _drivers, 'seat');
-    _cancel(seat);
+    // Every request ends before the snapshot. A driver that kept its
+    // request open after it would answer a step that takes no answer, and
+    // its move would be lost with no sign.
+    _cancelAll();
     _drivers[seat] = driver;
     _version++;
     _publish();
@@ -426,7 +430,7 @@ final class Table {
       if (!callOnly && !hasOptionalMoves(seat)) continue;
       _ask(seat, mustAct: false, callOnly: callOnly);
       final event = await _nextEvent();
-      if (event == null) return;
+      if (event == null || _interrupted) return;
       // An answer or a timeout ends the call request of the seat. A request
       // that was interrupted is asked again.
       if (callOnly) _callAnswered.add(seat);
@@ -456,7 +460,10 @@ final class Table {
         throw StateError('no seat can move in ${state.phase.name}');
       }
       final event = await _nextEvent();
-      if (event == null) return;
+      // E03-REQ-28: an answer that was there already comes back one
+      // microtask after the call. `replaceDriver` or `stop` can run in
+      // between: the step then ends with no move.
+      if (event == null || _interrupted) return;
       if (event.isBot) {
         if (_handleBotAnswer(event)) return;
         continue;
