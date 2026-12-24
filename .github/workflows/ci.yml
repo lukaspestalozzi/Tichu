@@ -250,15 +250,15 @@ jobs:
           # installs over the builds that the players have.
           key=87a398ee69837292b088454b5db3dd75692a73a2c9698cd2e0d3da32d742004c
           "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signers.txt"
-          signed="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers.txt")"
+          # apksigner prints one line for each signer and signing scheme,
+          # as "Signer #1 certificate SHA-256 digest: <hex>" or as
+          # "V2 Signer: certificate SHA-256 digest: <hex>". Every line must
+          # name the one key: 2 different digests never equal it.
+          signed="$(sed -n 's/^.*Signer.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers.txt" | sort -u)"
           echo "certificate of the key:  $key"
           echo "certificate of the APK:  $signed"
           if [ "$key" != "$signed" ]; then
             echo "The release APK is not signed with the key of android/app/sideload.jks (E04-REQ-21)." >&2
-            exit 1
-          fi
-          if grep -q '^Signer #2 ' "$RUNNER_TEMP/signers.txt"; then
-            echo "The release APK has more than one signer (E04-REQ-21)." >&2
             exit 1
           fi
 

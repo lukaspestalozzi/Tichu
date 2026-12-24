@@ -109,6 +109,12 @@ Pass 1, 2026-12-24, lens `quick`: 8 findings. high 0, medium 1, low 6, maybe-fal
 
 Checks by the main session, 2026-12-24: full `flutter test` in `app` 958 pass before the review patches; after them `flutter analyze` no issues, `settings_screen_test.dart` and `l10n_test.dart` 31 pass, the layout tests of the settings screen 6 pass; format check on the 5 touched Dart files clean; the workflow file and the 2 XML files parse. The Gradle change and the CI step have run on no machine before the pull request: the CI run of the pull request is their test. No phone has run the story.
 
+CI of the pull request, 2026-12-24 (run 51619201812 on commit 65e82db):
+
+- Attempt 1: the job `android` failed before Gradle read the build file of the app. Maven Central answered "429 Too Many Requests" when Gradle resolved the Flutter plugin loader. Not a fault of the change; the job was started again one time.
+- Attempt 2: the build passed, and `apksigner` printed `V2 Signer: certificate SHA-256 digest: 87a398ee…2004c`, the fingerprint of the key file. The new step failed all the same: its pattern wanted the line form `Signer #1 certificate SHA-256 digest:`, which this version of `apksigner` does not print for this APK. The step found no digest and failed, as it must on empty input. This answers row 7 for the first check, in the failing direction.
+- Fix: the step takes the digest from every line of a signer, in both line forms, and wants exactly the one fingerprint; 2 different digests never equal it. The pattern is tried on this machine against the lines of attempt 2, against 2 signers and against no line. The separate check for a second signer is gone.
+
 ## Design Notes
 
 - The main session builds this story itself: it is small, and its proof is the CI run, which no subagent can start. The review is independent as for the other stories.
