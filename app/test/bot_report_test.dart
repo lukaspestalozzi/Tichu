@@ -134,14 +134,56 @@ void main() {
       );
       expect(
         textOf(tester, 'bot-levels'),
-        'Bots: Left Search · Partner Search, strong · Right Rules',
+        'Bots: Left Search (40 deals, 1\u00a0s) · '
+        'Partner Search, strong (200 deals, 4\u00a0s) · Right Rules',
       );
       await tester.tap(byKey('bot-report'));
       await tester.pumpAndSettle();
-      expect(textOf(tester, 'report-level-3'), 'Search');
-      expect(textOf(tester, 'report-level-2'), 'Search, strong');
+      expect(textOf(tester, 'report-level-3'), 'Search (40 deals, 1\u00a0s)');
+      expect(
+        textOf(tester, 'report-level-2'),
+        'Search, strong (200 deals, 4\u00a0s)',
+      );
       expect(textOf(tester, 'report-level-1'), 'Rules');
     });
+
+    for (final (locale, line, levels) in [
+      (
+        'en',
+        'Bots: Left Search (80 deals, 2\u00a0s) · Partner Search · Right Rules',
+        ['Search (80 deals, 2\u00a0s)', 'Search', 'Rules'],
+      ),
+      (
+        'de',
+        'Bots: Links Suche (80 Verteilungen, 2\u00a0s) · Partner Suche · '
+            'Rechts Regeln',
+        ['Suche (80 Verteilungen, 2\u00a0s)', 'Suche', 'Regeln'],
+      ),
+    ]) {
+      testWidgets('E04-REQ-27: the match result and the bot report name the '
+          'limits of a search bot beside its level, and the level alone for a '
+          'bot with no limits or with one ($locale)', (tester) async {
+        await pumpMatch(
+          tester,
+          matchEnd(),
+          locale: Locale(locale),
+          holders: botHolders(
+            searchBotLevel
+                .withLimits(deals: 80, budget: const Duration(seconds: 2))
+                .spec(7),
+            const BotSpec(botId: SearchBot.id, level: 2, seed: 6, playouts: 80),
+            rulesBotLevel.spec(5),
+          ),
+          botReport: botReportOf([_long, _long, _six]),
+        );
+        expect(textOf(tester, 'bot-levels'), line);
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+        expect([
+          for (final seat in [3, 2, 1]) textOf(tester, 'report-level-$seat'),
+        ], levels);
+      });
+    }
 
     testWidgets('a bot level with no name in the app shows its bot id', (
       tester,

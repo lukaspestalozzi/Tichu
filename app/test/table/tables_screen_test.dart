@@ -1780,7 +1780,10 @@ void main() {
       await tap(tester, 'seat-level-3');
       await tap(tester, 'table-seat-2');
       expect(textOf(tester, 'seat-sheet-title'), 'Bot: Suche, stark');
-      expect(textOf(tester, 'seat-sheet-plays'), 'Wie «Suche», mit mehr Zeit');
+      expect(
+        textOf(tester, 'seat-sheet-plays'),
+        'Zweite Suchstufe mit eigenen Grenzen',
+      );
       expect(
         textOf(tester, 'seat-sheet-information'),
         'Er sieht nur, was ein Spieler auf diesem Platz sieht.',

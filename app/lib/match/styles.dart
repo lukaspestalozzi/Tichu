@@ -2,6 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../look.dart';
 
+/// The smallest size of a text on the phone of [context], as the design has
+/// it: 16 on a phone 360 high, and 14 on a lower one.
+double smallestText(BuildContext context) =>
+    MediaQuery.sizeOf(context).height < 360 ? 14 : 16;
+
 /// The texts on the sheets: the results, the tricks and the bot report.
 const TextStyle smallText = TextStyle(fontSize: 13, height: 1.2);
 const TextStyle strongText = TextStyle(

@@ -365,6 +365,97 @@ void main() {
     });
   });
 
+  group('E04-REQ-15 the memory helper', () {
+    /// [stored] with the memory helper off.
+    final off = jsonEncode({
+      ...jsonDecode(stored) as Map<String, Object?>,
+      'memoryHelper': false,
+    });
+
+    /// Opens "Tricks" and closes it: the sheet has the overview only with
+    /// the memory helper [on].
+    Future<void> expectHelper(WidgetTester tester, {required bool on}) async {
+      await tap(tester, 'tricks-button');
+      expect(byKey('tricks-panel'), findsOneWidget);
+      expect(byKey('overview'), on ? findsOneWidget : findsNothing);
+      await tap(tester, 'tricks-close');
+    }
+
+    /// A saved solo match for the storage. "Continue" shows [session], a
+    /// match that has just begun.
+    Map<String, String> savedMatch() {
+      late TableSnapshot saved;
+      newSoloSession((
+        bots: {for (final place in botSeatPlaces) place: randomBotLevel},
+        targetPoints: 250,
+      ), (snapshot) => saved = snapshot).dispose();
+      session = FakeGameSession(sessionView(seatView(hand: 'Mah', turn: 0)));
+      return {savedSoloMatchKey: jsonEncode(saved.toJson())};
+    }
+
+    testWidgets('off: a new match, a continued match and "Play again" have '
+        'it off', (tester) async {
+      final storage = MemoryStorage({settingsKey: off});
+      await pumpApp(tester, storage);
+      await tap(tester, 'new-match');
+      await startMatch(tester);
+      await expectHelper(tester, on: false);
+
+      storage.values.addAll(savedMatch());
+      await pumpApp(tester, storage);
+      await tap(tester, 'continue-match');
+      await expectHelper(tester, on: false);
+      session.publish(
+        sessionView(
+          seatView(
+            phase: Phase.matchEnd,
+            finishOrder: [0, 2],
+            result: const RoundResult(
+              cardPoints: [200, 0],
+              callPoints: [0, 0],
+              doubleVictory: true,
+            ),
+            totals: [300, 100],
+            targetPoints: 250,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'play-again');
+      await expectHelper(tester, on: false);
+    });
+
+    testWidgets('switched off on the settings screen: the next match has it '
+        'off', (tester) async {
+      await pumpApp(tester, MemoryStorage());
+      await tap(tester, 'new-match');
+      await startMatch(tester);
+      await expectHelper(tester, on: true);
+      await leaveMatch(tester);
+      await tap(tester, 'open-settings');
+      await tap(tester, 'memory-helper-switch');
+      await tap(tester, 'settings-back');
+      await tap(tester, 'new-match');
+      await startMatch(tester);
+      await expectHelper(tester, on: false);
+    });
+
+    testWidgets('E04-REQ-26: "Continue" waits for the settings, also for 2 '
+        'taps, and opens one match', (tester) async {
+      final storage = TestStorage({settingsKey: off, ...savedMatch()});
+      final gate = storage.gates[settingsKey] = Completer<void>();
+      await pumpApp(tester, storage);
+      await tap(tester, 'continue-match');
+      await tap(tester, 'continue-match');
+      expect(find.byType(MatchScreen), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+      await expectHelper(tester, on: false);
+      await leaveMatch(tester);
+      expect(byKey('continue-match'), findsOneWidget);
+    });
+  });
+
   testWidgets('a write of the settings that throws: the match starts, the app '
       'log has one line, and the choices stay for this run of the '
       'app', (tester) async {

@@ -366,6 +366,77 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('E04-REQ-15: off, "Tricks" shows the last finished trick, with '
+        'no button to another trick and no "What is still out?", and follows '
+        'the match', (tester) async {
+      final session = await pumpTableMatch(
+        tester,
+        withTricks(count: 2),
+        memoryHelper: false,
+      );
+      expect(tricksButtonText(tester), 'Tricks');
+      await openHelper(tester);
+      expect(find.text('Trick 2'), findsOneWidget);
+      expect(cardsIn(tester, 'look-play-1'), ['Dog']);
+      expect(textOf(tester, 'look-taken'), 'Partner: played the Dog, 0 points');
+      void expectOff() {
+        expect(byKey('look-back'), findsNothing);
+        expect(byKey('look-forward'), findsNothing);
+        expect(find.byType(CardOverview), findsNothing);
+        expect(find.text('What is still out?'), findsNothing);
+      }
+
+      expectOff();
+      session.publish(sessionView(withTricks(), holders: tableHolders));
+      await tester.pumpAndSettle();
+      expect(find.text('Trick 3'), findsOneWidget);
+      expectOff();
+      await tester.tap(byKey('tricks-close'));
+      await tester.pumpAndSettle();
+      expect(byKey('tricks-panel'), findsNothing);
+    });
+
+    testWidgets('E04-REQ-15: off, the sheet says when no trick is finished, '
+        'and the round result has the same sheet', (tester) async {
+      final session = await pumpTableMatch(
+        tester,
+        withTricks(count: 0),
+        memoryHelper: false,
+      );
+      await openHelper(tester);
+      expect(
+        textOf(tester, 'tricks-empty'),
+        'No trick is finished in this round yet.',
+      );
+      expect(find.byType(CardOverview), findsNothing);
+      await tester.tap(byKey('tricks-close'));
+      await tester.pumpAndSettle();
+      session.publish(
+        sessionView(
+          seatView(
+            phase: Phase.roundEnd,
+            cardCounts: [0, 0, 3, 0],
+            finishOrder: [1, 0, 3],
+            tricks: tricks,
+            result: const RoundResult(
+              cardPoints: [35, 65],
+              callPoints: [0, 0],
+              doubleVictory: false,
+            ),
+            totals: [35, 65],
+          ),
+          holders: tableHolders,
+        ),
+      );
+      await trickGoes(tester);
+      await tester.pumpAndSettle();
+      expect(byKey('result'), findsOneWidget);
+      await openHelper(tester);
+      expect(find.text('Trick 3'), findsOneWidget);
+      expect(byKey('look-back'), findsNothing);
+      expect(find.byType(CardOverview), findsNothing);
+    });
+
     testWidgets('all 56 cards in a fixed order: a card of a finished trick '
         'or of the open trick is marked as played, a card of the own hand '
         'has its own mark, any other card is plain', (tester) async {

@@ -19,11 +19,17 @@ import 'texts.dart';
 ///
 /// The helper shows what every player at a real table saw: the cards that
 /// were played face up. It reads them from the view of the game session.
+///
+/// With the memory helper not [on] the sheet shows the last finished trick
+/// only (E04-REQ-15).
 Future<void> showMemoryHelper(
   BuildContext context,
-  MatchController controller,
-) =>
-    showPaper<void>(context, (context) => MemoryHelper(controller: controller));
+  MatchController controller, {
+  required bool on,
+}) => showPaper<void>(
+  context,
+  (context) => MemoryHelper(controller: controller, on: on),
+);
 
 /// What the overview says about one card.
 enum OverviewStatus {
@@ -38,15 +44,32 @@ enum OverviewStatus {
 }
 
 /// The sheet of the memory helper: one finished trick of the round on the
-/// left, "What is still out?" on the right (E05-REQ-39).
+/// left, "What is still out?" on the right (E05-REQ-39). With the memory
+/// helper not [on]: the last finished trick alone, with no way to another one
+/// (E04-REQ-15).
 class MemoryHelper extends StatelessWidget {
-  const MemoryHelper({super.key, required this.controller});
+  const MemoryHelper({super.key, required this.controller, required this.on});
 
   final MatchController controller;
+  final bool on;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (!on) {
+      return ShowSheet(
+        key: const Key('tricks-panel'),
+        closeKey: const Key('tricks-close'),
+        maxWidth: 420,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => SizedBox(
+            height: 240,
+            child: _TrickLook(controller: controller, lastOnly: true),
+          ),
+        ),
+      );
+    }
     return ShowSheet(
       key: const Key('tricks-panel'),
       closeKey: const Key('tricks-close'),
@@ -287,11 +310,14 @@ class OverviewCard extends StatelessWidget {
 
 /// One finished trick of the round: each play with its cards and its seat,
 /// the oldest first, and who took the trick. It opens with the last
-/// finished trick; the buttons go one trick back and forward.
+/// finished trick; the buttons go one trick back and forward. With [lastOnly]
+/// it has no buttons and stays at the last finished trick, and it leaves room
+/// for the cross of its sheet.
 class _TrickLook extends StatefulWidget {
-  const _TrickLook({required this.controller});
+  const _TrickLook({required this.controller, this.lastOnly = false});
 
   final MatchController controller;
+  final bool lastOnly;
 
   @override
   State<_TrickLook> createState() => _TrickLookState();
@@ -340,7 +366,15 @@ class _TrickLookState extends State<_TrickLook> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
-            _Title(l10n.trickNumber(index + 1), key: const Key('look-title')),
+            Padding(
+              padding: EdgeInsets.only(
+                right: widget.lastOnly ? ShowSheet.cross : 0,
+              ),
+              child: _Title(
+                l10n.trickNumber(index + 1),
+                key: const Key('look-title'),
+              ),
+            ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -390,25 +424,26 @@ class _TrickLookState extends State<_TrickLook> {
             ),
             // Each button has its own end: a tap after the first trick does
             // not go forward again.
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (index > 0)
-                  step(
-                    'look-back',
-                    '\u2039 ${l10n.trickNumber(index)}',
-                    index - 1,
-                  )
-                else
-                  const SizedBox.shrink(),
-                if (index < last)
-                  step(
-                    'look-forward',
-                    '${l10n.trickNumber(index + 2)} \u203a',
-                    index + 1,
-                  ),
-              ],
-            ),
+            if (!widget.lastOnly)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (index > 0)
+                    step(
+                      'look-back',
+                      '\u2039 ${l10n.trickNumber(index)}',
+                      index - 1,
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  if (index < last)
+                    step(
+                      'look-forward',
+                      '${l10n.trickNumber(index + 2)} \u203a',
+                      index + 1,
+                    ),
+                ],
+              ),
           ],
         );
       },

@@ -8,20 +8,25 @@ import '../player.dart';
 /// (E03-REQ-39), on a paper sheet at the top of the screen: the keyboard
 /// of a phone in landscape covers the lower half.
 ///
+/// The field holds [initial] at the start, for a player that changes the name
+/// (E04-REQ-16), or nothing.
+///
 /// Returns the name with no space around it, with 1 to [playerNameLength]
 /// characters. Null when the player closes the sheet.
-Future<String?> showNameSheet(BuildContext context) =>
-    showPaper<String>(context, (context) => const _NameSheet());
+Future<String?> showNameSheet(BuildContext context, {String? initial}) =>
+    showPaper<String>(context, (context) => _NameSheet(initial: initial));
 
 class _NameSheet extends StatefulWidget {
-  const _NameSheet();
+  const _NameSheet({required this.initial});
+
+  final String? initial;
 
   @override
   State<_NameSheet> createState() => _NameSheetState();
 }
 
 class _NameSheetState extends State<_NameSheet> {
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {

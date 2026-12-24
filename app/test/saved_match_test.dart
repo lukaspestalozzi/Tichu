@@ -801,13 +801,17 @@ void main() {
     expect(textOf(tester, 'winner'), 'Your team wins the match');
     expect(
       textOf(tester, 'bot-levels'),
-      'Bots: Left Search · Partner Search, strong · Right Rules',
+      'Bots: Left Search (40 deals, 1\u00a0s) · '
+      'Partner Search, strong (200 deals, 4\u00a0s) · Right Rules',
     );
     await tester.ensureVisible(byKey('bot-report'));
     await tester.tap(byKey('bot-report'));
     await tester.pumpAndSettle();
-    expect(textOf(tester, 'report-level-3'), 'Search');
-    expect(textOf(tester, 'report-level-2'), 'Search, strong');
+    expect(textOf(tester, 'report-level-3'), 'Search (40 deals, 1\u00a0s)');
+    expect(
+      textOf(tester, 'report-level-2'),
+      'Search, strong (200 deals, 4\u00a0s)',
+    );
     expect(textOf(tester, 'report-level-1'), 'Rules');
     // No bot has searched since "Continue": no row of the deals.
     expect(byKey('report-deals-3'), findsNothing);

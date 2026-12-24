@@ -10,7 +10,7 @@ import 'styles.dart';
 import 'texts.dart';
 
 /// A bot seat of the match with the name of its place on the screen and of
-/// its bot level.
+/// its bot level. A search bot has its 2 limits beside the level.
 typedef BotSeat = ({int seat, String place, String level});
 
 /// The bot seats of the match in the order of the screens: left, partner,
@@ -23,13 +23,14 @@ List<BotSeat> botSeatsOf(AppLocalizations l10n, MatchController controller) => [
       (
         seat: controller.seatAt(place),
         place: seatText(l10n, place),
-        level: botLevelName(l10n, spec.level, spec.botId),
+        level: botLevelWithLimits(l10n, spec),
       ),
 ];
 
 /// The line of the match result that names the bot level of each bot seat
-/// (E02-REQ-19): "Bots: Left Rules · Partner Rules · Right Rules". Null
-/// for a match with no bot seat.
+/// (E02-REQ-19), and the limits of a search bot (E04-REQ-27): "Bots: Left
+/// Rules · Partner Rules · Right Search (40 deals, 1 s)". Null for a match
+/// with no bot seat.
 String? botLevelsText(AppLocalizations l10n, MatchController controller) {
   final seats = botSeatsOf(l10n, controller);
   if (seats.isEmpty) return null;

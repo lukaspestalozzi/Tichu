@@ -338,7 +338,8 @@ const List<SeatHolder> tableHolders = [
 /// Shows the match screen of a Bluetooth table on top of a home route: a
 /// match screen with no "Play again", as the tables screen opens it. The
 /// session shows [view] with [holders], and the screen has [table]. The
-/// home route has the key `home`.
+/// home route has the key `home`. [memoryHelper] is the switch of the
+/// settings.
 Future<FakeGameSession> pumpTableMatch(
   WidgetTester tester,
   SeatView view, {
@@ -347,6 +348,7 @@ Future<FakeGameSession> pumpTableMatch(
   List<SeatHolder> holders = tableHolders,
   MatchTable? table,
   BotReport? botReport,
+  bool memoryHelper = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -368,8 +370,12 @@ Future<FakeGameSession> pumpTableMatch(
   unawaited(
     navigator.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (context) =>
-            MatchScreen(session: session, onPlayAgain: null, table: table),
+        builder: (context) => MatchScreen(
+          session: session,
+          onPlayAgain: null,
+          table: table,
+          memoryHelper: memoryHelper,
+        ),
       ),
     ),
   );

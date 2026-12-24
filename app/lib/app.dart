@@ -37,6 +37,7 @@ typedef ResumeFactory = GameSession Function(
 /// new match and the match screen.
 ///
 /// The app owns the store of the saved match and the store of the settings.
+/// It shows the language of the settings (E04-REQ-12).
 /// It reads both at its start. The home screen offers "Continue" when the
 /// saved match is read, and it opens no screen with settings before they are
 /// read.
@@ -73,7 +74,8 @@ class TichuApp extends StatefulWidget {
   /// phone and the record for the rejoin offer.
   final AppStorage storage;
 
-  /// Null for the language of the phone.
+  /// Stands for the language of the phone. Null for the one that the phone
+  /// names.
   final Locale? locale;
 
   @override
@@ -104,6 +106,7 @@ class _TichuAppState extends State<TichuApp> {
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.storage, oldWidget.storage)) {
       _savedMatch.dispose();
+      _settings.dispose();
       _openStores();
     }
   }
@@ -111,15 +114,25 @@ class _TichuAppState extends State<TichuApp> {
   @override
   void dispose() {
     _savedMatch.dispose();
+    _settings.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _settings, builder: (_, _) => _app());
+
+  Widget _app() {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
-      locale: widget.locale,
+      // The language that the player chose, else that of the phone
+      // (E04-REQ-12, E04-REQ-13). It is that of the phone until the settings
+      // are read, too.
+      locale: switch (_settings.settings.language) {
+        null => widget.locale,
+        final language => Locale(language),
+      },
       // German for a phone set to German, English for every other phone
       // (E01-REQ-35). Only the first language of the phone counts: Flutter
       // itself would also take German from a later place in the list.
@@ -146,6 +159,7 @@ class _TichuAppState extends State<TichuApp> {
             storage: widget.storage,
             levels: levels,
             rejoin: rejoin,
+            memoryHelper: _settings.settings.memoryHelper,
           ),
         },
         linkTest: switch (widget.bluetooth) {

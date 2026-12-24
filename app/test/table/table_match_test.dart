@@ -100,10 +100,12 @@ void main() {
   });
 
   /// Shows the apps of the 2 phones, one above the other, and brings both
-  /// to the open table of the host: Berta hosts, Anna has joined.
+  /// to the open table of the host: Berta hosts, Anna has joined. The host
+  /// phone has the stored settings [hostSettings], or none.
   Future<void> pumpTable(
     WidgetTester tester, {
     Locale joinerLocale = const Locale('en'),
+    String? hostSettings,
   }) async {
     host = AppPhone(
       radio,
@@ -112,6 +114,7 @@ void main() {
       playerId: 'bbbb000000000000',
       savedMatch: saved,
     );
+    if (hostSettings != null) host.storage.values[settingsKey] = hostSettings;
     joiner = AppPhone(
       radio,
       'joiner-phone',
@@ -268,6 +271,30 @@ void main() {
 
     expectSavedMatchUntouched(tester, host);
     expectSavedMatchUntouched(tester, joiner);
+    await end(tester);
+  });
+
+  testWidgets('E04-REQ-15: the memory helper is the setting of each phone: '
+      'off at the host, "Tricks" has no "What is still out?" there; at the '
+      'joiner it has', (tester) async {
+    await pumpTable(
+      tester,
+      hostSettings: jsonEncode({
+        'schema': 1,
+        'language': null,
+        'memoryHelper': false,
+        'seatLevels': [1, 1, 1],
+        'limits': <String, Object?>{},
+        'targetPoints': 1000,
+      }),
+    );
+    await host.tap(tester, 'table-start');
+    for (final (phone, on) in [(host, false), (joiner, true)]) {
+      await phone.tap(tester, 'tricks-button');
+      expect(phone.at('tricks-panel'), findsOneWidget);
+      expect(phone.at('overview'), on ? findsOneWidget : findsNothing);
+      await phone.tap(tester, 'tricks-close');
+    }
     await end(tester);
   });
 

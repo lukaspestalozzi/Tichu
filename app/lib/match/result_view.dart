@@ -23,9 +23,9 @@ import 'texts.dart';
 /// no "Play again": its players go home after the result.
 ///
 /// At the end of the match the view also names the bot level of each bot
-/// seat (E02-REQ-19), and the button "Bot report" opens the bot report of
-/// the game session (E02-REQ-11). A session with no bot report gets no
-/// button.
+/// seat (E02-REQ-19) with the limits of a search bot (E04-REQ-27), and the
+/// button "Bot report" opens the bot report of the game session
+/// (E02-REQ-11). A session with no bot report gets no button.
 ///
 /// At a Bluetooth [table] the round result has the lines of
 /// [RoundResultNotices], and the match result of the host the counts of
@@ -36,8 +36,12 @@ class ResultView extends StatelessWidget {
     required this.controller,
     required this.onHome,
     required this.onPlayAgain,
+    required this.memoryHelper,
     this.table,
   });
+
+  /// The switch of the memory helper, for "Tricks" (E04-REQ-15).
+  final bool memoryHelper;
 
   /// The Bluetooth table, or null for a solo match.
   final MatchTable? table;
@@ -98,7 +102,9 @@ class ResultView extends StatelessWidget {
                           Text(
                             botLevels,
                             key: const Key('bot-levels'),
-                            style: smallText,
+                            style: sheetText.copyWith(
+                              fontSize: smallestText(context),
+                            ),
                           ),
                         const SizedBox(height: 2),
                         PointsTable(
@@ -190,8 +196,11 @@ class ResultView extends StatelessWidget {
                           _button(
                             OutlinedButton(
                               key: const Key('tricks-button'),
-                              onPressed: () =>
-                                  showMemoryHelper(context, controller),
+                              onPressed: () => showMemoryHelper(
+                                context,
+                                controller,
+                                on: memoryHelper,
+                              ),
                               child: Text(l10n.tricksButton),
                             ),
                           ),

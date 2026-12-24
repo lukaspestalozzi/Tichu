@@ -17,6 +17,7 @@ import 'match/match_screen.dart';
 import 'match/texts.dart';
 import 'saved_match.dart';
 import 'settings.dart';
+import 'settings_screen.dart';
 import 'storage.dart';
 import 'table/rejoin.dart';
 
@@ -41,6 +42,8 @@ import 'table/rejoin.dart';
 /// An app with Bluetooth has the entry "Play with friends" under "New
 /// match": it leads to the Bluetooth tables nearby (E03-REQ-42). The saved
 /// solo match stays as it is.
+///
+/// "Settings" leads to the settings screen (E04-REQ-10).
 ///
 /// When the app starts after it left a running match of a Bluetooth table,
 /// the screen offers the way back to that table, one time (E03-REQ-51).
@@ -68,7 +71,8 @@ class HomeScreen extends StatefulWidget {
   )?
   tables;
 
-  /// Where the app keeps the record for the rejoin offer.
+  /// Where the app keeps the record for the rejoin offer and the player of
+  /// this phone.
   final AppStorage storage;
 
   /// Builds the link test (E03-REQ-35). Null for an app with no link test:
@@ -85,7 +89,8 @@ class HomeScreen extends StatefulWidget {
   /// when the player comes back from a match that has not ended.
   final SavedMatchStore savedMatch;
 
-  /// The settings: the match choices of the level screen.
+  /// The settings: the match choices of the level screen, the language and
+  /// the switch of the memory helper.
   final SettingsStore settings;
 
   @override
@@ -93,6 +98,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  /// The part of the width for the menu, in percent.
+  static const int _menuPart = 38;
+
+  /// From this width on the longest word for "Settings" fits at the right of
+  /// the menu, also with a large font of the phone.
+  static const double _cornerWidth = 800;
+
   /// True while a tap waits for the storage.
   bool _waiting = false;
 
@@ -197,14 +209,37 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openSettings() {
+    final store = widget.settings;
+    if (!store.loaded) {
+      unawaited(_openAfter([store.ready], _openSettings));
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (context) =>
+              SettingsScreen(store: store, storage: widget.storage),
+        ),
+      ),
+    );
+  }
+
   void _open(GameSession session) =>
       Navigator.of(context).push(_match(session));
 
-  MaterialPageRoute<void> _match(GameSession session) =>
-      MaterialPageRoute<void>(
-        builder: (context) =>
-            MatchScreen(session: session, onPlayAgain: _playAgain),
-      );
+  /// The route of a match. The match keeps the switch of the memory helper
+  /// that it starts with (E04-REQ-15).
+  MaterialPageRoute<void> _match(GameSession session) {
+    final memoryHelper = widget.settings.settings.memoryHelper;
+    return MaterialPageRoute<void>(
+      builder: (context) => MatchScreen(
+        session: session,
+        onPlayAgain: _playAgain,
+        memoryHelper: memoryHelper,
+      ),
+    );
+  }
 
   /// A new match with the bots and the target points of the match that has
   /// [ended] takes the place of its screen (E05-REQ-43). The bots come from
@@ -222,6 +257,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _continue() {
+    // The match needs the stored switch of the memory helper (E04-REQ-26).
+    final settings = widget.settings;
+    if (!settings.loaded) {
+      unawaited(_openAfter([settings.ready], _continue));
+      return;
+    }
     final store = widget.savedMatch;
     final snapshot = store.snapshot;
     if (snapshot == null) return;
@@ -323,28 +364,62 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Scaffold(
         body: Wood(
           child: SafeArea(
-            child: Row(
-              children: [
-                const Expanded(
-                  flex: 62,
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: FittedBox(fit: BoxFit.scaleDown, child: _Fan()),
-                  ),
-                ),
-                Expanded(
-                  flex: 38,
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: ListenableBuilder(
-                        listenable: widget.savedMatch,
-                        builder: (context, _) => _menu(l10n, theme.textTheme),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          flex: 100 - _menuPart,
+                          child: Padding(
+                            padding: EdgeInsets.all(16),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _Fan(),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: _menuPart,
+                          child: Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: ListenableBuilder(
+                                listenable: widget.savedMatch,
+                                builder: (context, _) =>
+                                    _menu(l10n, theme.textTheme),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // With its most lines the menu fills the height of a
+                    // phone. The button is in the corner when it fits beside
+                    // the menu there, else at the left of the menu.
+                    Positioned(
+                      top: 4,
+                      right: width >= _cornerWidth
+                          ? 0
+                          : width * _menuPart / 100 + 2,
+                      height: 44,
+                      child: TextButton(
+                        key: const Key('open-settings'),
+                        style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                        ),
+                        onPressed: _openSettings,
+                        child: Text(l10n.settings),
                       ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
