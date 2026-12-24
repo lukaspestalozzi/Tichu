@@ -250,7 +250,7 @@ class _LevelTable extends StatelessWidget {
     }) => Row(
       key: key,
       children: [
-        SizedBox(width: narrow ? 214 : 260, child: level),
+        SizedBox(width: narrow ? 222 : 260, child: level),
         SizedBox(width: narrow ? 112 : 150, child: limits),
         for (var index = 0; index < botSeatPlaces.length; index++)
           Expanded(child: seat(index)),
@@ -357,10 +357,15 @@ class _LevelTable extends StatelessWidget {
         key: Key('level-${level.level}-name'),
         style: name,
       ),
-      Text(
-        level.plays(l10n),
-        key: Key('level-${level.level}-plays'),
-        style: small,
+      // One line, also with a large font of the phone: a second line would
+      // push the last row off a small phone.
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          level.plays(l10n),
+          key: Key('level-${level.level}-plays'),
+          style: small,
+        ),
       ),
       if (showInformation)
         Text(

@@ -78,6 +78,59 @@ void main() {
     expect(jsonDecode(storage.values[settingsKey]!), storedForm());
   });
 
+  test('E04-REQ-09: other values for the language and for the switch keep '
+      'every other setting, and a new store has them', () async {
+    final storage = MemoryStorage();
+    final store = await storeOn(storage);
+    store.save(chosenIn(store.settings));
+    store.save(store.settings.withLanguage('de'));
+    store.save(store.settings.withMemoryHelper(on: false));
+    await store.written;
+    final changed = storedForm({'language': 'de', 'memoryHelper': false});
+    expect(jsonDecode(storage.values[settingsKey]!), changed);
+    final next = await storeOn(storage);
+    expect(next.settings.toJson(), changed);
+    // Back to the language of the phone, and on again.
+    next.save(next.settings.withLanguage(null));
+    next.save(next.settings.withMemoryHelper(on: true));
+    await next.written;
+    expect(jsonDecode(storage.values[settingsKey]!), storedForm());
+  });
+
+  test('E04-REQ-12: the store tells its listeners after the read at the '
+      'start, also when it failed, and at each save before the storage '
+      'answers', () async {
+    for (final failing in [false, true]) {
+      final storage = TestStorage({
+        settingsKey: jsonEncode(storedForm({'language': 'de'})),
+      });
+      if (failing) storage.failing.add('read');
+      final store = SettingsStore(storage, levels: appBotLevels);
+      final heard = <(bool, String?)>[];
+      store.addListener(
+        () => heard.add((store.loaded, store.settings.language)),
+      );
+      await store.ready;
+      expect(heard, [(true, failing ? null : 'de')]);
+      storage.gates['write'] = Completer<void>();
+      store.save(store.settings.withLanguage('en'));
+      expect(heard.last, (true, 'en'));
+      expect(heard, hasLength(2));
+    }
+  });
+
+  test('a store that is disposed before the storage answers tells nobody, '
+      'and nothing throws', () async {
+    final storage = TestStorage();
+    final gate = storage.gates['read'] = Completer<void>();
+    final store = SettingsStore(storage, levels: appBotLevels)
+      ..addListener(() => fail('a listener was called'));
+    store.dispose();
+    gate.complete();
+    await store.ready;
+    expect(store.loaded, isTrue);
+  });
+
   test('E04-REQ-02: a new store on the same storage has the stored match '
       'choices', () async {
     final storage = MemoryStorage();

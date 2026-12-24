@@ -2,11 +2,16 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/app_log.dart';
 import 'package:tichu_app/ble/bluetooth_parts.dart';
 import 'package:tichu_app/bot_levels.dart';
+import 'package:tichu_app/l10n/app_localizations.dart';
+import 'package:tichu_app/log_screen.dart';
+import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/table_layout.dart';
 import 'package:tichu_app/solo.dart';
@@ -410,6 +415,311 @@ void main() {
     }
   }
 
+  // E04-REQ-10: "Settings" on the home screen, beside a menu with its most
+  // lines too.
+  for (final size in [
+    const Size(568, 320),
+    smallPhoneSize,
+    phoneSize,
+    const Size(915, 412),
+  ]) {
+    for (final locale in ['en', 'de']) {
+      testWidgets('E04-REQ-10: "Settings" lies on nothing else on the home '
+          'screen at ${size.width.toInt()} x ${size.height.toInt()} '
+          '($locale)', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final radio = FakeRadio();
+        TableSnapshot? match;
+        newSoloSession((
+          bots: {for (final place in botSeatPlaces) place: rulesBotLevel},
+          targetPoints: soloTargetPoints,
+        ), (snapshot) => match = snapshot).dispose();
+        for (final font in [1.0, 2.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = font;
+          for (final saved in [null, jsonEncode(match!.toJson()), 'x']) {
+            for (final bluetooth in [false, true]) {
+              await tester.pumpWidget(
+                TichuApp(
+                  key: UniqueKey(),
+                  storage: MemoryStorage({savedSoloMatchKey: ?saved}),
+                  locale: Locale(locale),
+                  bluetooth: bluetooth ? partsOn(radio, 'this-phone') : null,
+                ),
+              );
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+              final button = tester.getRect(byKey('open-settings'));
+              expect((Offset.zero & size).expandToInclude(button).size, size);
+              expect(button.height, 44);
+              expect(byKey('open-settings').hitTestable(), findsOneWidget);
+              final label = tester.renderObject<RenderParagraph>(
+                find.descendant(
+                  of: byKey('open-settings'),
+                  matching: find.byType(RichText),
+                ),
+              );
+              // In one line.
+              expect(label.size.height, lessThan(30));
+              for (final other in [
+                find.text('Tichu'),
+                find.byType(CardFace),
+                for (final key in [
+                  'save-unreadable',
+                  'continue-match',
+                  'new-match',
+                ])
+                  byKey(key),
+              ]) {
+                for (final element in other.evaluate()) {
+                  final rect = tester.getRect(find.byWidget(element.widget));
+                  expect(
+                    button.overlaps(rect),
+                    isFalse,
+                    reason: '$button, $rect, ${element.widget}, font $font',
+                  );
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+
+  // The 2 screens of story 2 of E04.
+  for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
+    for (final locale in ['en', 'de']) {
+      final at = '${size.width.toInt()} x ${size.height.toInt()} ($locale)';
+      final smallest = size.height < 360 ? 14 : 16;
+
+      /// The app log for the test: its lines are English in every language.
+      AppLog longLog() {
+        final log = AppLog();
+        for (var i = 0; i < 60; i++) {
+          log.add(
+            'line $i of the log, long enough for more than one row: ' * 3,
+          );
+        }
+        return log;
+      }
+
+      /// Everything with a key of [keys] is in full view, each text of the
+      /// screen is whole and large enough, and at most one button is ochre.
+      void expectScreen(WidgetTester tester, List<String> keys, String reason) {
+        expect(tester.takeException(), isNull, reason: reason);
+        final screen = Offset.zero & size;
+        for (final key in keys) {
+          final rect = tester.getRect(byKey(key));
+          expect(
+            screen.expandToInclude(rect),
+            screen,
+            reason: '$reason, $key: $rect',
+          );
+          expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+        }
+        for (final element in find.byType(RichText).evaluate()) {
+          final text = element.renderObject! as RenderParagraph;
+          final style = text.text.style!;
+          if (style.fontFamily?.contains('MaterialIcons') ?? false) continue;
+          final shown = text.text.toPlainText();
+          expect(text.didExceedMaxLines, isFalse, reason: '$reason, $shown');
+          expect(
+            text.getMinIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(text.constraints.maxWidth),
+            reason: '$reason, $shown',
+          );
+          expect(
+            style.fontSize,
+            greaterThanOrEqualTo(smallest),
+            reason: '$reason, $shown',
+          );
+        }
+        expect(
+          tester
+              .widgetList<FilledButton>(find.byType(FilledButton))
+              .where((button) => button.onPressed != null)
+              .length,
+          lessThanOrEqualTo(1),
+        );
+      }
+
+      testWidgets('E04-REQ-11, E04-REQ-14, E04-REQ-16: the settings screen and '
+          'its name sheet fit $at', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const keys = [
+          'settings-title',
+          'language-phone',
+          'language-en',
+          'language-de',
+          'memory-helper-text',
+          'memory-helper-switch',
+          'settings-name',
+          'settings-change-name',
+          'settings-log',
+          'settings-back',
+        ];
+        for (final font in [1.0, 2.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = font;
+          for (final name in [null, 'W' * 16]) {
+            await tester.pumpWidget(
+              TichuApp(
+                key: UniqueKey(),
+                storage: playerStorage('aaaa000000000000', name),
+                locale: Locale(locale),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(byKey('open-settings'));
+            await tester.pumpAndSettle();
+            expectScreen(tester, keys, 'on, font $font');
+            // Nothing scrolls.
+            final scrollable = tester.state<ScrollableState>(
+              find.descendant(
+                of: byKey('settings-screen'),
+                matching: find.byType(Scrollable),
+              ),
+            );
+            expect(scrollable.position.maxScrollExtent, 0, reason: '$font');
+            await tester.tap(byKey('memory-helper-switch'));
+            await tester.pumpAndSettle();
+            expectScreen(tester, keys, 'off, font $font');
+            // Room for one more line beside "Back" (story 3 of E04).
+            expect(
+              tester.getRect(byKey('settings-back')).left,
+              greaterThan(size.width / 2),
+            );
+            await tester.tap(byKey('settings-change-name'));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            for (final key in ['name-sheet', 'name-field', 'name-confirm']) {
+              final rect = tester.getRect(byKey(key));
+              // The upper half: a keyboard covers the lower one.
+              expect(
+                rect.bottom,
+                lessThanOrEqualTo(size.height / 2 + 1),
+                reason: '$key, font $font',
+              );
+            }
+          }
+        }
+      });
+
+      testWidgets('E04-REQ-18: the log screen fits $at', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (_) async => null,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        for (final font in [1.0, 2.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = font;
+          for (final log in [AppLog(), longLog()]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                key: UniqueKey(),
+                locale: Locale(locale),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                theme: woodTheme,
+                home: LogScreen(log: log),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final empty = log.lines.isEmpty;
+            final keys = [
+              'log-title',
+              empty ? 'log-empty' : 'log-lines',
+              'log-back',
+              'log-copy',
+            ];
+            expectScreen(tester, keys, 'font $font');
+            // The paper has room for some lines.
+            final paper = tester.getRect(byKey('log-paper'));
+            expect(paper.height, greaterThan(150));
+            if (empty) continue;
+            final back = tester.getRect(byKey('log-back'));
+            await tester.tap(byKey('log-copy'));
+            await tester.pumpAndSettle();
+            expectScreen(tester, [...keys, 'log-copy-result'], 'font $font');
+            // Nothing has moved.
+            expect(tester.getRect(byKey('log-back')), back);
+            expect(tester.getRect(byKey('log-paper')), paper);
+          }
+        }
+      });
+
+      testWidgets('E04-REQ-15: "Tricks" with the memory helper off fits $at', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPhoneFont);
+        for (final plays in [
+          ['Dog'],
+          [
+            '2s 3j 4s 5p 6r 7j 8j 9j Tr Jj Qj Kj Aj',
+            '2p 3p 4p 5r 6p 7s 8p 9p Tp Jp Qp Ks As',
+          ],
+        ]) {
+          await pumpTableMatch(
+            tester,
+            seatView(
+              hand: '2r 3s',
+              turn: 0,
+              tricks: [
+                finishedTrick([
+                  for (final (i, cards) in plays.indexed)
+                    trickPlay(i + 1, cards),
+                ]),
+              ],
+            ),
+            locale: Locale(locale),
+            size: size,
+            memoryHelper: false,
+          );
+          await tester.tap(byKey('tricks-button'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          for (final key in [
+            'look-title',
+            for (var i = 1; i <= plays.length; i++) 'look-play-$i',
+            'look-taken',
+            'tricks-close',
+          ]) {
+            final rect = tester.getRect(byKey(key));
+            expect(
+              tester.getRect(byKey('tricks-panel')).expandToInclude(rect),
+              tester.getRect(byKey('tricks-panel')),
+              reason: key,
+            );
+            expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+          }
+          expect(
+            tester
+                .getRect(byKey('look-title'))
+                .overlaps(tester.getRect(byKey('tricks-close'))),
+            isFalse,
+          );
+        }
+      });
+    }
+  }
+
   testWidgets('the level screen with a large font of the phone fits: '
       'nothing scrolls, and nothing is cut', (tester) async {
     await tester.runAsync(loadPhoneFont);
@@ -434,6 +744,18 @@ void main() {
         ),
       );
       expect(scrollable.position.maxScrollExtent, 0);
+      // A line that is too long for its column is drawn smaller. It stays
+      // at the smallest size of the design for a phone 320 high.
+      for (final level in appBotLevels) {
+        final text = byKey('level-${level.level}-plays');
+        final paragraph = tester.renderObject<RenderParagraph>(text);
+        final scale = tester.getRect(text).height / paragraph.size.height;
+        expect(
+          paragraph.textScaler.scale(paragraph.text.style!.fontSize!) * scale,
+          greaterThanOrEqualTo(14),
+          reason: '$locale, level ${level.level}',
+        );
+      }
     }
   });
 
@@ -519,6 +841,91 @@ void main() {
         await tester.tap(byKey('bot-report-close'));
         await tester.pumpAndSettle();
         expect(byKey('bot-report-dialog'), findsNothing);
+      });
+    }
+  }
+
+  // E04-REQ-27: the same 2 screens with the longest texts: 3 search bots
+  // with the limits that are widest.
+  for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
+    for (final locale in ['en', 'de']) {
+      testWidgets('E04-REQ-27: the match result and the bot report with the '
+          'limits of 3 search bots fit ${size.width.toInt()} x '
+          '${size.height.toInt()} ($locale)', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        final strong = searchStrongBotLevel
+            .withLimits(deals: 800, budget: const Duration(milliseconds: 500))
+            .spec(1);
+        await pumpMatch(
+          tester,
+          matchEndView(),
+          locale: Locale(locale),
+          size: size,
+          holders: botHolders(strong, strong, strong),
+          botReport: botReportOf(
+            const [
+              Duration(milliseconds: 500),
+              Duration(milliseconds: 500),
+              Duration(milliseconds: 500),
+            ],
+            deals: [200, 100, 37],
+            resumed: true,
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final screen = Offset.zero & size;
+        final smallest = size.height < 360 ? 14 : 16;
+        bool inside(Rect outer, Rect inner) =>
+            outer.expandToInclude(inner) == outer;
+        for (final key in [
+          'winner',
+          'bot-levels',
+          'total-own',
+          'double-victory',
+          'call-result-0',
+          'call-result-3',
+          'bot-report',
+          'back-home',
+          'play-again',
+        ]) {
+          final rect = tester.getRect(byKey(key));
+          expect(inside(screen, rect), isTrue, reason: '$key: $rect');
+          expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+        }
+        final levels = tester.renderObject<RenderParagraph>(
+          byKey('bot-levels'),
+        );
+        expect(levels.didExceedMaxLines, isFalse);
+        expect(levels.text.style!.fontSize, greaterThanOrEqualTo(smallest));
+
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final dialog = tester.getRect(byKey('bot-report-dialog'));
+        expect(inside(screen, dialog), isTrue, reason: '$dialog');
+        for (final key in [
+          for (final seat in [3, 2, 1]) ...[
+            'report-level-$seat',
+            'report-longest-$seat',
+            'report-faults-$seat',
+            'report-deals-$seat',
+          ],
+          'bot-report-resumed',
+        ]) {
+          final rect = tester.getRect(byKey(key));
+          expect(inside(dialog, rect), isTrue, reason: '$key: $rect');
+          expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+        }
+        // No word of a level is wider than its column.
+        for (final seat in [3, 2, 1]) {
+          final level = tester.renderObject<RenderParagraph>(
+            byKey('report-level-$seat'),
+          );
+          expect(
+            level.getMinIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(level.constraints.maxWidth),
+          );
+        }
       });
     }
   }

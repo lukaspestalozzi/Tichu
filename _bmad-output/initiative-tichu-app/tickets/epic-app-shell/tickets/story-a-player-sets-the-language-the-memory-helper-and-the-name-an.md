@@ -87,7 +87,7 @@ Verify: Q opens the settings, chooses German on an English phone and sees every 
 ## Notes
 
 - Assumption: Q has not seen the 2 new screens. Q said on 2026-12-24 "merge and continue. i will test everything at the end", so the rendered images go to Q with the pull request and not before the build.
-- Assumption: the way to the settings is a text button "Settings" at the top right of the home screen, on the wood. It costs no line of the menu, which is full on a small phone.
+- Assumption: the way to the settings is a text button "Settings" at the top of the home screen, on the wood: in the right corner on a phone 800 wide or wider, and directly left of the menu on a narrower one, where the corner has no room. It costs no line of the menu, which is full on a small phone.
 - Assumption: the settings screen is one sheet of paper like "Who sits where?", with "Back" and 4 lines: the language as 3 choices in a row ("Phone language", "English", "Deutsch"), the memory helper as a switch with one line that says what "Tricks" shows, the player name with a button "Change", and a button "App log".
 - Assumption: the names of the 2 languages are not translated: "English" and "Deutsch" in both languages.
 - Assumption: the match choices are not on the settings screen (question 3 of 2026-12-24 to Q, no answer yet; the pick is "they stay on Who sits where?").
@@ -96,5 +96,5 @@ Verify: Q opens the settings, chooses German on an English phone and sees every 
 - Assumption: until the settings are read at the start, the app shows the phone language. The storage of a phone answers within the first frames; a storage that fails leaves the phone language (E04-REQ-26).
 - Assumption: "Change" opens the name sheet of the first table, with the stored name in the field. A name that is changed while the phone sits at a table counts from the next table on (E04-REQ-17); the settings are not reachable from a table.
 - Assumption: the limits beside a level read "Search (80 deals, 2 s)", in German "Suche (80 Verteilungen, 2 s)", with the words that "Who sits where?" uses for the 2 limits.
-- Assumption: the line of "Search, strong" becomes "A second search level with its own limits", in German "Eine zweite Suchstufe mit eigenen Grenzen".
+- Assumption: the line of "Search, strong" becomes "A second search level with its own limits", in German "Zweite Suchstufe mit eigenen Grenzen" (short enough for one line).
 - Assumption: the log screen shows the lines in the text font at the smallest size the design allows, wrapped, on paper. After "Copy log" one line under the buttons says "Log copied" or "The log was not copied"; no extra sheet.

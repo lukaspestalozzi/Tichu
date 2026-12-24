@@ -222,6 +222,26 @@ void main() {
       });
     });
 
+    test('the texts of the settings and of the app log (story 2 of E04): '
+        'German is not English, but for the names of the 2 languages', () {
+      final keys = [
+        for (final key in textKeys(en))
+          if (key.startsWith('settings') || key.startsWith('appLog')) key,
+      ];
+      expect(keys.length, greaterThan(15));
+      const names = {
+        'settingsLanguageEnglish': 'English',
+        'settingsLanguageGerman': 'Deutsch',
+      };
+      for (final key in keys) {
+        if (names[key] case final name?) {
+          expect((en[key], de[key]), (name, name));
+        } else {
+          expect(de[key], isNot(en[key]), reason: key);
+        }
+      }
+    });
+
     test('seats, calls and ranks have texts', () {
       locales.forEach((locale, l10n) {
         expect({

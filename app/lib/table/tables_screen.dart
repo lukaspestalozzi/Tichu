@@ -34,7 +34,12 @@ class TablesScreen extends StatefulWidget {
     this.levels = appBotLevels,
     this.botPace = LocalGameSession.defaultBotPace,
     this.rejoin,
+    this.memoryHelper = true,
   });
+
+  /// The switch of the memory helper of this phone, for the match screen
+  /// (E04-REQ-15).
+  final bool memoryHelper;
 
   /// The table that the player goes back to, or null (E03-REQ-51): the
   /// phone looks for it and joins it with no tap.
@@ -135,6 +140,7 @@ class _TablesScreenState extends State<TablesScreen> {
                 session: session,
                 onPlayAgain: null,
                 table: _controller,
+                memoryHelper: widget.memoryHelper,
               ),
             ),
           )

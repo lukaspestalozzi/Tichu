@@ -1,6 +1,7 @@
-import 'package:tichu_bots/tichu_bots.dart' show InformationAccess;
+import 'package:tichu_bots/tichu_bots.dart' show BotSpec, InformationAccess;
 import 'package:tichu_engine/tichu_engine.dart';
 
+import '../bot_levels.dart' show budgetText;
 import '../l10n/app_localizations.dart';
 
 /// The packages return codes, never text. This file turns each code into
@@ -48,6 +49,22 @@ String botLevelName(AppLocalizations l10n, int level, String botId) =>
       3 => l10n.levelSearchStrong,
       _ => botId,
     };
+
+/// The level of the bot with the specification [spec], with its deal limit
+/// and its time limit: "Search (80 deals, 2 s)" (E04-REQ-27). The name of the
+/// level alone for a bot that has not both limits. The number of the seconds
+/// stays on one line with its unit.
+String botLevelWithLimits(AppLocalizations l10n, BotSpec spec) {
+  final name = botLevelName(l10n, spec.level, spec.botId);
+  return switch ((spec.playouts, spec.budget)) {
+    (final deals?, final budget?) => l10n.levelWithLimits(
+      name,
+      deals,
+      budgetText(l10n, budget).replaceAll(' ', '\u00a0'),
+    ),
+    _ => name,
+  };
+}
 
 /// A thinking time of a bot in the bot report (E02-REQ-11): "–" for a bot
 /// that was not asked, "< 1 ms" below one millisecond, whole milliseconds

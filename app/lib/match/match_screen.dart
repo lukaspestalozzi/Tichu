@@ -38,6 +38,7 @@ class MatchScreen extends StatefulWidget {
     required this.session,
     required this.onPlayAgain,
     this.table,
+    this.memoryHelper = true,
   });
 
   final GameSession session;
@@ -45,6 +46,11 @@ class MatchScreen extends StatefulWidget {
   /// What only a Bluetooth table has, or null for a solo match: the screen
   /// then asks nothing at a leave and shows no line of a table.
   final MatchTable? table;
+
+  /// The switch of the memory helper in the settings, as it was when the
+  /// screen opened. Off, "Tricks" shows the last finished trick only
+  /// (E04-REQ-15).
+  final bool memoryHelper;
 
   /// Called at "Play again" with the last view of the ended match
   /// (E05-REQ-43). Null for a match with no "Play again": the match of a
@@ -306,6 +312,7 @@ class _MatchScreenState extends State<MatchScreen> {
                           child: ResultView(
                             controller: _controller,
                             table: widget.table,
+                            memoryHelper: widget.memoryHelper,
                             onHome: _wantToLeave,
                             onPlayAgain: switch (widget.onPlayAgain) {
                               null => null,
@@ -320,6 +327,7 @@ class _MatchScreenState extends State<MatchScreen> {
                         _TopLine(
                           controller: _controller,
                           layout: layout,
+                          memoryHelper: widget.memoryHelper,
                           onMenu: _menu,
                         ),
                       ],
@@ -860,11 +868,13 @@ class _TopLine extends StatelessWidget {
   const _TopLine({
     required this.controller,
     required this.layout,
+    required this.memoryHelper,
     required this.onMenu,
   });
 
   final MatchController controller;
   final TableLayout layout;
+  final bool memoryHelper;
   final VoidCallback onMenu;
 
   @override
@@ -930,12 +940,10 @@ class _TopLine extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // The memory helper is always on: the switch for it comes with
-              // the settings screen (E04).
               button(
                 'tricks-button',
                 l10n.tricksButton,
-                () => showMemoryHelper(context, controller),
+                () => showMemoryHelper(context, controller, on: memoryHelper),
               ),
               button(
                 'scores-button',

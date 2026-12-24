@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart' show immutable;
+import 'package:flutter/widgets.dart' show ChangeNotifier, immutable;
 
 import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
@@ -168,6 +168,25 @@ final class Settings {
     targetPoints: targetPoints,
   );
 
+  /// These settings with another language: a language code of the app, or
+  /// null for the language of the phone (E04-REQ-11).
+  Settings withLanguage(String? language) => Settings._(
+    language: language,
+    memoryHelper: memoryHelper,
+    seatLevels: seatLevels,
+    limits: limits,
+    targetPoints: targetPoints,
+  );
+
+  /// These settings with the memory helper [on] or off (E04-REQ-14).
+  Settings withMemoryHelper({required bool on}) => Settings._(
+    language: language,
+    memoryHelper: on,
+    seatLevels: seatLevels,
+    limits: limits,
+    targetPoints: targetPoints,
+  );
+
   /// The levels of [offered] with the limits of these settings. A level
   /// whose limits are not changed is the same object as in [offered].
   List<BotLevel> levelsFrom(List<BotLevel> offered) => [
@@ -196,8 +215,9 @@ final class Settings {
 /// The settings of the app and their place in the storage.
 ///
 /// The store reads the stored settings one time at its start and then keeps
-/// them in memory.
-class SettingsStore {
+/// them in memory. It tells its listeners when that read is done and at each
+/// [save].
+class SettingsStore extends ChangeNotifier {
   /// A store on [storage]. The read starts at once. [levels] are the bot
   /// levels that the app offers. The store writes its log lines to [log].
   SettingsStore(this.storage, {required this.levels, this._log}) {
@@ -230,6 +250,19 @@ class SettingsStore {
   /// nothing.
   bool _saved = false;
 
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  /// The storage can answer when the store is gone.
+  void _tell() {
+    if (!_disposed) notifyListeners();
+  }
+
   /// Completes when the storage has got every change so far. Never
   /// completes with an error.
   Future<void> get written => _queue;
@@ -246,6 +279,7 @@ class SettingsStore {
     _settings = settings;
     final text = jsonEncode(settings.toJson());
     _enqueue(() => storage.write(settingsKey, text));
+    _tell();
   }
 
   /// Does [job] after the jobs before it. A storage that fails is no bug of
@@ -273,5 +307,6 @@ class SettingsStore {
       }
     }
     _loaded = true;
+    _tell();
   }
 }
