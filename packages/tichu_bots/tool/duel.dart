@@ -132,7 +132,10 @@ void report(List<List<int>> results) {
 /// The specification of the bot [name] with [seed].
 BotSpec specOf(String name, int seed) {
   final parts = name.split('@').first.split(':');
-  final level = botLevels[parts[0]];
+  // The expert bot is not on the ladder of the app yet.
+  final level = parts[0] == ExpertBot.id
+      ? ExpertBot.level
+      : botLevels[parts[0]];
   if (level == null || parts.length > 3) {
     throw FormatException('Unknown bot "$name"');
   }
@@ -145,25 +148,31 @@ BotSpec specOf(String name, int seed) {
 }
 
 /// The bot [name] with [seed]. The expert bot takes its options as a third
-/// part, see [ExpertOptions.parse]. The heuristic bot and the search bot
-/// take the numbers of the rules after an `@`, see [paramsOf].
+/// part, see [ExpertOptions.parse]. Every bot but the random one takes the
+/// numbers of the rules after an `@`, see [paramsOf].
 Bot botOf(String name, int seed) {
   final spec = specOf(name, seed);
   final at = name.indexOf('@');
-  if (at >= 0) {
-    final params = paramsOf(name.substring(at + 1));
-    return switch (spec.botId) {
-      HeuristicBot.id => HeuristicBot(spec, params: params),
-      SearchBot.id => SearchBot(spec, playerParams: params),
-      _ => throw FormatException('The bot "${spec.botId}" takes no parameters'),
-    };
-  }
-  final parts = name.split(':');
-  if (parts.length < 3) return createBot(spec);
-  if (spec.botId != ExpertBot.id) {
+  final params = at < 0
+      ? const HeuristicParams()
+      : paramsOf(name.substring(at + 1));
+  final parts = name.split('@').first.split(':');
+  if (parts.length == 3 && spec.botId != ExpertBot.id) {
     throw FormatException('The bot "${spec.botId}" takes no options');
   }
-  return ExpertBot(spec, options: ExpertOptions.parse(parts[2]));
+  return switch (spec.botId) {
+    HeuristicBot.id => HeuristicBot(spec, params: params),
+    SearchBot.id => SearchBot(spec, playerParams: params),
+    ExpertBot.id => ExpertBot(
+      spec,
+      options: parts.length == 3
+          ? ExpertOptions.parse(parts[2])
+          : const ExpertOptions(),
+      playerParams: params,
+    ),
+    _ when at < 0 => createBot(spec),
+    _ => throw FormatException('The bot "${spec.botId}" takes no parameters'),
+  };
 }
 
 final Map<String, HeuristicParams> _params = {};

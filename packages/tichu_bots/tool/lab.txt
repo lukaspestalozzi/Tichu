@@ -1,7 +1,6 @@
 # The duels of the bot lab, see .github/workflows/bot-lab.yml.
 # <name> <bot A> <bot B> <deals of one part> <parts>
-x40-h expert:40:h search:40 150 4
-x40-c expert:40:c search:40 150 4
-x40-hc expert:40:hc search:40 150 4
-x40-hce expert:40:hce search:40 150 4
-x40-hceg expert:40:hceg search:40 150 4
+x200-s200 expert:200:heg search:200 100 8
+x200t-x200 expert:200:heg@tuned expert:200:heg 100 8
+x40t-x40 expert:40:heg@tuned expert:40:heg 250 6
+x800-x200 expert:800:heg expert:200:heg 40 12

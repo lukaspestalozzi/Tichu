@@ -2,6 +2,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 
 import 'bot.dart';
 import 'heuristic_bot.dart';
+import 'heuristic_params.dart';
 import 'search_bot.dart';
 
 /// Which parts of the [ExpertBot] are switched on. The bot of the app uses
@@ -9,7 +10,7 @@ import 'search_bot.dart';
 final class ExpertOptions {
   const ExpertOptions({
     this.halving = true,
-    this.searchCalls = true,
+    this.searchCalls = false,
     this.searchEarlyCalls = true,
     this.searchGrandTichu = true,
     this.callMargin = 0,
@@ -71,14 +72,25 @@ final class ExpertBot implements Bot, DealCounter {
   ExpertBot(
     this.spec, {
     this.options = const ExpertOptions(),
+    this.playerParams = const HeuristicParams(),
     this._startClock = _startStopwatch,
-  }) : _search = SearchBot(spec),
+  }) : _search = SearchBot(
+         BotSpec(
+           botId: SearchBot.id,
+           level: SearchBot.level,
+           seed: spec.seed,
+           playouts: spec.playouts,
+           budget: spec.budget,
+         ),
+         playerParams: playerParams,
+       ),
        _player = HeuristicBot(
          BotSpec(
            botId: HeuristicBot.id,
            level: HeuristicBot.level,
            seed: spec.seed,
          ),
+         params: playerParams,
        );
 
   /// The bot id of this bot in a [BotSpec].
@@ -91,6 +103,9 @@ final class ExpertBot implements Bot, DealCounter {
   final BotSpec spec;
 
   final ExpertOptions options;
+
+  /// The numbers of the rules of the heuristic bot in the playouts.
+  final HeuristicParams playerParams;
 
   final SearchClock _startClock;
 
@@ -294,7 +309,8 @@ final class ExpertBot implements Bot, DealCounter {
       if (other == seat || view.calls[other] != TichuCall.grandTichu) continue;
       for (var attempt = 0; attempt < _grandAttempts; attempt++) {
         rng.shuffle(pool);
-        if (HeuristicBot.wantsGrandTichu(pool.sublist(pool.length - 8))) break;
+        final first = pool.sublist(pool.length - 8);
+        if (HeuristicBot.wantsGrandTichu(first, playerParams)) break;
       }
       hands[other].addAll(pool.sublist(pool.length - 8));
       pool.length -= 8;
@@ -307,7 +323,7 @@ final class ExpertBot implements Bot, DealCounter {
         final first = pool.sublist(next, next + 8);
         if (view.phase == Phase.grandTichu &&
             !view.grandTichuDecided[other] &&
-            HeuristicBot.wantsGrandTichu(first)) {
+            HeuristicBot.wantsGrandTichu(first, playerParams)) {
           calls[other] = TichuCall.grandTichu;
         }
       }
