@@ -3,7 +3,7 @@ title: 'A player drops and rejoins on the phone, and 4 phones finish their test 
 type: feature
 ticket: '5'
 created: '2026-12-24'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '7b55eb9eb98537bce8e440f0bde57950125cc12e'
 route: full
 route_source: auto
@@ -130,6 +130,14 @@ Q said on 2026-12-24 "cant test yet. but merge and continue. i will test everyth
 - `dart run tichu_table:simulate --matches 200 --seed 1 --joiners 3` and `dart run tichu_table:simulate --matches 100 --seed 1 --joiners 3 --drops 20` (repo root) -- expected: `failed 0`
 - `cd app && flutter gen-l10n && flutter analyze && flutter test` -- expected: no issues, all pass
 - `dart format --output=none --set-exit-if-changed <touched files>` -- expected: exit 0
+
+**Environment:**
+- Flutter is at `/opt/flutter-sdk/flutter`: start every shell command with `export PATH=/opt/flutter-sdk/flutter/bin:$PATH`. `flutter pub get` runs at the repo root (a plain `dart pub get` fails). The machine has 4 cores and no Android SDK or Xcode: no device build.
+- Import `package:material_ui/material_ui.dart`, as the other screens do. The generated l10n files are git-ignored: run `flutter gen-l10n` in `app` after each change of an arb file.
+- A widget test never awaits a future of a controller: use `settle` of `app/test/table/table_support.dart`. Layout tests load the fonts with `loadPhoneFont`.
+- Format only the files you touched; never `dart format .` at the repo root.
+- One test at a time: write it, see it fail for the right reason, make it pass. Never skip or weaken a test. Do not commit, do not push, do not run `git add`.
+- Append to `## Implementation Notes` of this plan: decisions, files touched, surprises, and each test you did not see fail first.
 
 **Manual checks (if no CLI):**
 - Rendered images of each new state at 800 x 360 (en) and 568 x 320 (de), looked at by the main session.
