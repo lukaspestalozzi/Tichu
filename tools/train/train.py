@@ -148,6 +148,9 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--epochs", type=float, default=1.0,
                         help="passes over the data, without --watch")
+    parser.add_argument("--chunk", type=int, default=40_000_000,
+                        help="samples in the memory at one time, without "
+                        "--watch")
     parser.add_argument("--watch", action="store_true",
                         help="train beside a running self-play")
     parser.add_argument("--window", type=int, default=20_000_000,
@@ -216,26 +219,49 @@ def main():
         paths = files()
         # One file in every 20 is not trained on.
         if len(paths) >= 20:
-            held = load(paths[::20])
-            rows = load([p for i, p in enumerate(paths) if i % 20])
+            held = load(paths[::20][:10])
+            paths = [p for i, p in enumerate(paths) if i % 20]
         else:
-            rows = load(paths)
-            held = rows[-len(rows) // 20:]
-            rows = rows[: -len(rows) // 20]
-        target = batches.unpack(held[:200_000], False)[1]
-        print(f"{rows.shape[0]} samples, {held.shape[0]} held back, "
-              f"variance of the target {target.var().item():.4f}", flush=True)
-        count = int(args.epochs * rows.shape[0] / args.batch)
-        done = 0
-        while done < count:
-            part = min(1000, count - done)
-            started = time.time()
-            loss = train(rows, part)
-            done += part
-            print(f"step {steps}: loss {loss:.4f}, held back "
-                  f"{evaluate(model, batches, held[:500_000], 16384):.4f}, "
-                  f"{part / (time.time() - started):.0f} steps/s", flush=True)
-            save()
+            held = None
+        # The files are read in parts that fit the memory; each pass over
+        # the data takes the parts in a new order.
+        sizes = {p: (os.path.getsize(p) - 20) // SAMPLE_BYTES for p in paths}
+        total = sum(sizes.values())
+        passes = int(np.ceil(args.epochs))
+        generator = np.random.default_rng(steps)
+        first = True
+        for number in range(passes):
+            order = [paths[i] for i in generator.permutation(len(paths))]
+            share = min(1.0, args.epochs - number)
+            while order:
+                part, samples = [], 0
+                while order and (not part or
+                                 samples + sizes[order[0]] <= args.chunk):
+                    samples += sizes[order[0]]
+                    part.append(order.pop(0))
+                rows = load(part)
+                if held is None:
+                    held = rows[-len(rows) // 20:]
+                    rows = rows[: -len(rows) // 20]
+                if first:
+                    target = batches.unpack(held[:200_000], False)[1]
+                    print(f"{total} samples in {len(paths)} files, "
+                          f"{held.shape[0]} held back, variance of the "
+                          f"target {target.var().item():.4f}", flush=True)
+                    first = False
+                count = int(share * rows.shape[0] / args.batch)
+                done = 0
+                while done < count:
+                    block = min(1000, count - done)
+                    started = time.time()
+                    loss = train(rows, block)
+                    done += block
+                    print(f"step {steps}: loss {loss:.4f}, held back "
+                          f"{evaluate(model, batches, held[:500_000], 16384):.4f}"
+                          f", {block / (time.time() - started):.0f} steps/s",
+                          flush=True)
+                    save()
+                del rows
         return
 
     while True:
