@@ -11,15 +11,18 @@
 // one time for each move of the seat, with the player in every seat and
 // the real cards in the hands. The value of a move is the score of the
 // round for the team of the seat less the score of the other team, less
-// the same number for the move of the player itself: what the move wins
-// over the player. So the move of the player has the value 0, and the luck
-// of the deal is not in the numbers.
+// the same number for the move of the heuristic bot: what the move wins
+// over that move. So the move of the heuristic bot has the value 0, and
+// the luck of the deal is not in the numbers.
 //
 // The network sees the view of the seat only. Over many rounds it learns
 // the mean value of a move over all hands that the other seats may hold: a
 // player that plays the move with the highest value is one step better
 // than the player of the data. Trained on its data again, it gets better
 // step by step.
+//
+// The player of a weight file plays another move than the heuristic bot
+// when the network values it more than --margin points above that move.
 //
 // With the chance --epsilon a seat makes a random one of its moves in the
 // round itself, so that the data also holds positions that the player
@@ -58,6 +61,7 @@ Future<void> main(List<String> arguments) async {
   var epsilon = 0.05;
   var labelShare = 0.25;
   var tuned = false;
+  var margin = 0.0;
   String? weights;
   for (var i = 0; i < arguments.length; i++) {
     switch (arguments[i]) {
@@ -79,6 +83,8 @@ Future<void> main(List<String> arguments) async {
         weights = arguments[++i];
       case '--tuned':
         tuned = true;
+      case '--margin':
+        margin = double.parse(arguments[++i]);
       default:
         stderr.writeln('Unknown option ${arguments[i]}');
         exitCode = 64;
@@ -102,6 +108,7 @@ Future<void> main(List<String> arguments) async {
             bytes,
             epsilon,
             labelShare,
+            margin,
             tuned ? HeuristicParams.tuned : const HeuristicParams(),
           ),
         ),
@@ -155,6 +162,7 @@ ShardPart playShard(
   Uint8List? weights,
   double epsilon,
   double labelShare,
+  double margin,
   HeuristicParams params,
 ) {
   final choices = MoveChoices(playerParams: params);
@@ -163,6 +171,7 @@ ShardPart playShard(
       : NeuralBot(
           const BotSpec(botId: NeuralBot.id, level: 3, seed: 0),
           MoveNet.fromBytes(weights),
+          margin: margin / 100,
           playerParams: params,
         );
   final exchanger = HeuristicBot(
@@ -171,7 +180,7 @@ ShardPart playShard(
   );
   final out = BytesBuilder(copy: false);
   final bits = Uint16List(512);
-  final actionBits = Uint16List(64);
+  final actionBits = Uint16List(128);
   var differ = 0;
   var labelled = 0;
 
@@ -183,7 +192,7 @@ ShardPart playShard(
 
   // The move of the player among the moves of [choice].
   int chosen(BotRequest request, MoveChoice choice) =>
-      netBot == null ? choice.heuristic : netBot.best(request, choice.moves);
+      netBot == null ? choice.heuristic : netBot.best(request, choice);
 
   // The score of the round of [table] for [team] less the score of the
   // other team, with the player in every seat.
@@ -227,14 +236,19 @@ ShardPart playShard(
           for (var k = 0; k < count; k++) {
             sample[bits[k] >> 3] |= 1 << (bits[k] & 7);
           }
-          final actionCount = Features.encodeAction(view, moves[i], actionBits);
+          final actionCount = Features.encodeAction(
+            view,
+            moves[i],
+            actionBits,
+            isBase: i == choice.heuristic,
+          );
           for (var k = 0; k < actionCount; k++) {
             final bit = Features.stateBits + actionBits[k];
             sample[bit >> 3] |= 1 << (bit & 7);
           }
           ByteData.sublistView(sample).setInt16(
             sampleBytes - 2,
-            (results[i] - results[own]).clamp(-32768, 32767),
+            (results[i] - results[choice.heuristic]).clamp(-32768, 32767),
             Endian.little,
           );
           out.add(sample);

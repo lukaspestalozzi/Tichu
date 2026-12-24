@@ -28,15 +28,15 @@ import numpy as np
 import torch
 from torch import nn
 
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2
 STATE_BITS = 972
-ACTION_BITS = 133
+ACTION_BITS = 205
 BITS = STATE_BITS + ACTION_BITS
 BIT_BYTES = (BITS + 7) // 8
 SAMPLE_BYTES = BIT_BYTES + 2
 # The offsets of the blocks of 56 card bits, as in `Features.cardBlocks`.
 CARD_BLOCKS = [0, 56, 112, 168, 224, 280, 336, 392, 448, 504, 560, 616, 672,
-               STATE_BITS + 8]
+               STATE_BITS + 8, STATE_BITS + 134]
 
 
 def read_samples(path):

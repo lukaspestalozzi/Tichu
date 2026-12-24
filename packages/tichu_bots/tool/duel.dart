@@ -10,7 +10,7 @@
 // of a round for A less the score for B, with the standard error over the
 // deals. No match score is in play: every round starts at 0:0.
 //
-// A bot is `random`, `heuristic`, `search:<deals>`, `neural@<weight file>`
+// A bot is `random`, `heuristic`, `search:<deals>`, `neural[:<margin in points>]@<weight file>`
 // or `expert:<deals>`,
 // the last one also with its options: `expert:<deals>:<options>`.
 //
@@ -146,7 +146,9 @@ BotSpec specOf(String name, int seed) {
     botId: parts[0],
     level: level,
     seed: seed,
-    playouts: parts.length >= 2 ? int.parse(parts[1]) : null,
+    playouts: parts.length >= 2 && parts[0] != NeuralBot.id
+        ? int.parse(parts[1])
+        : null,
   );
 }
 
@@ -157,14 +159,15 @@ Bot botOf(String name, int seed) {
   final spec = specOf(name, seed);
   final at = name.indexOf('@');
   if (spec.botId == NeuralBot.id) {
-    // The network bot: `neural@<weight file>`. It was trained beside the
+    // The network bot: `neural[:<margin in points>]@<weight file>`. It was trained beside the
     // tuned numbers of the rules.
-    if (at < 0) throw const FormatException('neural@<weight file>');
+    if (at < 0) throw const FormatException('neural[:<margin>]@<weight file>');
+    final path = name.substring(at + 1);
+    final parts = name.substring(0, at).split(':');
     return NeuralBot(
       spec,
-      _nets[name] ??= MoveNet.fromBytes(
-        File(name.substring(at + 1)).readAsBytesSync(),
-      ),
+      _nets[path] ??= MoveNet.fromBytes(File(path).readAsBytesSync()),
+      margin: parts.length > 1 ? double.parse(parts[1]) / 100 : 0,
       playerParams: HeuristicParams.tuned,
     );
   }

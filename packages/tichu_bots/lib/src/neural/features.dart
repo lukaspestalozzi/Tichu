@@ -17,7 +17,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 /// files: [layoutVersion] goes up with every change.
 abstract final class Features {
   /// The version of the layout below.
-  static const int layoutVersion = 1;
+  static const int layoutVersion = 2;
 
   // The card blocks of a view, in this order.
   static const int _hand = 0;
@@ -53,9 +53,12 @@ abstract final class Features {
   static const int _length = 73;
   static const int _rank = 88;
   static const int _wished = 120;
+  static const int _base = 133; // 1 bit: the move of the heuristic bot
+  static const int _after = 134; // 56 bits: the hand after a play
+  static const int _left = 190; // 15 bits: 0 to 14 cards after a play
 
   /// The number of bits of a move.
-  static const int actionBits = 133;
+  static const int actionBits = 205;
 
   /// The offsets of the card blocks among the bits of a view followed by
   /// the bits of a move: the training turns the suits of all blocks of a
@@ -75,6 +78,7 @@ abstract final class Features {
     _received + 112,
     _top,
     stateBits + _cards,
+    stateBits + _after,
   ];
 
   /// Writes the bits of [view] that are set into [out], in rising order,
@@ -194,8 +198,17 @@ abstract final class Features {
   /// and returns their number. Null is the answer "no move" to a request
   /// that needs none. [view] is the view in which the seat makes the move.
   ///
+  /// [isBase] says that [move] is the move of the heuristic bot in this
+  /// view: the network learns what every other move wins over this one, so
+  /// it has to know which one it is.
+  ///
   /// An exchange and "next round" are no moves of the network.
-  static int encodeAction(SeatView view, Move? move, Uint16List out) {
+  static int encodeAction(
+    SeatView view,
+    Move? move,
+    Uint16List out, {
+    required bool isBase,
+  }) {
     var n = 0;
     out[n++] = _kind + _kindOf(view, move);
     if (move is PlayCards) {
@@ -213,6 +226,17 @@ abstract final class Features {
       out[n++] = _rank + _clamp(combination.rank2, 31);
       final wish = move.wish;
       if (wish != null) out[n++] = _wished + wish - 2;
+    }
+    if (isBase) out[n++] = _base;
+    if (move is PlayCards) {
+      var left = 0;
+      for (final card in view.hand) {
+        if (!move.cards.contains(card)) {
+          out[n++] = _after + card.id;
+          left++;
+        }
+      }
+      out[n++] = _left + left;
     }
     return n;
   }

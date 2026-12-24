@@ -24,6 +24,10 @@ final class MoveChoice {
 /// A bot that plays the move to which the move network gives the highest
 /// value. It searches nothing, so it answers in a few milliseconds.
 ///
+/// The network was trained on what each move wins over the move of the
+/// heuristic bot. So the bot is the heuristic bot with the changes of which
+/// the network is sure enough, see [margin].
+///
 /// The network decides on Grand Tichu, on the Tichu calls, on every play
 /// and pass, on a bomb out of turn and on the gift of the Dragon trick.
 /// The exchange, the wish of the Mah Jong and "next round" are the answers
@@ -33,6 +37,7 @@ final class NeuralBot implements Bot {
   NeuralBot(
     this.spec,
     this.net, {
+    this.margin = 0,
     HeuristicParams playerParams = const HeuristicParams(),
   }) : choices = MoveChoices(playerParams: playerParams);
 
@@ -44,6 +49,10 @@ final class NeuralBot implements Bot {
 
   /// The move network of this bot.
   final MoveNet net;
+
+  /// How much better than the move of the heuristic bot another move must
+  /// be, in hundreds of points of a round, see [best].
+  final double margin;
 
   /// The moves among which the bot chooses.
   final MoveChoices choices;
@@ -57,20 +66,31 @@ final class NeuralBot implements Bot {
   Move? choose(BotRequest request) {
     final choice = choices.of(request);
     if (choice == null) return choices.fixed(request);
-    return choice.moves[best(request, choice.moves)];
+    return choice.moves[best(request, choice)];
   }
 
-  /// The index of the move of [moves] with the highest value.
-  int best(BotRequest request, List<Move?> moves) {
+  /// The index of the move of [choice] that the bot plays: the move with
+  /// the highest value, when that value is more than [margin] above the
+  /// value of the move of the heuristic bot, and else the move of the
+  /// heuristic bot.
+  int best(BotRequest request, MoveChoice choice) {
     final view = request.view;
+    final moves = choice.moves;
     net.setState(_bits, Features.encodeState(view, request.mustAct, _bits));
-    var best = 0;
-    var bestValue = double.negativeInfinity;
-    for (var i = 0; i < moves.length; i++) {
-      final value = net.value(
+    double valueOf(int i) => net.value(
+      _bits,
+      Features.encodeAction(
+        view,
+        moves[i],
         _bits,
-        Features.encodeAction(view, moves[i], _bits),
-      );
+        isBase: i == choice.heuristic,
+      ),
+    );
+    var best = choice.heuristic;
+    var bestValue = valueOf(best) + margin;
+    for (var i = 0; i < moves.length; i++) {
+      if (i == choice.heuristic) continue;
+      final value = valueOf(i);
       if (value > bestValue) {
         bestValue = value;
         best = i;

@@ -54,6 +54,9 @@ def main():
     parser.add_argument("--epochs", type=float, default=4)
     parser.add_argument("--batch", type=int, default=4096)
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--margin", type=float, default=10,
+                        help="points that a move must be worth more than the "
+                        "move of the heuristic bot before a network plays it")
     parser.add_argument("--duel-deals", type=int, default=4000)
     parser.add_argument("--keep-data", action="store_true",
                         help="do not delete the data of a finished step")
@@ -87,7 +90,8 @@ def main():
                            "--epsilon", str(args.epsilon),
                            "--label-share", str(args.label_share)]
                 if step > 0:
-                    command += ["--weights", player]
+                    command += ["--weights", player,
+                                "--margin", str(args.margin)]
                 run(command, log)
                 open(done, "w").close()
             # The next network starts from the weights of its player.
@@ -99,8 +103,9 @@ def main():
                  "--width", str(args.width), "--layers", str(args.layers),
                  "--epochs", str(args.epochs), "--batch", str(args.batch),
                  "--lr", str(args.lr)], log)
-            before = f"neural@{player}" if step > 0 else "heuristic@tuned"
-            text = run([tools["duel"], f"neural@{draft}", before,
+            margin = f"neural:{args.margin:g}"
+            before = f"{margin}@{player}" if step > 0 else "heuristic@tuned"
+            text = run([tools["duel"], f"{margin}@{draft}", before,
                         "--rounds", str(args.duel_deals),
                         "--seed", str(2_000_000_000 + step * 1_000_000),
                         "--jobs", str(args.jobs)], log)

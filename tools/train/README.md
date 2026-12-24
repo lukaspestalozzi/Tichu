@@ -9,9 +9,9 @@ Status: experiment. No bot of the app uses a network yet.
 The rule bot (`HeuristicBot`) plays a whole round in under a millisecond, and the engine can replay a round from any position. That gives cheap and exact labels:
 
 1. Four copies of a player play a round. The first player is the rule bot.
-2. At some decisions the generator tries every move the seat has. For each one it plays the round to its end with the real cards, the player in all four seats. The label of a move is how many points it wins or loses compared with the move the player would make itself.
+2. At some decisions the generator tries every move the seat has. For each one it plays the round to its end with the real cards, the player in all four seats. The label of a move is how many points it wins or loses compared with the move of the rule bot.
 3. The network sees only what the seat sees (its cards, the played cards, the calls and so on) plus one move, and learns to predict the label. Because it never sees the other hands, it learns the mean over all hands the others may hold. That is what a Monte Carlo search estimates with many deals, but the network answers in well under a millisecond.
-4. A bot that plays the move with the highest predicted value is one step better than the player it learned from. That bot is the player of the next step.
+4. The network bot plays the rule bot's move unless the network values another move at least a margin higher (10 points by default). So it is the rule bot plus the changes the network is sure of, and one step better than the player it learned from. That bot is the player of the next step.
 
 Steps 1 to 4 repeat. It is the loop of AlphaZero (play, learn from the result of a lookahead, play better), with a one-move lookahead on the real deal in place of a tree search.
 
@@ -44,17 +44,20 @@ Useful options, see `python tools/train/loop.py --help`:
 | `--rounds` | 200000 | Rounds of self-play of one step. More rounds give more labels. |
 | `--width`, `--layers` | 256, 3 | Size of the network. A larger one learns more and plays slower. |
 | `--epochs` | 4 | Passes over the data of a step. |
+| `--margin` | 10 | Points a move must be worth more than the rule bot's move before the network bot plays it. |
 | `--jobs` | all cores | Processes of the self-play and of the duel. |
 
 ## Measure a network
 
 ```sh
 dart compile exe packages/tichu_bots/tool/duel.dart -o duel
-./duel neural@runs/a/model_3.bin heuristic@tuned --rounds 4000
-./duel neural@runs/a/model_3.bin expert:200:heg --rounds 400
+./duel neural:10@runs/a/model_3.bin heuristic@tuned --rounds 4000
+./duel neural:10@runs/a/model_3.bin expert:200:heg --rounds 400
 ```
 
-The duel plays each deal twice with the bots in swapped seats and prints the mean score difference of a round with its standard error.
+The duel plays each deal twice with the bots in swapped seats and prints the mean score difference of a round with its standard error. The number after `neural:` is the margin in points.
+
+First result (24 December 2026, 8.5 million labels from the rule bot, network 256 x 3, a few minutes of training on a CPU): the network bot beats the tuned rule bot by 5.6 ± 1.1 points a round with no search at all.
 
 ## The files
 
