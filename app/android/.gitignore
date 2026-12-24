@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+# The one exception: the key of the sideload builds is public on purpose
+# (E04-REQ-21, see app/build.gradle.kts).
+!/app/sideload.jks

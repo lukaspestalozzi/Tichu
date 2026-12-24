@@ -20,7 +20,7 @@ Android:
 
 1. Open the latest "CI" run of the branch under the repository's Actions tab.
 2. Download the artifact `tichu-android-apk` and unzip it.
-3. Install `app-release.apk`. If Android refuses, uninstall the old Tichu app first. A saved solo match is lost then.
+3. Install `app-release.apk`. A build installs over an older one: every build since story 3 of the app shell is signed with the same key and carries the number of its CI run, which the settings screen shows as "Build". Android refuses when the installed app has another key (a build from before that story, or a debug build) or a higher build number (a later CI run than the APK). A release build from a development machine has build number 1 and installs over nothing. Uninstall the old Tichu app then. The saved solo match, the settings and the player name are lost with it.
 
 iPhone (needs the Mac, Xcode and Flutter 3.50 or newer):
 

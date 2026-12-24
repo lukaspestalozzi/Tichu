@@ -223,19 +223,21 @@ void main() {
     });
 
     test('the texts of the settings and of the app log (story 2 of E04): '
-        'German is not English, but for the names of the 2 languages', () {
+        'German is not English, but for the names of the 2 languages and '
+        'the word "Build"', () {
       final keys = [
         for (final key in textKeys(en))
           if (key.startsWith('settings') || key.startsWith('appLog')) key,
       ];
       expect(keys.length, greaterThan(15));
-      const names = {
+      const same = {
         'settingsLanguageEnglish': 'English',
         'settingsLanguageGerman': 'Deutsch',
+        'settingsBuild': 'Build {number}',
       };
       for (final key in keys) {
-        if (names[key] case final name?) {
-          expect((en[key], de[key]), (name, name));
+        if (same[key] case final text?) {
+          expect((en[key], de[key]), (text, text));
         } else {
           expect(de[key], isNot(en[key]), reason: key);
         }

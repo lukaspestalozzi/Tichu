@@ -124,6 +124,6 @@ Story 1 stores what the app forgets today when it closes. Story 2 builds the set
 - Assumption: the app log has its screen in every build, not only in a debug build as the spine says: Q and friends test with the release APK. The log holds player names and Bluetooth ids and leaves the phone only when the player copies it.
 - Assumption: the link test keeps its own log and its entry on the home screen until Q's device tests (docs/link-test.md names the place).
 - Assumption: the target points of a Bluetooth table do not come from the stored match choices; the host player picks them at the open table as today.
-- Open question: which key signs the release APK (E04-REQ-21). A key in the secrets of the repository that Q makes, a key that Claude makes and Q pastes into the secrets, or a key file in the public repository. Blocks story 3 only.
-- Open question: which app id the app carries (E04-REQ-23). Today `dev.tichu.tichu_app` on Android and `dev.tichu.tichuApp` on the iPhone, which are placeholders. A change of the id after friends have installed the app makes it a new app for their phones. Blocks story 3 only.
+- Decision: 2026-12-24. Q: "1a". The key that signs the release APK is a key file in the public repository, with its password beside it (E04-REQ-21). It makes an update install over the old app; it proves nothing about who built an APK. A store release needs another key.
+- Decision: 2026-12-24. Q: "2b". The app keeps the app id `dev.tichu.tichu_app` on Android and `dev.tichu.tichuApp` on the iPhone (E04-REQ-23). Q asked what the own domain would bring and got the answer: it matters for a store release only, where the id must be unique and cannot change.
 

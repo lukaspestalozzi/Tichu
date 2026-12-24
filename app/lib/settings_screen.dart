@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_log.dart';
+import 'build_number.dart';
 import 'l10n/app_localizations.dart';
 import 'log_screen.dart';
 import 'look.dart';
@@ -20,13 +21,22 @@ import 'table/name_sheet.dart';
 /// Each change goes to [store] at once, which stores it (E04-REQ-09). The
 /// match choices are not here: they stay on "Who sits where?".
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.store, required this.storage});
+  const SettingsScreen({
+    super.key,
+    required this.store,
+    required this.storage,
+    this.buildNumber = ciBuildNumber,
+  });
 
   /// The settings of the app.
   final SettingsStore store;
 
   /// Where the app keeps the name of the player.
   final AppStorage storage;
+
+  /// The number of the CI run that built the app (E04-REQ-25). A test
+  /// passes its own.
+  final int? buildNumber;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -123,14 +133,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  // The place at the left of "Back" is for one more line.
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: _button(
-                      'settings-back',
-                      l10n.settingsBack,
-                      () => Navigator.of(context).pop(),
-                    ),
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          buildText(l10n, widget.buildNumber),
+                          key: const Key('settings-build'),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(fontSize: smallestText(context)),
+                          maxLines: 1,
+                        ),
+                      ),
+                      _button(
+                        'settings-back',
+                        l10n.settingsBack,
+                        () => Navigator.of(context).pop(),
+                      ),
+                    ],
                   ),
                 ],
               ),
