@@ -1,0 +1,3 @@
+# The data sets of the workflow "Bot data", see .github/workflows/bot-data.yml.
+# <name> <parts> <shards> <rounds> <first seed> <weight file or -> <margin>
+step0 12 16 1000 100000001 - 0
