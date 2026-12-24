@@ -256,6 +256,58 @@ void main() {
       expect(joiner.session, isNull);
     });
 
+    test('E03-REQ-40, E03-REQ-41: the joiner has the bots and the target '
+        'points of the newest seating message', () async {
+      const rules = BotSpec(
+        botId: HeuristicBot.id,
+        level: HeuristicBot.level,
+        seed: 5,
+      );
+      const search = BotSpec(
+        botId: SearchBot.id,
+        level: SearchBot.level,
+        seed: 7,
+        playouts: 40,
+        budget: Duration(seconds: 1),
+      );
+      expect(joiner.bots, isEmpty);
+      expect(joiner.targetPoints, isNull);
+
+      host.say(
+        SeatingMessage(
+          seating,
+          yourSeat: 1,
+          bots: const {2: rules, 3: search},
+          targetPoints: 500,
+        ),
+      );
+      await settle();
+      expect(joiner.bots, const {2: rules, 3: search});
+      expect(joiner.targetPoints, 500);
+      expect(changes, 2);
+      expect(() => joiner.bots[2] = search, throwsUnsupportedError);
+
+      // The host player changes a level and the target points.
+      host.say(
+        SeatingMessage(
+          seating,
+          yourSeat: 1,
+          bots: const {2: search, 3: search},
+          targetPoints: 250,
+        ),
+      );
+      await settle();
+      expect(joiner.bots, const {2: search, 3: search});
+      expect(joiner.targetPoints, 250);
+      expect(changes, 3);
+
+      // A host that names neither, as the link test: the joiner has none.
+      host.say(SeatingMessage(seating, yourSeat: 1));
+      await settle();
+      expect(joiner.bots, isEmpty);
+      expect(joiner.targetPoints, isNull);
+    });
+
     test('a refusal: the joiner holds the reason', () async {
       host.say(const Refused(RefuseReason.tableFull));
       unawaited(host.link.disconnect('a'));

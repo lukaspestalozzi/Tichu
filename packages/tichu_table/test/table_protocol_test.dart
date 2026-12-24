@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
+import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart';
 
@@ -9,6 +10,21 @@ import 'helpers.dart';
 
 const anna = TablePlayer(id: 'p-anna', name: 'Anna');
 const ben = TablePlayer(id: 'p-ben', name: 'Ben');
+
+/// The bot of a seat that the host player chose: one with no limits and a
+/// search bot with its 2 limits.
+const rules = BotSpec(
+  botId: HeuristicBot.id,
+  level: HeuristicBot.level,
+  seed: 5,
+);
+const search = BotSpec(
+  botId: SearchBot.id,
+  level: SearchBot.level,
+  seed: 7,
+  playouts: 40,
+  budget: Duration(seconds: 1),
+);
 
 /// A snapshot from the middle of a simulated match: a game state with
 /// tricks, calls and hands.
@@ -47,6 +63,12 @@ void main() {
       for (final reason in RefuseReason.values) Refused(reason),
       SeatingMessage(Seating([anna, null, ben, null]), yourSeat: 2),
       SeatingMessage(Seating([anna, null, ben, null]), yourSeat: null),
+      SeatingMessage(
+        Seating([anna, null, ben, null]),
+        yourSeat: 0,
+        bots: const {1: rules, 3: search},
+        targetPoints: 500,
+      ),
       const TableEnded(),
       SnapshotMessage(snapshot),
       const Proposal(id: 0, stateVersion: 0, move: Pass()),
@@ -306,6 +328,179 @@ void main() {
         ),
         throwsFormatException,
       );
+    });
+  });
+
+  group('story 4: the bots and the target points of the open table', () {
+    final seating = Seating([anna, null, ben, null]);
+
+    test('a seating message with bots and target points has both in its '
+        'JSON form and comes back equal', () {
+      final message = SeatingMessage(
+        seating,
+        yourSeat: 2,
+        bots: const {1: rules, 3: search},
+        targetPoints: 500,
+      );
+      expect(message.bots, const {1: rules, 3: search});
+      expect(message.targetPoints, 500);
+      expect(message.toJson(), {
+        'protocolVersion': 1,
+        'type': 'seating',
+        'seats': [
+          {'id': 'p-anna', 'name': 'Anna'},
+          null,
+          {'id': 'p-ben', 'name': 'Ben'},
+          null,
+        ],
+        'yourSeat': 2,
+        'bots': [null, rules.toJson(), null, search.toJson()],
+        'targetPoints': 500,
+      });
+      final back = TableMessage.fromBytes(message.toBytes()) as SeatingMessage;
+      expect(back, message);
+      expect(back.hashCode, message.hashCode);
+      expect(back.bots, const {1: rules, 3: search});
+      expect(back.bots[3]!.budget, const Duration(seconds: 1));
+      expect(back.targetPoints, 500);
+      expect(() => back.bots[1] = search, throwsUnsupportedError);
+    });
+
+    test('a seating message with neither has the bytes of before this '
+        'story, and comes back with no bot and no target points', () {
+      final message = SeatingMessage(seating, yourSeat: 2);
+      expect(message.bots, isEmpty);
+      expect(message.targetPoints, isNull);
+      expect(
+        utf8.decode(message.toBytes()),
+        '{"protocolVersion":1,"type":"seating","seats":[{"id":"p-anna",'
+        '"name":"Anna"},null,{"id":"p-ben","name":"Ben"},null],'
+        '"yourSeat":2}',
+      );
+      final back = TableMessage.fromBytes(message.toBytes()) as SeatingMessage;
+      expect(back, message);
+      expect(back.bots, isEmpty);
+      expect(back.targetPoints, isNull);
+    });
+
+    test('each of the 2 fields can come alone', () {
+      final bots = SeatingMessage(seating, yourSeat: 0, bots: const {1: rules});
+      expect(bots.toJson().containsKey('targetPoints'), isFalse);
+      expect(TableMessage.fromBytes(bots.toBytes()), bots);
+      final target = SeatingMessage(seating, yourSeat: 0, targetPoints: 250);
+      expect(target.toJson().containsKey('bots'), isFalse);
+      expect(TableMessage.fromBytes(target.toBytes()), target);
+    });
+
+    test('messages with other bots or other target points are not equal', () {
+      final message = SeatingMessage(
+        seating,
+        yourSeat: 0,
+        bots: const {1: rules},
+        targetPoints: 500,
+      );
+      for (final other in [
+        SeatingMessage(seating, yourSeat: 0, targetPoints: 500),
+        SeatingMessage(
+          seating,
+          yourSeat: 0,
+          bots: const {3: rules},
+          targetPoints: 500,
+        ),
+        SeatingMessage(
+          seating,
+          yourSeat: 0,
+          bots: const {1: search},
+          targetPoints: 500,
+        ),
+        SeatingMessage(
+          seating,
+          yourSeat: 0,
+          bots: const {1: rules},
+          targetPoints: 1000,
+        ),
+        SeatingMessage(seating, yourSeat: 0, bots: const {1: rules}),
+      ]) {
+        expect(other, isNot(message));
+        expect('$other', isNot('$message'));
+      }
+    });
+
+    test('the parser refuses a bot at a held seat', () {
+      final json = SeatingMessage(seating, yourSeat: 0).toJson();
+      expect(
+        () => TableMessage.fromBytes(
+          wire({
+            ...json,
+            'bots': [rules.toJson(), null, null, null],
+          }),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => TableMessage.fromBytes(
+          wire({
+            ...json,
+            'bots': [null, rules.toJson(), search.toJson(), null],
+          }),
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('the parser refuses target points below 1 and of another type', () {
+      final json = SeatingMessage(seating, yourSeat: 0).toJson();
+      for (final value in <Object?>[0, -250, '500', 2.5, true, null]) {
+        expect(
+          () => TableMessage.fromBytes(wire({...json, 'targetPoints': value})),
+          throwsFormatException,
+          reason: '$value',
+        );
+      }
+      final one = TableMessage.fromBytes(
+        wire({...json, 'targetPoints': 1}),
+      ) as SeatingMessage;
+      expect(one.targetPoints, 1);
+    });
+
+    test('the parser refuses bots that are no list of 4 entries, each a bot '
+        'specification or null', () {
+      final json = SeatingMessage(seating, yourSeat: 0).toJson();
+      for (final value in <Object?>[
+        null,
+        'none',
+        <Object?>[],
+        [null, rules.toJson(), null],
+        [null, rules.toJson(), null, null, null],
+        [null, 'rules', null, null],
+        [
+          null,
+          {'botId': 'heuristic'},
+          null,
+          null,
+        ],
+        [
+          null,
+          {...rules.toJson(), 'level': -1},
+          null,
+          null,
+        ],
+      ]) {
+        expect(
+          () => TableMessage.fromBytes(wire({...json, 'bots': value})),
+          throwsFormatException,
+          reason: '$value',
+        );
+      }
+      // 4 empty entries: no bot.
+      final none = TableMessage.fromBytes(
+        wire({
+          ...json,
+          'bots': [null, null, null, null],
+        }),
+      ) as SeatingMessage;
+      expect(none.bots, isEmpty);
+      expect(none, SeatingMessage(seating, yourSeat: 0));
     });
   });
 

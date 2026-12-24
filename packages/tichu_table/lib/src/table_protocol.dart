@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'table.dart';
@@ -190,7 +191,35 @@ sealed class TableMessage {
             'table message.yourSeat: the seat $yourSeat is empty',
           );
         }
-        return SeatingMessage(seating, yourSeat: yourSeat);
+        // The 2 fields of story 4 of E03 are optional: a host that sets
+        // neither sends neither.
+        final fields = json as Map<String, Object?>;
+        final bots = <int, BotSpec>{};
+        if (fields.containsKey(SeatingMessage._botsKey)) {
+          final specs = jsonListOf(
+            object.value(SeatingMessage._botsKey),
+            'table message.bots',
+            (json, _) => json == null ? null : BotSpec.fromJson(json),
+            length: seatCount,
+          );
+          for (final (seat, spec) in specs.indexed) {
+            if (spec == null) continue;
+            if (seating[seat] != null) {
+              throw FormatException(
+                'table message.bots: the seat $seat has a player',
+              );
+            }
+            bots[seat] = spec;
+          }
+        }
+        return SeatingMessage(
+          seating,
+          yourSeat: yourSeat,
+          bots: bots,
+          targetPoints: fields.containsKey(SeatingMessage._targetKey)
+              ? object.integer(SeatingMessage._targetKey, min: 1)
+              : null,
+        );
       case TableEnded._type:
         return const TableEnded();
       case SnapshotMessage._type:
@@ -350,9 +379,18 @@ final class Refused extends TableMessage {
 /// says hello during the match: a player that is back, or a new player
 /// that waits for a seat (E03-REQ-22, E03-REQ-25).
 final class SeatingMessage extends TableMessage {
-  const SeatingMessage(this.seating, {required this.yourSeat});
+  /// The seating for the joiner at [yourSeat], with what the host player
+  /// chose for the match: [bots] and [targetPoints].
+  SeatingMessage(
+    this.seating, {
+    required this.yourSeat,
+    Map<int, BotSpec> bots = const {},
+    this.targetPoints,
+  }) : bots = Map<int, BotSpec>.unmodifiable(bots);
 
   static const String _type = 'seating';
+  static const String _botsKey = 'bots';
+  static const String _targetKey = 'targetPoints';
 
   final Seating seating;
 
@@ -360,6 +398,18 @@ final class SeatingMessage extends TableMessage {
   /// waits for a seat.
   final int? yourSeat;
 
+  /// The bot that the host player chose for each empty seat, by seat
+  /// number (E03-REQ-41): the bot that plays the seat when the match
+  /// starts. Empty when the host names none. No seat with a player has an
+  /// entry.
+  final Map<int, BotSpec> bots;
+
+  /// The target points that the host player chose for the match
+  /// (E03-REQ-40), or null when the host names none.
+  final int? targetPoints;
+
+  /// The 2 fields of story 4 of E03 are left out when they are not set: a
+  /// message with neither has the bytes of the protocol before that story.
   @override
   Map<String, Object?> toJson() => _messageJson(_type, {
     'seats': [
@@ -367,19 +417,42 @@ final class SeatingMessage extends TableMessage {
         player == null ? null : {'id': player.id, 'name': player.name},
     ],
     'yourSeat': yourSeat,
+    if (bots.isNotEmpty)
+      _botsKey: [
+        for (var seat = 0; seat < seatCount; seat++) bots[seat]?.toJson(),
+      ],
+    _targetKey: ?targetPoints,
   });
 
   @override
-  bool operator ==(Object other) =>
-      other is SeatingMessage &&
-      other.seating == seating &&
-      other.yourSeat == yourSeat;
+  bool operator ==(Object other) {
+    if (other is! SeatingMessage ||
+        other.seating != seating ||
+        other.yourSeat != yourSeat ||
+        other.targetPoints != targetPoints ||
+        other.bots.length != bots.length) {
+      return false;
+    }
+    for (final MapEntry(key: seat, value: spec) in bots.entries) {
+      if (other.bots[seat] != spec) return false;
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => Object.hash(SeatingMessage, seating, yourSeat);
+  int get hashCode => Object.hash(
+    SeatingMessage,
+    seating,
+    yourSeat,
+    targetPoints,
+    Object.hashAll([for (var seat = 0; seat < seatCount; seat++) bots[seat]]),
+  );
 
   @override
-  String toString() => 'SeatingMessage($seating, your seat $yourSeat)';
+  String toString() =>
+      'SeatingMessage($seating, your seat $yourSeat'
+      '${bots.isEmpty ? '' : ', bots $bots'}'
+      '${targetPoints == null ? '' : ', target $targetPoints'})';
 }
 
 /// The table has ended: the host player closed it, or the match of the host

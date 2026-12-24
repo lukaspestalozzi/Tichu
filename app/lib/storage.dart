@@ -9,6 +9,10 @@ const String savedSoloMatchKey = 'solo_match';
 /// (E03-REQ-22).
 const String playerIdKey = 'player_id';
 
+/// The key of the name of the player in the storage: the name that the
+/// player chose at the first table (E03-REQ-39).
+const String playerNameKey = 'player_name';
+
 /// The storage service of the app: text values under keys, kept on the
 /// phone. The rest of the app reads and writes stored values only here.
 ///

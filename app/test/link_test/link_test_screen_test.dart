@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/ble/ble_ports.dart';
+import 'package:tichu_app/ble/bluetooth_parts.dart';
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/link_test/link_test_controller.dart';
 import 'package:tichu_app/link_test/link_test_screen.dart';
@@ -72,14 +73,14 @@ void main() {
   late FakePeripheralPort peripheral;
   late FakeCentralPort central;
   late List<bool> screenOn;
-  late LinkTestParts parts;
+  late BluetoothParts parts;
 
   setUp(() {
     radio = FakeRadio();
     peripheral = radio.peripheral('this-phone');
     central = radio.central('this-phone');
     screenOn = [];
-    parts = LinkTestParts(
+    parts = BluetoothParts(
       peripheral: peripheral,
       central: central,
       keepScreenOn: (on) async => screenOn.add(on),
@@ -451,7 +452,7 @@ void main() {
       TichuApp(
         storage: MemoryStorage(),
         locale: const Locale('en'),
-        linkTest: parts,
+        bluetooth: parts,
       ),
     );
     await tester.pumpAndSettle();
@@ -497,7 +498,7 @@ void main() {
         TichuApp(
           storage: MemoryStorage(),
           locale: const Locale('en'),
-          linkTest: parts,
+          bluetooth: parts,
         ),
       );
       await tester.pumpAndSettle();
@@ -516,7 +517,11 @@ void main() {
         'id', (tester) async {
       final storage = MemoryStorage({playerIdKey: 'cccc000000000002'});
       await tester.pumpWidget(
-        TichuApp(storage: storage, locale: const Locale('en'), linkTest: parts),
+        TichuApp(
+          storage: storage,
+          locale: const Locale('en'),
+          bluetooth: parts,
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(byKey('link-test'));
@@ -540,7 +545,7 @@ void main() {
         TichuApp(
           storage: MemoryStorage(),
           locale: const Locale('de'),
-          linkTest: parts,
+          bluetooth: parts,
         ),
       );
       await tester.pumpAndSettle();

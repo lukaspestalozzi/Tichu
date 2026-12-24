@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/match/texts.dart';
+import 'package:tichu_app/table/table_controller.dart';
+import 'package:tichu_app/table/tables_screen.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 
@@ -130,6 +132,66 @@ void main() {
         cardName(locales[const Locale('en')]!, Card.parse('Tj')),
         'Jade 10',
       );
+    });
+
+    test('every TableProblem has a text of its own in both languages '
+        '(E03-REQ-47, E03-REQ-48)', () {
+      final byLocale = <Locale, Set<String>>{};
+      locales.forEach((locale, l10n) {
+        final texts = {
+          for (final problem in TableProblem.values)
+            tableProblemText(l10n, problem),
+        };
+        expect(texts, hasLength(TableProblem.values.length), reason: '$locale');
+        expect(texts, everyElement(isNotEmpty));
+        byLocale[locale] = texts;
+      });
+      // The German texts are not the English ones.
+      expect(
+        byLocale[const Locale('de')]!.intersection(
+          byLocale[const Locale('en')]!,
+        ),
+        isEmpty,
+      );
+      // A closed table and a lost table read the same on the list and in
+      // the match.
+      locales.forEach((locale, l10n) {
+        expect(
+          tableProblemText(l10n, TableProblem.tableClosed),
+          l10n.tableProblemClosed,
+        );
+        expect(
+          tableProblemText(l10n, TableProblem.tableLost),
+          l10n.tableProblemLost,
+        );
+      });
+    });
+
+    test('the texts of the Bluetooth table (story 4 of E03): German is not '
+        'English, and each text shows what it is given', () {
+      final table = [
+        for (final key in textKeys(en))
+          if (key.startsWith('table') ||
+              key.startsWith('playerName') ||
+              key == 'playWithFriends')
+            key,
+      ];
+      expect(table.length, greaterThan(35));
+      for (final key in table) {
+        // "Bot: {level}" is the same in both languages.
+        if (key == 'tableBot') continue;
+        expect(de[key], isNot(en[key]), reason: key);
+      }
+      // The name of a table in the list: the name of its host.
+      locales.forEach((locale, l10n) {
+        expect(l10n.tableOfHost('Anna'), contains('Anna'));
+        expect(l10n.tableBot('X'), contains('X'));
+        expect(l10n.tableTarget(500), contains('500'));
+        expect(
+          l10n.tableLimits(40, '1 s'),
+          allOf(contains('40'), contains('1 s')),
+        );
+      });
     });
 
     test('seats, calls and ranks have texts', () {

@@ -38,8 +38,13 @@ import 'table_protocol.dart';
 /// waits for a seat, see [waitingPlayers]. The host player gives it the
 /// seat of a bot at the end of a round with [seatWaitingPlayer].
 ///
-/// The host calls its listeners after each change of [seating] and of
-/// [waitingPlayers].
+/// While the table is open, the host player also chooses the bot of each
+/// empty seat and the target points of the match, see [setBot] and
+/// [setTargetPoints]. Every seating message carries both, so each joiner
+/// sees before the start what the table offers (E03-REQ-40, E03-REQ-41).
+///
+/// The host calls its listeners after each change of [seating], of
+/// [waitingPlayers], of [bots] and of [targetPoints].
 final class TableHost {
   /// Opens a table on [link] with the host player at seat 0.
   ///
@@ -77,6 +82,11 @@ final class TableHost {
   /// the phone of each one. Oldest first.
   final Map<String, ({TablePlayer player, String peer})> _waiting = {};
 
+  /// The bot that the host player chose for each seat, by seat number,
+  /// also for a seat that a player holds now.
+  final Map<int, BotSpec> _bots = {};
+  int? _targetPoints;
+
   LocalGameSession? _session;
   TableSnapshot? _snapshot;
   bool _closed = false;
@@ -107,8 +117,21 @@ final class TableHost {
     for (final entry in _waiting.values) entry.player,
   ];
 
-  /// Calls [listener] after each change of [seating] and of
-  /// [waitingPlayers].
+  /// The bot that the host player chose with [setBot] for each seat that
+  /// is empty now, by seat number: what [start] takes as its bots when
+  /// every empty seat has one. A chosen bot stays with its seat number: a
+  /// seat that a player takes and leaves again has its bot of before.
+  /// Unmodifiable.
+  Map<int, BotSpec> get bots => Map.unmodifiable({
+    for (final seat in _seating.emptySeats) seat: ?_bots[seat],
+  });
+
+  /// The target points that the host player chose with [setTargetPoints],
+  /// or null.
+  int? get targetPoints => _targetPoints;
+
+  /// Calls [listener] after each change of [seating], of [waitingPlayers],
+  /// of [bots] and of [targetPoints].
   void addListener(void Function() listener) => _listeners.add(listener);
 
   void removeListener(void Function() listener) => _listeners.remove(listener);
@@ -135,6 +158,39 @@ final class TableHost {
     } else if (_seat == to) {
       _seat = from;
     }
+    _seatingChanged();
+  }
+
+  /// Chooses the bot with the specification [spec] for the seat [seat] of
+  /// the open table (E03-REQ-41). When the seat is empty, every joiner
+  /// gets the seating with the bot, and the listeners are called. A bot
+  /// for a seat that a player holds is kept for the time when the seat is
+  /// empty. Nothing happens when the seat has that bot already.
+  ///
+  /// Throws a [StateError] after [start] or [close] and a [RangeError] for
+  /// a seat that is not 0 to 3.
+  void setBot(int seat, BotSpec spec) {
+    if (_closed) throw StateError('the table is closed');
+    if (started) throw StateError('the match has started');
+    RangeError.checkValueInInterval(seat, 0, seatCount - 1, 'seat');
+    if (_bots[seat] == spec) return;
+    _bots[seat] = spec;
+    if (_seating[seat] == null) _seatingChanged();
+  }
+
+  /// Chooses the target points of the match of the open table
+  /// (E03-REQ-40). Every joiner gets the seating with them, and the
+  /// listeners are called. Nothing happens when the table has these target
+  /// points already.
+  ///
+  /// Throws a [StateError] after [start] or [close] and a [RangeError] for
+  /// points below 1.
+  void setTargetPoints(int points) {
+    if (_closed) throw StateError('the table is closed');
+    if (started) throw StateError('the match has started');
+    if (points < 1) throw RangeError.range(points, 1, null, 'points');
+    if (_targetPoints == points) return;
+    _targetPoints = points;
     _seatingChanged();
   }
 
@@ -340,14 +396,14 @@ final class TableHost {
       _peers[seat] = peer;
       if (old != null) unawaited(_link.disconnect(old));
       if (session == null) {
-        _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+        _send(peer, _seatingFor(seat));
         return;
       }
       if (_over) {
         // No holder changes any more.
         if (_snapshot!.state.phase == Phase.matchEnd) {
           // The phone shows the result of the match.
-          _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+          _send(peer, _seatingFor(seat));
           _send(peer, SnapshotMessage(_snapshot!).toBytes());
         } else {
           // E03-REQ-26: the match stopped while the phone was away.
@@ -357,7 +413,7 @@ final class TableHost {
         }
         return;
       }
-      _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+      _send(peer, _seatingFor(seat));
       _log?.call('seat $seat: its player is back at ${_time()}');
       // E03-REQ-23: the snapshot of the change goes to the phone like to
       // every phone. A new human seat: the moves that the old link sent
@@ -369,7 +425,7 @@ final class TableHost {
       // The newest link of a waiting player is the link of that player.
       unawaited(_link.disconnect(waiting.peer));
       _waiting[hello.playerId] = (player: waiting.player, peer: peer);
-      _send(peer, SeatingMessage(_seating, yourSeat: null).toBytes());
+      _send(peer, _seatingFor(null));
       return;
     }
     if (session != null) {
@@ -387,7 +443,7 @@ final class TableHost {
         peer: peer,
       );
       _log?.call('a player waits for a seat at ${_time()}');
-      _send(peer, SeatingMessage(_seating, yourSeat: null).toBytes());
+      _send(peer, _seatingFor(null));
       _notify();
       return;
     }
@@ -524,16 +580,26 @@ final class TableHost {
     _waiting.clear();
   }
 
+  /// The bytes of the seating message for the joiner at [seat], or for a
+  /// player that waits for a seat: the seating, and what the host player
+  /// chose for the match.
+  Uint8List _seatingFor(int? seat) => SeatingMessage(
+    _seating,
+    yourSeat: seat,
+    bots: bots,
+    targetPoints: _targetPoints,
+  ).toBytes();
+
   /// Sends the seating to every joiner and every waiting player and tells
   /// the listeners.
   void _seatingChanged() {
     for (var seat = 0; seat < seatCount; seat++) {
       final peer = _peers[seat];
       if (peer == null) continue;
-      _send(peer, SeatingMessage(_seating, yourSeat: seat).toBytes());
+      _send(peer, _seatingFor(seat));
     }
     for (final entry in _waiting.values) {
-      _send(entry.peer, SeatingMessage(_seating, yourSeat: null).toBytes());
+      _send(entry.peer, _seatingFor(null));
     }
     _notify();
   }

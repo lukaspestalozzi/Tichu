@@ -58,11 +58,11 @@ verify = "Q creates a table on one phone, joins it from a second phone, moves a 
 covers = ["E03-REQ-39", "E03-REQ-40", "E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47", "E03-REQ-48"]
 okrs = ["OKR-6"]
 invariants = ["INV-2", "INV-3", "INV-7"]
-context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md", "docs/link-test.md", "_bmad-output/initiative-tichu-app/deferred-work.md"]
 after = [3, "2.4", "epic-ui-overhaul"]
 hitl = true
 risk = "medium"
-references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-6, AD-7, conventions on text)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md (the design files of E05 are added here when they exist)"]
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-5, AD-6, AD-7, AD-8, conventions on text and errors)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md and EXPERIENCE.md (look, places, words)", "link test — docs/link-test.md", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, the entry on a refused joiner that says hello again"]
 refine = true
 
 [[entry]]
@@ -80,3 +80,4 @@ hitl = true
 risk = "medium"
 references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-6)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md (the design files of E05 are added here when they exist)"]
 refine = true
+notes = ["From story 4: the times of OKR-6 (table opened, 4 seats held) go to the app log, which no table screen shows. Story 5 needs a way to read them, or Q's stopwatch. Also carried: the question before the host leaves, the notice for a seat that waits, and a host whose Bluetooth goes off (deferred-work.md)."]

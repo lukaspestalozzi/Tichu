@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:tichu_bots/tichu_bots.dart';
@@ -11,6 +10,7 @@ import '../ble/ble_host_link.dart';
 import '../ble/ble_joiner_link.dart';
 import '../ble/ble_ports.dart';
 import '../ble/table_finder.dart';
+import '../player.dart';
 import '../storage.dart';
 import 'measuring_link.dart';
 
@@ -629,21 +629,12 @@ class LinkTestController extends ChangeNotifier {
     }
   }
 
-  /// The player of this phone: the stored player id, or a new one that the
-  /// app stores, and the name of the link test.
+  /// The player of this phone: the player id of the app, see [playerId],
+  /// and the name of the link test.
   Future<({String id, String name})> _player() async {
-    var id = await _storage.read(playerIdKey);
-    // A stored value is input from outside the program.
-    if (id == null || !_playerId.hasMatch(id)) {
-      final random = Random.secure();
-      id = [for (var i = 0; i < 16; i++) random.nextInt(16).toRadixString(16)]
-          .join();
-      await _storage.write(playerIdKey, id);
-    }
+    final id = await playerId(_storage);
     return (id: id, name: 'Phone ${id.substring(0, 4)}');
   }
-
-  static final RegExp _playerId = RegExp(r'^[0-9a-f]{16}$');
 
   /// The match has started: the heuristic bot plays the seat of this phone
   /// through [session].
