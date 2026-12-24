@@ -808,12 +808,17 @@ List<List<Card>> dealUnseenCards(SeatView view, Rng rng) {
 /// that have called would call with it. With none taken, the answer is
 /// the deal with the highest such chance.
 ///
-/// With no call of another seat the answer is the one of [dealUnseenCards]
-/// with the same [rng].
+/// With [quiet] the deal also fits the seats that made no call: a seat
+/// that has played a card and has not called, and whose partner has not
+/// called, holds its hand with the chance of no call.
+///
+/// With no seat to fit the answer is the one of [dealUnseenCards] with the
+/// same [rng].
 List<List<Card>> dealFittingCalls(
   SeatView view,
   Rng rng,
   HeuristicBot judge, {
+  bool quiet = false,
   int tries = 16,
 }) {
   final seat = view.seat;
@@ -824,7 +829,17 @@ List<List<Card>> dealFittingCalls(
           view.cardCounts[other] > 0)
         other,
   ];
-  if (callers.isEmpty) return dealUnseenCards(view, rng);
+  final silent = [
+    if (quiet)
+      for (var other = 0; other < seatCount; other++)
+        if (other != seat &&
+            view.calls[other] == TichuCall.none &&
+            view.calls[partnerOf(other)] == TichuCall.none &&
+            view.cardCounts[other] > 0 &&
+            view.cardCounts[other] < 14)
+          other,
+  ];
+  if (callers.isEmpty && silent.isEmpty) return dealUnseenCards(view, rng);
   final played = [for (var other = 0; other < seatCount; other++) <Card>[]];
   for (final trick in view.tricks) {
     for (final play in trick.plays) {
@@ -843,6 +858,13 @@ List<List<Card>> dealFittingCalls(
       chance *= callChanceOf(
         judge.costOfFreshHand([...hands[caller], ...played[caller]]..sort()),
       );
+    }
+    for (final other in silent) {
+      chance *=
+          1 -
+          callChanceOf(
+            judge.costOfFreshHand([...hands[other], ...played[other]]..sort()),
+          );
     }
     if (rng.nextInt(1 << 20) < chance * (1 << 20)) return hands;
     if (chance > bestChance) {
