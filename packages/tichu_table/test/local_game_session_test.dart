@@ -1348,6 +1348,276 @@ void main() {
       expect(idle.hasTimers, isFalse);
     });
   });
+
+  group('a session with more than one human seat (E03)', () {
+    /// A session with the player at seat 0, [humans] at their seats and a
+    /// random bot at each other seat.
+    LocalGameSession table(
+      int seed,
+      Map<int, HumanHolder> humans, {
+      int seat = 0,
+      MatchSetup? setup,
+      void Function(TableSnapshot snapshot)? onSnapshot,
+      BotFactory botFactory = createBot,
+    }) => LocalGameSession(
+      setup: setup ?? MatchSetup(seed: seed),
+      seat: seat,
+      playerName: 'Anna',
+      otherHumans: humans,
+      bots: {
+        for (var s = 0; s < seatCount; s++)
+          if (s != seat && !humans.containsKey(s)) s: randomSpec(seed, s),
+      },
+      botPace: Duration.zero,
+      botFactory: botFactory,
+      onSnapshot: onSnapshot,
+    );
+
+    test('the other humans hold their seats in the first snapshot, and '
+        'the bot report covers the bot seats only', () {
+      final session = table(5, {2: const HumanHolder('Ben')});
+      addTearDown(session.dispose);
+
+      expect(session.seat, 0);
+      expect(session.view.holders, [
+        const HumanHolder('Anna'),
+        BotHolder(randomSpec(5, 1)),
+        const HumanHolder('Ben'),
+        BotHolder(randomSpec(5, 3)),
+      ]);
+      expect(session.botReport.seats.keys, [1, 3]);
+
+      final humansOnly = table(5, {
+        1: const HumanHolder('B'),
+        2: const HumanHolder('C'),
+        3: const HumanHolder('D'),
+      });
+      addTearDown(humansOnly.dispose);
+      expect(humansOnly.botReport.seats, isEmpty);
+      expect(humansOnly.view.holders, [
+        const HumanHolder('Anna'),
+        const HumanHolder('B'),
+        const HumanHolder('C'),
+        const HumanHolder('D'),
+      ]);
+    });
+
+    test('the constructor checks the human seats and the bot seats', () {
+      const setup = MatchSetup(seed: 1);
+      BotSpec spec(int seat) => randomSpec(1, seat);
+      const ben = HumanHolder('Ben');
+      // The seat of the session is no other human.
+      expect(
+        () => LocalGameSession(
+          setup: setup,
+          otherHumans: {0: ben},
+          bots: {1: spec(1), 2: spec(2), 3: spec(3)},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => LocalGameSession(
+          setup: setup,
+          otherHumans: {4: ben},
+          bots: {1: spec(1), 2: spec(2), 3: spec(3)},
+        ),
+        throwsArgumentError,
+      );
+      // A bot for a human seat.
+      expect(
+        () => LocalGameSession(
+          setup: setup,
+          otherHumans: {2: ben},
+          bots: {1: spec(1), 2: spec(2), 3: spec(3)},
+        ),
+        throwsArgumentError,
+      );
+      // No bot for an empty seat.
+      expect(
+        () => LocalGameSession(
+          setup: setup,
+          otherHumans: {2: ben},
+          bots: {1: spec(1)},
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('sendFor has the rules of send: a rejected move returns its '
+        'reason, an accepted move completes after the new view', () async {
+      final session = table(3, {2: const HumanHolder('Ben')});
+      addTearDown(session.dispose);
+      var notified = 0;
+      session.addListener(() => notified++);
+      await settle();
+      // The 2 bots have answered "Grand Tichu?"; the table waits for the
+      // 2 humans.
+      expect(session.view.stateVersion, 2);
+      expect(session.view.view.seatsToAct, [0, 2]);
+
+      expect(await session.sendFor(2, const Pass()), RejectReason.wrongPhase);
+      await settle();
+      expect(session.view.stateVersion, 2);
+      expect(notified, 2);
+
+      final answer = session.sendFor(2, const GrandTichuDecision(true));
+      // Sending is asynchronous: nothing has changed yet.
+      expect(session.view.stateVersion, 2);
+      expect(await answer, isNull);
+      expect(session.view.stateVersion, 3);
+      expect(session.view.view.calls[2], TichuCall.grandTichu);
+      expect(session.view.view.seatsToAct, [0]);
+
+      // The seat has answered: the reason of the engine, and no new view.
+      expect(
+        await session.sendFor(2, const GrandTichuDecision(false)),
+        RejectReason.alreadyDecided,
+      );
+      expect(session.view.stateVersion, 3);
+      // The seat of the session goes through the same door.
+      expect(await session.sendFor(0, const GrandTichuDecision(false)), isNull);
+      expect(session.view.view.phase, Phase.exchange);
+    });
+
+    test('sendFor takes a human seat of the session only', () async {
+      final session = table(3, {2: const HumanHolder('Ben')});
+      expect(() => session.sendFor(1, const Pass()), throwsArgumentError);
+      expect(() => session.sendFor(4, const Pass()), throwsArgumentError);
+      session.dispose();
+      expect(() => session.sendFor(2, const Pass()), throwsStateError);
+    });
+
+    test('several moves of one seat reach the table one after the other, '
+        'and the seats do not wait for each other', () async {
+      final session = table(3, {1: const HumanHolder('Ben')});
+      addTearDown(session.dispose);
+      // Sent before the table has asked any seat.
+      final answers = await Future.wait([
+        session.sendFor(1, const GrandTichuDecision(false)),
+        session.sendFor(1, const GrandTichuDecision(true)),
+        session.send(const GrandTichuDecision(true)),
+        session.send(const Pass()),
+      ]);
+      expect(answers, [
+        null,
+        RejectReason.alreadyDecided,
+        null,
+        RejectReason.wrongPhase,
+      ]);
+      await settle();
+      expect(session.view.view.phase, Phase.exchange);
+      expect(session.view.view.calls, [
+        TichuCall.grandTichu,
+        TichuCall.none,
+        TichuCall.none,
+        TichuCall.none,
+      ]);
+    });
+
+    test(
+      '2 human seats that answer in the same moment: no move is lost',
+      () async {
+        // The table takes one of the 2 answers and drops the other one. The
+        // session sends the dropped move again.
+        for (var gap = 0; gap < 8; gap++) {
+          final session = table(6, {
+            1: const HumanHolder('B'),
+            2: const HumanHolder('C'),
+            3: const HumanHolder('D'),
+          });
+          await settle();
+          expect(session.view.stateVersion, 0);
+
+          final answers = <Future<RejectReason?>>[
+            session.sendFor(3, const GrandTichuDecision(false)),
+            session.sendFor(1, const GrandTichuDecision(true)),
+          ];
+          for (var i = 0; i < gap; i++) {
+            await Future<void>.microtask(() {});
+          }
+          answers
+            ..add(session.send(const GrandTichuDecision(false)))
+            ..add(session.sendFor(2, const GrandTichuDecision(false)));
+
+          expect(await Future.wait(answers), [null, null, null, null]);
+          expect(session.view.stateVersion, 4, reason: 'gap $gap');
+          expect(session.view.view.phase, Phase.exchange, reason: 'gap $gap');
+          expect(session.view.view.calls[1], TichuCall.grandTichu);
+          session.dispose();
+        }
+      },
+    );
+
+    test('4 human seats play a short match to its end through send and '
+        'sendFor', () async {
+      final snapshots = <TableSnapshot>[];
+      late final LocalGameSession session;
+      final sending = <int>{};
+      final answers = <(int, Move, RejectReason?)>[];
+
+      void act() {
+        if (snapshots.isEmpty) return;
+        final snapshot = snapshots.last;
+        for (final seat in seatsToAct(snapshot.state)) {
+          if (!sending.add(seat)) continue;
+          final move = scriptedMove(SessionView.of(snapshot, seat))!;
+          unawaited(
+            session.sendFor(seat, move).then((reason) {
+              answers.add((seat, move, reason));
+              sending.remove(seat);
+              act();
+            }),
+          );
+        }
+      }
+
+      session = table(
+        21,
+        {
+          1: const HumanHolder('B'),
+          2: const HumanHolder('C'),
+          3: const HumanHolder('D'),
+        },
+        setup: shortMatch(21),
+        onSnapshot: (snapshot) {
+          snapshots.add(snapshot);
+          // The first snapshot comes in the constructor.
+          scheduleMicrotask(act);
+        },
+      );
+      addTearDown(session.dispose);
+
+      final last = await session.done;
+      await settle();
+
+      expect(last.phase, Phase.matchEnd);
+      expect(session.view.view, viewFor(last, 0));
+      for (var i = 0; i < snapshots.length; i++) {
+        expect(snapshots[i].stateVersion, i);
+      }
+      // Every move of every seat went through `apply` of the table, and
+      // every accepted move is one snapshot.
+      final accepted = answers.where((answer) => answer.$3 == null).length;
+      expect(accepted, snapshots.length - 1);
+      expect({for (final answer in answers) answer.$1}, {0, 1, 2, 3});
+      expect(sending, isEmpty);
+    });
+
+    test('a move for a seat with no legal move gets the reason of the '
+        'engine at once', () async {
+      final session = table(4, {2: const HumanHolder('Ben')});
+      addTearDown(session.dispose);
+      expect(await session.send(const GrandTichuDecision(false)), isNull);
+      expect(await session.sendFor(2, const GrandTichuDecision(false)), isNull);
+      await settle();
+      expect(session.view.view.phase, Phase.exchange);
+      // No trick is open: a play is out of place for both seats.
+      expect(
+        await session.sendFor(2, const StartNextRound()),
+        RejectReason.wrongPhase,
+      );
+    });
+  });
 }
 
 /// A bot that answers its first request when [release] completes, with "no

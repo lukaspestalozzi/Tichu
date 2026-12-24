@@ -16,9 +16,10 @@ typedef TimerFactory = Timer Function(
   void Function() callback,
 );
 
-/// A game session that runs the table on this phone: one human seat and a
-/// bot at each other seat (AD-4, AD-6). A solo match uses it now, and the
-/// host of a Bluetooth table later.
+/// A game session that runs the table on this phone (AD-4, AD-6): the seat
+/// of its player, and a bot at each other seat of a solo match. The host of
+/// a Bluetooth table has more human seats: a joiner plays each of them, and
+/// the host passes the moves of a joiner on with [sendFor] (E03).
 ///
 /// The match starts in the constructor. The session runs a [Table]; only
 /// the table makes the game state go on.
@@ -46,9 +47,11 @@ typedef TimerFactory = Timer Function(
 final class LocalGameSession implements GameSession {
   /// A session for [seat] in a new match.
   ///
-  /// [bots] names the bot of each other seat. [playerName] is the name in
-  /// the holder of [seat]. The session calls [log] with each log line of
-  /// the table and [createTimer] for each wait of the bot pace.
+  /// [playerName] is the name in the holder of [seat]. [otherHumans] names
+  /// the holder of each other seat that a human plays; a solo match has
+  /// none. [bots] names the bot of each seat that is left, and of no other
+  /// seat. The session calls [log] with each log line of the table and
+  /// [createTimer] for each wait of the bot pace.
   ///
   /// The session calls [onSnapshot] with each table snapshot: the first one
   /// in the constructor, and one after each accepted move. The app saves
@@ -59,6 +62,7 @@ final class LocalGameSession implements GameSession {
     required Map<int, BotSpec> bots,
     int seat = 0,
     String playerName = '',
+    Map<int, HumanHolder> otherHumans = const {},
     Duration botPace = defaultBotPace,
     Duration botTimeLimit = Table.defaultBotTimeLimit,
     Duration? botBudget,
@@ -71,6 +75,7 @@ final class LocalGameSession implements GameSession {
          bots: bots,
          seat: seat,
          playerName: playerName,
+         otherHumans: otherHumans,
          botPace: botPace,
          botTimeLimit: botTimeLimit,
          botBudget: botBudget,
@@ -154,6 +159,7 @@ final class LocalGameSession implements GameSession {
     required this.createTimer,
     required void Function(String line)? log,
     required void Function(TableSnapshot snapshot)? onSnapshot,
+    Map<int, HumanHolder> otherHumans = const {},
     MatchSetup? setup,
     TableSnapshot? resumeFrom,
   }) : _onTableSnapshot = onSnapshot,
@@ -162,10 +168,20 @@ final class LocalGameSession implements GameSession {
     if (botPace.isNegative) {
       throw ArgumentError.value(botPace, 'botPace', 'must not be negative');
     }
+    for (final s in otherHumans.keys) {
+      if (s < 0 || s >= seatCount || s == seat) {
+        throw ArgumentError.value(
+          otherHumans,
+          'otherHumans',
+          'seat $s is no seat of another human',
+        );
+      }
+    }
     final drivers = <SeatDriver>[];
     for (var s = 0; s < seatCount; s++) {
-      if (s == seat) {
-        drivers.add(_human = _HumanDriver(HumanHolder(playerName), this));
+      final human = s == seat ? HumanHolder(playerName) : otherHumans[s];
+      if (human != null) {
+        drivers.add(_humans[s] = _HumanSeat(s, human, this));
         continue;
       }
       final spec = bots[s];
@@ -175,8 +191,9 @@ final class LocalGameSession implements GameSession {
       final bot = _bots[s] = botFactory(spec);
       drivers.add(_PacedBotDriver(BotDriver(bot), this));
     }
-    if (bots.length != seatCount - 1) {
-      throw ArgumentError.value(bots, 'bots', 'must name 3 bot seats');
+    final botSeats = seatCount - _humans.length;
+    if (bots.length != botSeats) {
+      throw ArgumentError.value(bots, 'bots', 'must name $botSeats bot seats');
     }
     // The pace wait is part of each bot request of the table.
     final tableTimeLimit = botTimeLimit + botPace;
@@ -213,14 +230,14 @@ final class LocalGameSession implements GameSession {
       (state) {
         _ended = true;
         _openGate();
-        _pump();
+        _pumpAll();
         return state;
       },
       onError: (Object error, StackTrace stackTrace) {
         _ended = true;
         _openGate();
         // The moves that wait get no answer: the screen shows the failure.
-        _sends.clear();
+        _dropSends();
         if (!_disposed) {
           _failure = error;
           log?.call('the match stopped on an error: $error\n$stackTrace');
@@ -326,7 +343,7 @@ final class LocalGameSession implements GameSession {
     return BotReport(
       seats: {
         for (var s = 0; s < seatCount; s++)
-          if (s != seat)
+          if (_bots.containsKey(s))
             s: BotSeatReport(
               longestThinkingTime: longest[s] < botTimeLimit
                   ? longest[s]
@@ -349,7 +366,10 @@ final class LocalGameSession implements GameSession {
   final void Function(TableSnapshot snapshot)? _onTableSnapshot;
 
   late final Table _table;
-  late final _HumanDriver _human;
+
+  /// The human seats, by seat number: [seat] and the seats of the other
+  /// humans.
+  final Map<int, _HumanSeat> _humans = {};
 
   /// The bot of each bot seat, by seat number.
   final Map<int, Bot> _bots = {};
@@ -361,10 +381,6 @@ final class LocalGameSession implements GameSession {
 
   /// True when the loop of the table has returned.
   bool _ended = false;
-
-  /// The moves of [send] that have no answer yet. Only the first one can be
-  /// with the table.
-  final Queue<_PendingSend> _sends = Queue();
 
   /// Closed while a bot move must wait for the pace; null when open.
   Completer<void>? _gate;
@@ -380,12 +396,24 @@ final class LocalGameSession implements GameSession {
   void removeListener(void Function() listener) => _listeners.remove(listener);
 
   @override
-  Future<RejectReason?> send(Move move) {
+  Future<RejectReason?> send(Move move) => sendFor(seat, move);
+
+  /// Proposes [move] for [seat]: the seat of the session or the seat of
+  /// one of the other humans. The host of a table passes the proposal of a
+  /// joiner on with it (E03-REQ-13).
+  ///
+  /// The rules are those of [send]: the future completes with null after
+  /// the snapshot of the accepted move went to `onSnapshot`, or with the
+  /// reason of the rules engine. The moves of one seat reach the table one
+  /// after the other. Throws a [StateError] after [dispose] and an
+  /// [ArgumentError] when no human of this session holds [seat].
+  Future<RejectReason?> sendFor(int seat, Move move) {
     if (_disposed) throw StateError('the session is disposed');
-    final pending = _PendingSend(move);
-    _sends.add(pending);
-    _pump();
-    return pending.completer.future;
+    final human = _humans[seat];
+    if (human == null) {
+      throw ArgumentError.value(seat, 'seat', 'no human seat of the session');
+    }
+    return human.send(move);
   }
 
   @override
@@ -393,52 +421,26 @@ final class LocalGameSession implements GameSession {
     if (_disposed) return;
     _disposed = true;
     _listeners.clear();
-    _sends.clear();
+    _dropSends();
     _table.stop();
     _openGate();
   }
 
   // -------------------------------------------------------------------------
-  // Moves of the human
+  // Moves of the humans
 
-  /// Hands the first waiting move to the table, or answers it at once when
-  /// the table will not ask the seat.
-  void _pump() {
-    while (_sends.isNotEmpty && !_disposed) {
-      final pending = _sends.first;
-      // The table has the move: its answer is a new snapshot or a
-      // rejection.
-      if (pending.sentOn != null) return;
-      final request = _human.request;
-      if (request != null) {
-        pending.sentOn = request.state;
-        _human.answer(pending.move);
-        return;
-      }
-      // The table asks a human seat whenever the seat has a legal move. The
-      // request can come a moment later: the table first asks the bots
-      // about their optional moves.
-      if (!_ended && _view.legalMoves.isNotEmpty) return;
-      // No request will come: the answer is the reason of a dry `apply`.
-      _sends.removeFirst();
-      switch (apply(_state, seat, pending.move)) {
-        case Rejected(:final reason):
-          pending.completer.complete(reason);
-        case Accepted():
-          pending.completer.completeError(
-            StateError('the table does not run and cannot take a move'),
-            StackTrace.current,
-          );
-      }
+  /// Lets each human seat hand its first waiting move to the table.
+  void _pumpAll() {
+    for (final human in _humans.values) {
+      human.pump();
     }
   }
 
-  void _moveRejected(Move move, RejectReason reason) {
-    if (_sends.isEmpty) return;
-    final pending = _sends.removeFirst();
-    pending.completer.complete(reason);
-    // The table asks the seat again; the next move goes out with that
-    // request.
+  /// Forgets the moves that wait: they get no answer.
+  void _dropSends() {
+    for (final human in _humans.values) {
+      human.dropSends();
+    }
   }
 
   void _onSnapshot(TableSnapshot snapshot) {
@@ -450,24 +452,8 @@ final class LocalGameSession implements GameSession {
     _state = snapshot.state;
     _view = SessionView.of(snapshot, seat);
     _onTableSnapshot?.call(snapshot);
-
-    if (_sends.isNotEmpty) {
-      final pending = _sends.first;
-      final sentOn = pending.sentOn;
-      if (sentOn != null) {
-        // Was this the move of the session? The table drops an answer that
-        // comes in the same moment as the accepted move of another seat,
-        // and it gives no sign of that. So the session compares: the next
-        // state of its own move is this state, or the move was dropped.
-        final expected = apply(sentOn, seat, pending.move);
-        if (expected is Accepted && expected.state == snapshot.state) {
-          _sends.removeFirst();
-          pending.completer.complete(null);
-        } else {
-          // Dropped: the move goes out again with the next request.
-          pending.sentOn = null;
-        }
-      }
+    for (final human in _humans.values) {
+      human.onSnapshot(snapshot);
     }
 
     if (_isPaced(snapshot.state.phase)) {
@@ -479,7 +465,7 @@ final class LocalGameSession implements GameSession {
       if (_disposed) return;
       listener();
     }
-    _pump();
+    _pumpAll();
   }
 
   // -------------------------------------------------------------------------
@@ -516,7 +502,7 @@ final class LocalGameSession implements GameSession {
   }
 }
 
-/// A move of `send` that waits for its answer.
+/// A move of `send` or `sendFor` that waits for its answer.
 final class _PendingSend {
   _PendingSend(this.move);
 
@@ -528,44 +514,123 @@ final class _PendingSend {
   GameState? sentOn;
 }
 
-/// The driver of the human seat: it keeps the open request of the table
-/// until the session has a move for it.
-final class _HumanDriver implements SeatDriver {
-  _HumanDriver(this.holder, this._session);
+/// One human seat of a local session: the driver that the table asks, and
+/// the moves of the player of the seat that have no answer yet. The seat of
+/// the session and the seat of each other human have one.
+///
+/// The driver keeps the open request of the table until the seat has a
+/// move for it.
+final class _HumanSeat implements SeatDriver {
+  _HumanSeat(this.seat, this.holder, this._session);
+
+  final int seat;
 
   @override
   final HumanHolder holder;
   final LocalGameSession _session;
 
   /// The open request, or null.
-  MoveRequest? request;
+  MoveRequest? _request;
   Completer<Move?>? _answer;
+
+  /// The moves that have no answer yet. Only the first one can be with the
+  /// table.
+  final Queue<_PendingSend> _sends = Queue();
+
+  /// Takes [move] into the queue of the seat, see [LocalGameSession.send].
+  Future<RejectReason?> send(Move move) {
+    final pending = _PendingSend(move);
+    _sends.add(pending);
+    pump();
+    return pending.completer.future;
+  }
+
+  void dropSends() => _sends.clear();
+
+  /// True when the engine accepts a move of the seat in the game state of
+  /// the session.
+  bool get _hasLegalMove => seat == _session.seat
+      ? _session._view.legalMoves.isNotEmpty
+      : legalMoves(_session._state, seat).isNotEmpty;
+
+  /// Hands the first waiting move to the table, or answers it at once when
+  /// the table will not ask the seat.
+  void pump() {
+    while (_sends.isNotEmpty && !_session._disposed) {
+      final pending = _sends.first;
+      // The table has the move: its answer is a new snapshot or a
+      // rejection.
+      if (pending.sentOn != null) return;
+      final request = _request;
+      if (request != null) {
+        pending.sentOn = request.state;
+        final answer = _answer!;
+        _request = null;
+        _answer = null;
+        answer.complete(pending.move);
+        return;
+      }
+      // The table asks a human seat whenever the seat has a legal move. The
+      // request can come a moment later: the table first asks the bots
+      // about their optional moves.
+      if (!_session._ended && _hasLegalMove) return;
+      // No request will come: the answer is the reason of a dry `apply`.
+      _sends.removeFirst();
+      switch (apply(_session._state, seat, pending.move)) {
+        case Rejected(:final reason):
+          pending.completer.complete(reason);
+        case Accepted():
+          pending.completer.completeError(
+            StateError('the table does not run and cannot take a move'),
+            StackTrace.current,
+          );
+      }
+    }
+  }
+
+  /// The table has a new game state: the move of the seat that was with
+  /// the table is accepted, or it was dropped.
+  void onSnapshot(TableSnapshot snapshot) {
+    if (_sends.isEmpty) return;
+    final pending = _sends.first;
+    final sentOn = pending.sentOn;
+    if (sentOn == null) return;
+    // Was this the move of the seat? The table drops an answer that comes
+    // in the same moment as the accepted move of another seat, and it gives
+    // no sign of that. So the seat compares: the next state of its own move
+    // is this state, or the move was dropped.
+    final expected = apply(sentOn, seat, pending.move);
+    if (expected is Accepted && expected.state == snapshot.state) {
+      _sends.removeFirst();
+      pending.completer.complete(null);
+    } else {
+      // Dropped: the move goes out again with the next request.
+      pending.sentOn = null;
+    }
+  }
 
   @override
   Future<Move?> requestMove(MoveRequest request) {
     final answer = _answer = Completer<Move?>();
-    this.request = request;
-    _session._pump();
+    _request = request;
+    pump();
     return answer.future;
-  }
-
-  /// Answers the open request with [move].
-  void answer(Move move) {
-    final answer = _answer!;
-    request = null;
-    _answer = null;
-    answer.complete(move);
   }
 
   @override
   void cancelRequest() {
-    request = null;
+    _request = null;
     _answer = null;
   }
 
   @override
-  void moveRejected(Move move, RejectReason reason) =>
-      _session._moveRejected(move, reason);
+  void moveRejected(Move move, RejectReason reason) {
+    if (_sends.isEmpty) return;
+    final pending = _sends.removeFirst();
+    pending.completer.complete(reason);
+    // The table asks the seat again; the next move goes out with that
+    // request.
+  }
 }
 
 /// The driver of a bot seat in a local session: a [BotDriver] with the bot

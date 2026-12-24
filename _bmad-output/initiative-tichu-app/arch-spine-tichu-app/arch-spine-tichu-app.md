@@ -314,7 +314,7 @@ No contract file exists yet. The owning epic writes each contract in its own des
 | JSON form of game state, move and match setup (schema version 2) | Built | E01 | `packages/tichu_engine/lib/src/json.dart` and the `toJson` / `fromJson` of each type |
 | Bot interface and bot specification | Built | E01 (E02 extends) | `packages/tichu_bots/lib/tichu_bots.dart` |
 | Game session and table snapshot, with the JSON form of the snapshot (schema version 2) | Built | E01 | `packages/tichu_table/lib/tichu_table.dart` |
-| Link interface and table protocol | Planned | E03 | `packages/tichu_table/` |
+| Link interface and table protocol (protocol version 1) | Built | E03 | `packages/tichu_table/lib/src/link.dart` (link interface, in-memory link) and `packages/tichu_table/lib/src/table_protocol.dart` (messages and their byte form), both exported by `packages/tichu_table/lib/tichu_table.dart` |
 
 ## Capability map
 
@@ -335,7 +335,7 @@ No contract file exists yet. The owning epic writes each contract in its own des
 | Layout of the game screen and card faces (the published Tichu artwork is not ours to use) | E01 for a plain version, E04 for the look | Start of E01 |
 | Bot algorithms, number of levels (PRD OQ-3), time budget, use of a trained model | E02 design | Start of E02 |
 | How the app runs a bot outside the user-interface thread | E02 design; decided in story 4 of E02: the app starts a new isolate for each request to a search bot and builds the bot there from its bot specification (`app/lib/app_bots.dart`). The other bots answer in the thread of the table. | The first bot that needs more than one screen frame for a move |
-| Messages of the table protocol, packing of snapshots for BLE, reconnect timing | E03 design | After the device tests H1 to H6 |
+| Messages of the table protocol, packing of snapshots for BLE, reconnect timing | E03 design | The messages in story 1 of E03, which needs no radio (decision of 2026-12-23 in the Notes of E03); packing and reconnect timing in story 3, with the device tests H1 to H6 |
 | How a joiner is recognised at a rejoin | E03 design | Start of E03 |
 | Default seating that keeps the time to table inside OKR-6 | E03 design | Start of E03 |
 | A second transport (local Wi-Fi) | E03 | Only if the BLE device tests fail |
@@ -346,7 +346,7 @@ No contract file exists yet. The owning epic writes each contract in its own des
 
 - App id for the stores (now `dev.tichu.tichu_app` on Android and `dev.tichu.tichuApp` on iOS as placeholders): Q decides before the first TestFlight or store upload.
 - Paid Apple Developer Program (PRD OQ-5): Q decides before friends with iPhones test E03.
-- Device tests H1 to H6 of the BLE prototype: Q runs them when two phones or a phone and the Mac are at hand. E03 needs the result.
+- Device tests H1 to H6 of the BLE prototype: Q runs them when two phones or a phone and the Mac are at hand. Story 3 of E03 needs the result; stories 1 and 2 run over the in-memory link and do not.
 
 ## Assumptions
 

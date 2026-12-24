@@ -1,0 +1,82 @@
+# Stories of E03, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Four game sessions play a match over the in-memory link"
+description = "A host opens a table, 3 joiners join over the in-memory link and are seated, and the 4 game sessions play a match to the end with the same game state on each. No radio and no screen: the story builds the link interface, the table protocol and the game session of a joiner, and it runs in CI."
+verify = "The CI run of the commit shows a step that plays matches of 4 game sessions over the in-memory link with 0 failed matches, and a test shows the same state version on all 4 sessions after each move."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-18"]
+okrs = ["OKR-6"]
+invariants = ["INV-1", "INV-4"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md"]
+after = ["1.4"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-6, AD-8, AD-9; convention Versions on the link)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A bot holds the seat of a dropped player until the player rejoins"
+description = "When a joiner loses the link during a match, the table waits for the player until the host player asks for a stand-in bot of a chosen level; the player gets the seat back at the rejoin, and a new player can take a bot seat between rounds. A joiner that has lost the host reports the table as lost. The story builds on the table protocol of story 1 and runs in CI with random drops."
+verify = "The CI run of the commit shows a step that plays matches with random drops and rejoins over the in-memory link with 0 failed matches, and a test shows that a player who rejoins gets the seat and the current game state."
+covers = ["E03-REQ-19", "E03-REQ-20", "E03-REQ-21", "E03-REQ-22", "E03-REQ-23", "E03-REQ-24", "E03-REQ-25", "E03-REQ-26", "E03-REQ-27", "E03-REQ-28", "E03-REQ-29", "E03-REQ-30", "E03-REQ-55"]
+okrs = ["OKR-5"]
+invariants = ["INV-1", "INV-4", "INV-6"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/deferred-work.md"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-7, AD-8)", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, entry on `Table._step` and `_interrupted`"]
+refine = true
+notes = ["From the build of story 1: the host does not refuse a second joiner with the player id of a seated player; when the session of the host stops on an error the joiners hear nothing; a move that a joiner sends while the link is gone waits with no answer; a hello after the start is refused with matchRunning today. Story 2 decides each."]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Phones play a bot match over Bluetooth in the link test"
+description = "The link of stories 1 and 2 runs over Bluetooth Low Energy between real phones. A plain link test in the app plays matches with a bot at every seat and logs connect times, snapshot sizes, delays and drops. Q runs the device tests with it; the story takes what works from the prototype and removes the prototype."
+verify = "Q installs the build on an iPhone and an Android phone, runs the link test with each phone as host, and the log shows the pass marks of H1 to H4; H6 follows with 4 devices."
+covers = ["E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36", "E03-REQ-37", "E03-REQ-38"]
+okrs = ["OKR-5", "OKR-6"]
+invariants = ["INV-3", "INV-4"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md", "prototypes/ble_link/README.md", "_bmad-output/initiative-tichu-app/deferred-work.md"]
+after = [2]
+hitl = true
+risk = "high"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-8, AD-9; Assumptions, BLE link and Snapshot size)", "device tests — _bmad-output/initiative-tichu-app/tech-evaluation-stack-and-link/tech-evaluation-stack-and-link.md, section Spike and verification (H1 to H6)", "prototype — prototypes/ble_link/README.md, sections Tests and Code map", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, entry on the size of a table snapshot"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Players create, join and play a Bluetooth table on their phones"
+description = "A player creates a table, the others find it in a list and join, the host player arranges seats and bot levels and starts the match, and each phone shows the match screen for its seat. The screens use the look of E05, so the story waits for that epic. Q and one more phone play a match to the end."
+verify = "Q creates a table on one phone, joins it from a second phone, moves a player to another seat, starts the match, and both phones play it to the result screen."
+covers = ["E03-REQ-39", "E03-REQ-40", "E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47", "E03-REQ-48"]
+okrs = ["OKR-6"]
+invariants = ["INV-2", "INV-3", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md"]
+after = [3, "2.4", "epic-ui-overhaul"]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-6, AD-7, conventions on text)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md (the design files of E05 are added here when they exist)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "A player drops and rejoins on the phone, and 4 phones finish their test matches"
+description = "Every phone shows which seat waits for its player and which seat a stand-in bot plays, the host player can seat a stand-in bot or a new player, a player who comes back gets the seat, and a joiner learns when the table is lost. Q and friends then play the 5 test matches with 4 phones and measure the time to the table."
+verify = "During a match on 4 phones one player turns Bluetooth off for 30 s and on again and gets the seat back; Q counts the matches of 5 that finish with no unrecovered drop and stops the time from \"create game\" until 4 players are seated."
+covers = ["E03-REQ-49", "E03-REQ-50", "E03-REQ-51", "E03-REQ-52", "E03-REQ-53", "E03-REQ-54", "E03-REQ-56", "E03-REQ-57"]
+okrs = ["OKR-5", "OKR-6"]
+invariants = ["INV-4", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md"]
+after = [4]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-4, AD-5, AD-6)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul.md (the design files of E05 are added here when they exist)"]
+refine = true

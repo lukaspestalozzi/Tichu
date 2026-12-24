@@ -3,9 +3,10 @@ name: CI
 # packages: analyzes and tests the pure Dart packages in packages/ on Linux.
 #   The packages run with no phone and no Flutter import (INV-5). The last
 #   steps play 1,000 simulated matches of 4 random bots (OKR-1), 1,000
-#   matches of the heuristic bot against the random bot (OKR-2) and a few
-#   matches of the search bot against the heuristic bot (E02-REQ-18). The
-#   win rate of the search bot is the business of ladder.yml.
+#   matches of the heuristic bot against the random bot (OKR-2), a few
+#   matches of the search bot against the heuristic bot (E02-REQ-18) and
+#   matches of several game sessions over the in-memory link (E03-REQ-18).
+#   The win rate of the search bot is the business of ladder.yml.
 # app: analyzes and tests the Flutter app in app/. Fails when a text has no
 #   German translation (INV-7).
 # android: builds the release APK and stores it as the artifact
@@ -95,6 +96,19 @@ jobs:
         run: >-
           dart run tichu_table:simulate --matches 20 --seed 1
           --team-a search:8 --team-b heuristic
+      # E03-REQ-18, INV-4: the table gate. Each match runs at a table of one
+      # host player and 3 joiners: 4 game sessions over the in-memory link,
+      # with players that send random legal moves from fixed seeds. The
+      # step fails when a match fails or when 2 game sessions differ after
+      # a move (exit code 1).
+      - name: Four game sessions play their matches over the in-memory link
+        working-directory: packages/tichu_table
+        run: dart run tichu_table:simulate --matches 200 --seed 1 --joiners 3
+      # E03-REQ-18: the same gate for a table of one host player, 1 joiner
+      # and 2 bots.
+      - name: A host player, a joiner and 2 bots play their matches
+        working-directory: packages/tichu_table
+        run: dart run tichu_table:simulate --matches 50 --seed 1 --joiners 1
 
   app:
     runs-on: ubuntu-latest
