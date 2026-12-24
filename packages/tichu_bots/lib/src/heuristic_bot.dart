@@ -31,7 +31,7 @@ import 'heuristic_params.dart';
 /// - Bomb: on a trick with many points and against an opponent that is
 ///   about to finish or that has called.
 /// - Dragon trick: to the opponent with more cards.
-final class HeuristicBot implements Bot {
+final class HeuristicBot implements Bot, RoundPlayer {
   /// The bot of [spec]. [params] are the numbers of its rules: with none
   /// the bot plays with the default values.
   HeuristicBot(this.spec, {this.params = const HeuristicParams()})
@@ -59,6 +59,7 @@ final class HeuristicBot implements Bot {
   ///
   /// With [mayCall] false the bot calls no Tichu: the answer is its move
   /// without the call. A bot that decides its calls in another way asks so.
+  @override
   Move? choose(BotRequest request, {bool mayCall = true}) {
     final move = _choose(request.view, request.mustAct, mayCall);
     if (move == null && request.mustAct) {

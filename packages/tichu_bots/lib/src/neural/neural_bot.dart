@@ -33,7 +33,7 @@ final class MoveChoice {
 /// The exchange, the wish of the Mah Jong and "next round" are the answers
 /// of the heuristic bot. A Tichu call comes at the call request before the
 /// exchange or at a turn of the seat, never between the turns.
-final class NeuralBot implements Bot {
+final class NeuralBot implements Bot, RoundPlayer {
   NeuralBot(
     this.spec,
     this.net, {
@@ -63,8 +63,9 @@ final class NeuralBot implements Bot {
   Future<Move?> chooseMove(BotRequest request) async => choose(request);
 
   /// The answer of [chooseMove] with no future.
-  Move? choose(BotRequest request) {
-    final choice = choices.of(request);
+  @override
+  Move? choose(BotRequest request, {bool mayCall = true}) {
+    final choice = choices.of(request, mayCall: mayCall);
     if (choice == null) return choices.fixed(request);
     return choice.moves[best(request, choice)];
   }
@@ -153,7 +154,9 @@ final class MoveChoices {
   /// The moves among which the seat of [request] chooses. Null when the
   /// network has no say: the exchange, "next round", a request out of turn
   /// with no bomb, and a request with one move.
-  MoveChoice? of(BotRequest request) {
+  ///
+  /// With [mayCall] false a Tichu call is none of the moves.
+  MoveChoice? of(BotRequest request, {bool mayCall = true}) {
     final view = request.view;
     final seat = view.seat;
     switch (view.phase) {
@@ -166,6 +169,7 @@ final class MoveChoices {
         ], wants.call ? 1 : 0);
       case Phase.exchange:
         if (request.mustAct ||
+            !mayCall ||
             view.calls[seat] != TichuCall.none ||
             view.exchanged.contains(true)) {
           return null;
@@ -195,11 +199,13 @@ final class MoveChoices {
               if (bomb != heuristic) bomb,
           ], heuristic == null ? 0 : 1);
         }
-        final heuristic = _player.choose(request)!;
+        final heuristic = _player.choose(request, mayCall: mayCall)!;
         final moves = <Move?>[
           heuristic,
           for (final move in legal)
-            if ((move is Pass || move is CallTichu) && move != heuristic) move,
+            if ((move is Pass || (mayCall && move is CallTichu)) &&
+                move != heuristic)
+              move,
           for (final play in _search.representativeMoves(view, legal))
             if (play != heuristic) play,
         ];

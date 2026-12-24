@@ -73,6 +73,7 @@ final class ExpertBot implements Bot, DealCounter {
     this.spec, {
     this.options = const ExpertOptions(),
     this.playerParams = const HeuristicParams(),
+    RoundPlayer? player,
     this._startClock = _startStopwatch,
   }) : _search = SearchBot(
          BotSpec(
@@ -83,15 +84,18 @@ final class ExpertBot implements Bot, DealCounter {
            budget: spec.budget,
          ),
          playerParams: playerParams,
+         player: player,
        ),
-       _player = HeuristicBot(
-         BotSpec(
-           botId: HeuristicBot.id,
-           level: HeuristicBot.level,
-           seed: spec.seed,
-         ),
-         params: playerParams,
-       );
+       _player =
+           player ??
+           HeuristicBot(
+             BotSpec(
+               botId: HeuristicBot.id,
+               level: HeuristicBot.level,
+               seed: spec.seed,
+             ),
+             params: playerParams,
+           );
 
   /// The bot id of this bot in a [BotSpec].
   static const String id = 'expert';
@@ -113,7 +117,7 @@ final class ExpertBot implements Bot, DealCounter {
   /// bot.
   final SearchBot _search;
 
-  final HeuristicBot _player;
+  final RoundPlayer _player;
 
   @override
   int? get fewestDeals => _fewestDeals;

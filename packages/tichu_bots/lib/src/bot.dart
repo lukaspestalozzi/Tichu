@@ -210,3 +210,11 @@ abstract interface class DealCounter {
   /// the bot has not searched.
   int? get fewestDeals;
 }
+
+/// A player that answers at once: the player of every seat in the playouts
+/// of a search.
+abstract interface class RoundPlayer {
+  /// The move of the seat of [request]. With [mayCall] false the player
+  /// calls no Tichu: the answer is its move without the call.
+  Move? choose(BotRequest request, {bool mayCall = true});
+}

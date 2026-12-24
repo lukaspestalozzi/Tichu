@@ -52,7 +52,7 @@ final class SearchBot implements Bot, DealCounter {
   /// The bot of [spec]. [startClock] is the clock of the search by time: a
   /// test passes its own one. [playerParams] are the numbers of the rules
   /// of the heuristic bot that plays the playouts: the default values with
-  /// none.
+  /// none. [player] plays the playouts in place of the heuristic bot.
   ///
   /// Throws an [ArgumentError] when the playout count of [spec] is below 1,
   /// and when its time budget is below 1 ms or no whole number of
@@ -61,15 +61,18 @@ final class SearchBot implements Bot, DealCounter {
     this.spec, {
     this._startClock = _startStopwatch,
     HeuristicParams playerParams = const HeuristicParams(),
+    RoundPlayer? player,
   }) : playouts = spec.playouts,
-       _player = HeuristicBot(
-         BotSpec(
-           botId: HeuristicBot.id,
-           level: HeuristicBot.level,
-           seed: spec.seed,
-         ),
-         params: playerParams,
-       ) {
+       _player =
+           player ??
+           HeuristicBot(
+             BotSpec(
+               botId: HeuristicBot.id,
+               level: HeuristicBot.level,
+               seed: spec.seed,
+             ),
+             params: playerParams,
+           ) {
     final playouts = this.playouts;
     if (playouts != null && playouts < 1) {
       throw ArgumentError.value(playouts, 'spec.playouts', 'below 1');
@@ -117,7 +120,7 @@ final class SearchBot implements Bot, DealCounter {
 
   /// The player of every seat in a playout, and of the requests before the
   /// first play of a round.
-  final HeuristicBot _player;
+  final RoundPlayer _player;
 
   // Scratch lists of [_holdsBomb].
   final List<int> _perRank = List<int>.filled(13, 0);
