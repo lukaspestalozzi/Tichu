@@ -8,12 +8,22 @@ import 'package:tichu_app/app.dart';
 import 'package:tichu_app/ble/bluetooth_parts.dart';
 import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/match/card_face.dart';
+import 'package:tichu_app/match/table_layout.dart';
 import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
+import 'package:tichu_app/table/rejoin.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show TableClosed, TableClosedReason, TableSnapshot;
+    show
+        BotHolder,
+        BotReport,
+        HumanHolder,
+        SeatHolder,
+        TableClosed,
+        TableClosedReason,
+        TablePlayer,
+        TableSnapshot;
 
 import 'ble/fake_ble.dart';
 import 'support.dart';
@@ -166,7 +176,7 @@ SeatView matchEndView() => seatView(
 void main() {
   // E02-REQ-08, E02-REQ-16: the level screen with the 4 levels of the app,
   // and with the first 2 of them, with the font of a phone.
-  for (final size in [const Size(568, 320), phoneSize]) {
+  for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
     for (final locale in ['en', 'de']) {
       for (final count in [2, 4]) {
         testWidgets('E02-REQ-08: the level screen with $count levels fits '
@@ -342,7 +352,7 @@ void main() {
   }
 
   // E05-REQ-44: the home screen in its 3 states, with the largest font.
-  for (final size in [const Size(568, 320), phoneSize]) {
+  for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
     for (final locale in ['en', 'de']) {
       testWidgets('E05-REQ-44: the home screen fits ${size.width.toInt()} x '
           '${size.height.toInt()} with a large font ($locale)', (tester) async {
@@ -431,7 +441,7 @@ void main() {
   // and the button "Bot report", and the bot report with the row of the
   // fewest deals (OKR-4), with the font of a phone and the longest level
   // names.
-  for (final size in [const Size(568, 320), phoneSize]) {
+  for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
     for (final locale in ['en', 'de']) {
       testWidgets('the match result with the bot report fits '
           '${size.width.toInt()} x ${size.height.toInt()} ($locale)', (
@@ -951,6 +961,415 @@ void main() {
     }
   }
 
+  // Story 5 of E03: a seat that waits, a stand-in bot and each line and
+  // sheet of a Bluetooth table, with the longest names.
+  for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
+    for (final locale in ['en', 'de']) {
+      final at = '${size.width.toInt()} x ${size.height.toInt()} ($locale)';
+      const wide = 'WWWWWWWWWWWWWWWW';
+      const long = 'Maximilian-Josef';
+      const rules = BotSpec(botId: 'heuristic', level: 1, seed: 1);
+      const strong = BotSpec(botId: SearchBot.id, level: 3, seed: 1);
+      const mixes = <List<SeatHolder>>[
+        [
+          HumanHolder('Berta'),
+          HumanHolder(wide, waiting: true),
+          HumanHolder(long, waiting: true),
+          HumanHolder(long, waiting: true),
+        ],
+        [
+          HumanHolder('Berta'),
+          HumanHolder(long, waiting: true),
+          BotHolder(rules, standInFor: long),
+          BotHolder(rules, standInFor: wide),
+        ],
+        [
+          HumanHolder('Berta'),
+          HumanHolder('Anna', waiting: true),
+          BotHolder(rules, standInFor: 'Anna'),
+          BotHolder(rules, standInFor: 'Anna'),
+        ],
+      ];
+
+      /// The height of the font of the text [key] on the screen, with every
+      /// scale.
+      double shownSize(WidgetTester tester, Finder text) {
+        final paragraph = tester.renderObject<RenderParagraph>(text);
+        final scale = tester.getRect(text).height / paragraph.size.height;
+        return paragraph.textScaler.scale(paragraph.text.style!.fontSize!) *
+            scale;
+      }
+
+      Future<void> pump(
+        WidgetTester tester,
+        SeatView view,
+        List<SeatHolder> holders,
+        FakeMatchTable table,
+        double font, {
+        BotReport? botReport,
+      }) async {
+        tester.platformDispatcher.textScaleFactorTestValue = font;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpTableMatch(
+          tester,
+          view,
+          holders: holders,
+          table: table,
+          locale: Locale(locale),
+          size: size,
+          botReport: botReport,
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      testWidgets('E03-REQ-49, E03-REQ-50: a seat that waits, a stand-in bot '
+          'and the line of the table lie on nothing else at $at, and no '
+          'text of a seat is smaller than 14', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        for (final font in [1.0, 2.0]) {
+          for (final (index, holders) in mixes.indexed) {
+            for (final call in [TichuCall.none, TichuCall.grandTichu]) {
+              for (final (name, plays) in [
+                ('the largest trick', fullTricks.values.first),
+                ('no trick', const <String>[]),
+              ]) {
+                for (final turn in [0, 1, 2]) {
+                  for (final linked in [true, false]) {
+                    if (turn == 0 && linked) continue;
+                    final view = seatView(
+                      hand: 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
+                      turn: turn,
+                      trick: [
+                        for (final (i, cards) in plays.indexed)
+                          trickPlay((turn + 1 + i) % seatCount, cards),
+                      ],
+                      wish: 9,
+                      calls: List.filled(seatCount, call),
+                      totals: [-1320, -1180],
+                      roundIndex: 12,
+                      cardCounts: [14, 14, 14, 14],
+                      tricks: [
+                        for (var i = 0; i < 24; i++)
+                          finishedTrick([trickPlay(i % 4, 'As')]),
+                      ],
+                    );
+                    await pump(
+                      tester,
+                      view,
+                      holders,
+                      FakeMatchTable(isHost: linked, linked: linked),
+                      font,
+                    );
+                    final reason =
+                        'mix $index, ${call.name}, $name, turn $turn, '
+                        'linked $linked, font $font';
+                    // The partner at turn: the mark of the turn at a name
+                    // on 2 lines. Its stand-in bot is not waited for.
+                    final atTurn = holders[turn];
+                    final awaited = atTurn is HumanHolder && atTurn.waiting;
+                    final lines = [
+                      if (!linked)
+                        'table-no-link'
+                      else if (awaited) ...[
+                        'table-waits-for',
+                        'table-seat-bot-hint',
+                      ],
+                    ];
+                    final states = [
+                      for (var seat = 1; seat < seatCount; seat++) ...[
+                        if (holders[seat] is HumanHolder) 'seat-$seat-waits',
+                        if (call != TichuCall.none) 'seat-$seat-call',
+                      ],
+                    ];
+                    checkFree(tester, [
+                      ...seats,
+                      ...states,
+                      ...lines,
+                      'won-1',
+                      'won-2',
+                      'won-3',
+                      'score-wish',
+                      if (plays.isNotEmpty) 'trick-points',
+                      if (call == TichuCall.none)
+                        'call-tichu'
+                      else
+                        'seat-0-call',
+                      if (turn == 0) 'play',
+                      if (turn == 0 && plays.isNotEmpty) 'pass',
+                    ], reason);
+                    for (final key in lines) {
+                      expect(
+                        shownSize(tester, byKey(key)),
+                        greaterThanOrEqualTo(size.height < 360 ? 14 : 16),
+                        reason: '$key, $reason',
+                      );
+                      if (key == 'table-waits-for') continue;
+                      expect(
+                        tester
+                            .renderObject<RenderParagraph>(byKey(key))
+                            .didExceedMaxLines,
+                        isFalse,
+                        reason: '$key, $reason',
+                      );
+                    }
+                    for (var seat = 1; seat < seatCount; seat++) {
+                      for (final text
+                          in find
+                              .descendant(
+                                of: byKey('seat-$seat'),
+                                matching: find.byType(RichText),
+                              )
+                              .evaluate()) {
+                        expect(
+                          shownSize(tester, find.byWidget(text.widget)),
+                          greaterThanOrEqualTo(13.99),
+                          reason:
+                              '${(text.widget as RichText).text.toPlainText()} '
+                              'of seat $seat, $reason',
+                        );
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      });
+
+      testWidgets('E03-REQ-49: the line of the table lies on nothing else '
+          'beside the questions to the player at $at', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        final questions = {
+          for (final decided in [false, true])
+            seatView(
+              phase: Phase.grandTichu,
+              hand: '2j 5s 7p 9r Tj Qs Ap Dra',
+              cardCounts: [8, 8, 8, 8],
+              grandTichuDecided: [decided, false, true, true],
+            ): [
+              if (!decided) ...['prompt', 'grand-tichu-yes', 'grand-tichu-no'],
+            ],
+          for (final given in [false, true])
+            seatView(
+              phase: Phase.exchange,
+              hand: given
+                  ? 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp'
+                  : 'Dog Mah 2j 3s 5s 7p 9r Tj Ts Qs Kp Ap Phx Dra',
+              exchanged: [given, false, true, true],
+            ): [
+              if (!given) ...[
+                'prompt',
+                'give-cards',
+                'slot-1',
+                'slot-2',
+                'slot-3',
+              ],
+            ],
+          seatView(
+            phase: Phase.dragonGift,
+            hand: '2j 4p 8s 8r Tj Ts Qj As Ap',
+            turn: 0,
+            trick: [trickPlay(3, 'Ts'), trickPlay(0, 'Dra')],
+            passes: [1, 2, 3],
+            cardCounts: [9, 7, 8, 6],
+          ): [
+            'dragon-1',
+            'dragon-3',
+          ],
+        };
+        for (final font in [1.0, 2.0]) {
+          for (final MapEntry(key: view, value: keys) in questions.entries) {
+            for (final linked in [true, false]) {
+              if (linked && view.phase == Phase.dragonGift) continue;
+              await pump(
+                tester,
+                view,
+                mixes.first,
+                FakeMatchTable(isHost: linked, linked: linked),
+                font,
+              );
+              checkFree(tester, [
+                ...seats,
+                ...keys,
+                if (linked) ...[
+                  'table-waits-for',
+                  'table-seat-bot-hint',
+                ] else
+                  'table-no-link',
+              ], '${view.phase}, linked $linked, font $font');
+            }
+          }
+        }
+      });
+
+      testWidgets('E03-REQ-53, E03-REQ-56, E03-REQ-57: the sheets of a table '
+          'fit $at', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        final screen = Offset.zero & size;
+        void inView(List<String> keys, {bool button = false}) {
+          expect(tester.takeException(), isNull);
+          for (final key in keys) {
+            final rect = tester.getRect(byKey(key));
+            expect(screen.expandToInclude(rect), screen, reason: '$key: $rect');
+            if (!button) continue;
+            expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+            expect(rect.height, TableLayout.buttonHeight, reason: key);
+          }
+        }
+
+        for (final font in [1.0, 2.0]) {
+          final play = seatView(hand: '3s 5s 7p', turn: 1);
+          for (final holders in [mixes[0], mixes[1]]) {
+            await pump(
+              tester,
+              play,
+              holders,
+              FakeMatchTable(isHost: true),
+              font,
+            );
+            for (var seat = 1; seat < seatCount; seat++) {
+              await tester.tap(byKey('seat-$seat'));
+              await tester.pumpAndSettle();
+              inView(['seat-$seat-information']);
+              if (holders[seat] is HumanHolder) {
+                inView([
+                  for (final level in appBotLevels) 'stand-in-${level.level}',
+                ], button: true);
+                final sheet = tester.getRect(byKey('seat-$seat-information'));
+                for (final level in appBotLevels) {
+                  final button = tester.getRect(
+                    byKey('stand-in-${level.level}'),
+                  );
+                  expect(sheet.expandToInclude(button), sheet);
+                }
+              }
+              await tester.tapAt(const Offset(2, 2));
+              await tester.pumpAndSettle();
+            }
+          }
+          for (final host in [true, false]) {
+            await pump(
+              tester,
+              play,
+              mixes.first,
+              FakeMatchTable(isHost: host),
+              font,
+            );
+            await leaveMatch(tester);
+            inView(['leave-question']);
+            inView(['leave-yes', 'leave-stay'], button: true);
+          }
+          await pump(
+            tester,
+            states['round end']!,
+            const [
+              HumanHolder('Berta'),
+              BotHolder(strong),
+              BotHolder(strong),
+              BotHolder(strong),
+            ],
+            FakeMatchTable(
+              isHost: true,
+              waitingPlayers: const [TablePlayer(id: 'c', name: wide)],
+            ),
+            font,
+          );
+          await tester.tap(byKey('table-give-seat'));
+          await tester.pumpAndSettle();
+          inView(['give-seat-title']);
+          inView([
+            for (var seat = 1; seat < seatCount; seat++) 'give-seat-$seat',
+          ], button: true);
+        }
+      });
+
+      testWidgets('E03-REQ-54, E03-REQ-57: the lines of a table on the round '
+          'result and on the match result fit $at', (tester) async {
+        await tester.runAsync(loadPhoneFont);
+        for (final font in [1.0, 2.0]) {
+          for (final linked in [true, false]) {
+            await pump(
+              tester,
+              states['round end']!,
+              const [
+                HumanHolder('Berta'),
+                HumanHolder(wide, waiting: true),
+                BotHolder(rules),
+                BotHolder(rules),
+              ],
+              FakeMatchTable(
+                isHost: linked,
+                linked: linked,
+                waitingPlayers: const [TablePlayer(id: 'c', name: wide)],
+              ),
+              font,
+            );
+            checkFree(tester, [
+              if (linked) ...[
+                'table-waits-for',
+                'table-seat-bot',
+                'table-player-waits',
+                'table-give-seat',
+              ] else
+                'table-no-link',
+              'back-home',
+              'tricks-button',
+              'next-round',
+            ], 'round result, linked $linked, font $font');
+            // Something of the result stays in view above the lines.
+            expect(
+              tester.getSize(find.byType(SingleChildScrollView)).height,
+              greaterThan(90),
+            );
+          }
+          await pump(
+            tester,
+            states['match end']!,
+            const [
+              HumanHolder('Berta'),
+              BotHolder(strong),
+              BotHolder(strong),
+              BotHolder(strong),
+            ],
+            FakeMatchTable(
+              isHost: true,
+              drops: 12,
+              rejoins: 11,
+              seatedAfter: const Duration(seconds: 138),
+            ),
+            font,
+            // The session of a host always has a bot report.
+            botReport: botReportOf(const [
+              Duration(seconds: 1),
+              Duration(seconds: 1),
+              Duration(seconds: 1),
+            ]),
+          );
+          checkFree(tester, const [
+            'winner',
+            'bot-report',
+            'back-home',
+            'table-drops',
+            'table-seated-after',
+          ], 'match result, font $font');
+          for (final key in ['table-drops', 'table-seated-after']) {
+            expect(shownSize(tester, byKey(key)), greaterThanOrEqualTo(14));
+          }
+          // The counts leave the buttons their size.
+          for (final key in ['bot-report', 'back-home']) {
+            expect(
+              // On the screen, with the scale of the row.
+              tester.getRect(byKey(key)).height,
+              greaterThanOrEqualTo(43.99),
+              reason: '$key, font $font',
+            );
+          }
+        }
+      });
+    }
+  }
+
   testWidgets('the dialogs fit a small phone', (tester) async {
     for (final locale in ['en', 'de']) {
       await pumpMatch(
@@ -1040,6 +1459,7 @@ void main() {
       required Size size,
       String? name = anna,
       String? savedMatch,
+      RejoinRecord? rejoin,
     }) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -1049,6 +1469,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await settle(tester);
       final storage = playerStorage('aaaa000000000000', name);
+      if (rejoin != null) await storeRejoin(storage, rejoin);
       if (savedMatch != null) {
         await storage.write(savedSoloMatchKey, savedMatch);
       }
@@ -1518,6 +1939,34 @@ void main() {
           await tap(tester, 'table-host-1');
           expectInView(tester, size, ['table-waiting', 'table-leave']);
           expectWhole(tester, 'table-waiting');
+          await end(tester);
+        });
+
+        testWidgets('E03-REQ-51: the rejoin offer and the search for the '
+            'table fit $at', (tester) async {
+          await tester.runAsync(loadPhoneFont);
+          await hostOf(tester, 'host-2', carl);
+          await pumpApp(
+            tester,
+            locale: locale,
+            size: size,
+            rejoin: const RejoinRecord(deviceId: 'gone', name: berta),
+          );
+          await settle(tester);
+          await tester.pumpAndSettle();
+          expectInView(tester, size, [
+            'rejoin-offer',
+            'rejoin-no',
+            'rejoin-back',
+          ]);
+          await tap(tester, 'rejoin-back');
+          expectInView(tester, size, [
+            'tables-rejoin',
+            'table-host-2',
+            'table-create',
+            'tables-back',
+          ]);
+          expectWhole(tester, 'tables-rejoin');
           await end(tester);
         });
 

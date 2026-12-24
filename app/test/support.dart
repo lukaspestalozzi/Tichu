@@ -10,6 +10,7 @@ import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/match_screen.dart';
+import 'package:tichu_app/match/match_table.dart';
 import 'package:tichu_app/match/memory_helper.dart';
 import 'package:tichu_app/match/trick_on_table.dart';
 import 'package:tichu_app/match/trick_pile.dart';
@@ -24,7 +25,8 @@ import 'package:tichu_table/tichu_table.dart'
         GameSession,
         HumanHolder,
         SeatHolder,
-        SessionView;
+        SessionView,
+        TablePlayer;
 
 /// A game session with hand-made views. It records each move that the
 /// screen sends, answers it with [answer] and then publishes the view of
@@ -99,6 +101,46 @@ class FakeGameSession implements GameSession {
 
   @override
   void dispose() => disposed = true;
+}
+
+/// A table for the match screen with no radio: it records what the host
+/// player does. A test changes a field and calls [changed].
+class FakeMatchTable extends ChangeNotifier implements MatchTable {
+  FakeMatchTable({
+    this.isHost = false,
+    this.linked = true,
+    this.waitingPlayers = const [],
+    this.drops = 0,
+    this.rejoins = 0,
+    this.seatedAfter,
+  });
+
+  @override
+  bool isHost;
+  @override
+  bool linked;
+  @override
+  List<BotLevel> levels = appBotLevels;
+  @override
+  List<TablePlayer> waitingPlayers;
+  @override
+  int drops;
+  @override
+  int rejoins;
+  @override
+  Duration? seatedAfter;
+
+  /// Each stand-in and each seat for a waiting player, oldest first.
+  final done = <(Object, Object)>[];
+
+  void changed() => notifyListeners();
+
+  @override
+  void seatStandIn(int seat, BotLevel level) => done.add((seat, level));
+
+  @override
+  void seatWaitingPlayer(String playerId, int seat) =>
+      done.add((playerId, seat));
 }
 
 /// The holders of a solo match: the player at seat 0 and 3 random bots.
@@ -294,19 +336,22 @@ const List<SeatHolder> tableHolders = [
 
 /// Shows the match screen of a Bluetooth table on top of a home route: a
 /// match screen with no "Play again", as the tables screen opens it. The
-/// session shows [view] with [holders]. The home route has the key
-/// `home`.
+/// session shows [view] with [holders], and the screen has [table]. The
+/// home route has the key `home`.
 Future<FakeGameSession> pumpTableMatch(
   WidgetTester tester,
   SeatView view, {
   Locale locale = const Locale('en'),
   Size size = phoneSize,
   List<SeatHolder> holders = tableHolders,
+  MatchTable? table,
+  BotReport? botReport,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final session = FakeGameSession(sessionView(view, holders: holders));
+  final session = FakeGameSession(sessionView(view, holders: holders))
+    ..botReport = botReport;
   final navigator = GlobalKey<NavigatorState>();
   await tester.pumpWidget(
     MaterialApp(
@@ -322,7 +367,8 @@ Future<FakeGameSession> pumpTableMatch(
   unawaited(
     navigator.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (context) => MatchScreen(session: session, onPlayAgain: null),
+        builder: (context) =>
+            MatchScreen(session: session, onPlayAgain: null, table: table),
       ),
     ),
   );

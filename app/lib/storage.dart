@@ -13,6 +13,11 @@ const String playerIdKey = 'player_id';
 /// player chose at the first table (E03-REQ-39).
 const String playerNameKey = 'player_name';
 
+/// The key of the record for the rejoin offer in the storage: the table
+/// whose running match this phone has joined (E03-REQ-51). The value is
+/// JSON with a schema version, see `table/rejoin.dart`.
+const String tableRejoinKey = 'table_rejoin';
+
 /// The storage service of the app: text values under keys, kept on the
 /// phone. The rest of the app reads and writes stored values only here.
 ///

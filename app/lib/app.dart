@@ -66,7 +66,8 @@ class TichuApp extends StatefulWidget {
   /// Called at each tap on "Continue".
   final ResumeFactory resumeSession;
 
-  /// Where the app keeps the saved match and the player id.
+  /// Where the app keeps the saved match, the player of this phone and the
+  /// record for the rejoin offer.
   final AppStorage storage;
 
   /// Null for the language of the phone.
@@ -122,13 +123,15 @@ class _TichuAppState extends State<TichuApp> {
         newSession: widget.newSession,
         resumeSession: widget.resumeSession,
         savedMatch: _savedMatch,
+        storage: widget.storage,
         botLevels: widget.botLevels,
         tables: switch (widget.bluetooth) {
           null => null,
-          final parts => (context, levels) => TablesScreen(
+          final parts => (context, levels, rejoin) => TablesScreen(
             parts: parts,
             storage: widget.storage,
             levels: levels,
+            rejoin: rejoin,
           ),
         },
         linkTest: switch (widget.bluetooth) {

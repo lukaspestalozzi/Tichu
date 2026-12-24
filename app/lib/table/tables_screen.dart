@@ -14,6 +14,7 @@ import '../match/styles.dart';
 import '../storage.dart';
 import 'name_sheet.dart';
 import 'open_table_view.dart';
+import 'rejoin.dart';
 import 'table_controller.dart';
 
 /// "Play with friends": the Bluetooth tables nearby with "Create a table"
@@ -32,7 +33,12 @@ class TablesScreen extends StatefulWidget {
     required this.storage,
     this.levels = appBotLevels,
     this.botPace = LocalGameSession.defaultBotPace,
+    this.rejoin,
   });
+
+  /// The table that the player goes back to, or null (E03-REQ-51): the
+  /// phone looks for it and joins it with no tap.
+  final RejoinRecord? rejoin;
 
   /// The radio and the wake lock of the phone.
   final BluetoothParts parts;
@@ -79,7 +85,7 @@ class _TablesScreenState extends State<TablesScreen> {
       botPace: widget.botPace,
     )..addListener(_onChange);
     _stage = _controller.stage;
-    unawaited(_controller.open());
+    unawaited(_controller.open(rejoin: widget.rejoin));
   }
 
   @override
@@ -125,8 +131,11 @@ class _TablesScreenState extends State<TablesScreen> {
           .push(
             MaterialPageRoute<void>(
               // No "Play again" at a table (E03-REQ-45).
-              builder: (context) =>
-                  MatchScreen(session: session, onPlayAgain: null),
+              builder: (context) => MatchScreen(
+                session: session,
+                onPlayAgain: null,
+                table: _controller,
+              ),
             ),
           )
           .then((_) => _afterMatch()),
@@ -343,6 +352,8 @@ class _TablesScreenState extends State<TablesScreen> {
     List<FoundTable> tables,
   ) {
     final l10n = AppLocalizations.of(context);
+    final looks = _controller.searching || _controller.startingSearch;
+    final target = looks ? _controller.rejoinTarget : null;
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       children: [
@@ -359,7 +370,18 @@ class _TablesScreenState extends State<TablesScreen> {
               style: strongText,
             ),
           ),
-        if (tables.isEmpty && _controller.searching)
+        if (target != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              target.name.isEmpty
+                  ? l10n.tableRejoinLookingNoName
+                  : l10n.tableRejoinLooking(target.name),
+              key: const Key('tables-rejoin'),
+              style: strongText,
+            ),
+          )
+        else if (tables.isEmpty && _controller.searching)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(

@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart' show BotHolder, HumanHolder;
 
+import '../bot_levels.dart';
 import '../l10n/app_localizations.dart';
 import '../look.dart';
 import 'card_face.dart';
 import 'match_controller.dart';
+import 'match_table.dart';
 import 'styles.dart';
 import 'table_layout.dart';
+import 'table_notices.dart';
 import 'texts.dart';
 import 'trick_on_table.dart';
 
@@ -20,16 +23,27 @@ import 'trick_on_table.dart';
 ///
 /// The seat shows no hand card: the view of the game session holds none
 /// (E01-REQ-29).
+///
+/// At a Bluetooth table the seat also shows that it waits for its player
+/// (E03-REQ-49), and the name of a stand-in bot is "Bot for" its player
+/// (E03-REQ-50). Names are longer there: a long one is cut, and no text
+/// gets smaller than 14.
 class SeatPlate extends StatelessWidget {
   const SeatPlate({
     super.key,
     required this.controller,
     required this.trick,
     required this.position,
+    required this.layout,
+    this.table,
   });
 
   final MatchController controller;
   final TrickOnTable trick;
+  final TableLayout layout;
+
+  /// The Bluetooth table, or null for a solo match.
+  final MatchTable? table;
 
   /// The place on the screen, see [MatchController.seatAt]: 1, 2 or 3.
   final int position;
@@ -40,24 +54,54 @@ class SeatPlate extends StatelessWidget {
     final view = controller.view;
     final seat = controller.seatAt(position);
     final atTurn = view.turn == seat;
+    final holder = controller.holders[seat];
+    final atTable = table != null;
+    // A row of the partner on a small phone has the height of 2 small
+    // lines.
+    final small = position == 2 && layout.narrow;
+    final standIn = holder is BotHolder && holder.standInFor != null;
+    final state = seatState(
+      l10n,
+      view,
+      seat,
+      waiting: holder is HumanHolder && holder.waiting,
+    );
     final name = _NamePlate(
       key: Key('seat-$seat-name'),
       name: seatName(l10n, controller, position),
       atTurn: atTurn,
+      // "Bot for" has a line of its own, or the name would have no room.
+      // On a small phone the call of the partner leaves little room too.
+      twoLines: small && atTable
+          ? (standIn || view.calls[seat] != TichuCall.none ? _smallLine : null)
+          : standIn && position != 2
+          ? _line
+          : null,
+      maxWidth: atTable
+          ? _nameWidth(context, state: state != null)
+          : TableLayout.seatWidth,
     );
     final won = WonTricks(controller: controller, trick: trick, seat: seat);
     final count = CardsLeft(
       key: Key('seat-$seat-count'),
       count: view.cardCounts[seat],
     );
-    final call = seatCall(l10n, view, seat);
-    final state = seatState(l10n, view, seat);
+    var call = seatCall(l10n, view, seat);
+    if (atTable && call != null && (position != 2 || small)) {
+      // "Grand Tichu" takes 2 lines.
+      call = ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: small ? 64 : TableLayout.seatWidth,
+        ),
+        child: seatCall(l10n, view, seat, style: small ? _smallCall : _call),
+      );
+    }
     return Semantics(
       button: true,
       child: GestureDetector(
         key: Key('seat-$seat'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => showSeatInformation(context, controller, position),
+        onTap: () => showSeatInformation(context, controller, position, table),
         child: position == 2
             ? FittedBox(
                 fit: BoxFit.scaleDown,
@@ -97,21 +141,70 @@ class SeatPlate extends StatelessWidget {
       ),
     );
   }
+
+  /// The width of the name at a Bluetooth table: what the other texts of
+  /// its row leave when the seat gets no smaller than its texts of 16 at a
+  /// height of 14. The names of a solo match are short.
+  double _nameWidth(BuildContext context, {required bool state}) {
+    final view = controller.view;
+    final seat = controller.seatAt(position);
+    final won = view.tricks.any((trick) => trick.takenBy == seat) ? 27 : 0;
+    final scaler = MediaQuery.textScalerOf(context);
+    if (position != 2) {
+      return TableLayout.seatWidth * scaler.scale(16) / 14 - won - 8;
+    }
+    final narrow = layout.narrow;
+    final texts = [
+      30, // the number of cards
+      if (view.calls[seat] != TichuCall.none) narrow ? 66 : 135,
+      if (state) 41,
+    ];
+    final room = layout.partnerHalf * 2 * scaler.scale(narrow ? 14 : 16) / 14;
+    return math.max(
+      32,
+      room -
+          won -
+          8 -
+          texts.fold(0.0, (sum, w) => sum + scaler.scale(w + 0.0) + 8),
+    );
+  }
 }
+
+/// The 2 lines of a stand-in bot, and of "Grand Tichu" at a Bluetooth
+/// table.
+const TextStyle _line = TextStyle(
+  fontSize: 16,
+  height: 1,
+  fontWeight: FontWeight.w700,
+);
+const TextStyle _smallLine = TextStyle(
+  fontSize: 14,
+  height: 1,
+  fontWeight: FontWeight.w700,
+);
+final TextStyle _call = callStyle.copyWith(fontSize: 16, height: 0.95);
+final TextStyle _smallCall = callStyle.copyWith(fontSize: 14, height: 1);
 
 /// The call of [seat], or null.
-Widget? seatCall(AppLocalizations l10n, SeatView view, int seat) {
+Widget? seatCall(
+  AppLocalizations l10n,
+  SeatView view,
+  int seat, {
+  TextStyle style = callStyle,
+}) {
   final call = view.calls[seat];
   if (call == TichuCall.none) return null;
-  return Text(
-    callText(l10n, call),
-    key: Key('seat-$seat-call'),
-    style: callStyle,
-  );
+  return Text(callText(l10n, call), key: Key('seat-$seat-call'), style: style);
 }
 
-/// The finish place of [seat] or "passes", or null.
-Widget? seatState(AppLocalizations l10n, SeatView view, int seat) {
+/// The finish place of [seat], or "waits" for a seat that is [waiting] for
+/// its player (E03-REQ-49), or "passes", or null.
+Widget? seatState(
+  AppLocalizations l10n,
+  SeatView view,
+  int seat, {
+  bool waiting = false,
+}) {
   final place = view.finishOrder.indexOf(seat) + 1;
   if (place > 0) {
     return Text(
@@ -120,26 +213,42 @@ Widget? seatState(AppLocalizations l10n, SeatView view, int seat) {
       style: tableText,
     );
   }
+  if (waiting) {
+    return Text(l10n.seatWaits, key: Key('seat-$seat-waits'), style: tableText);
+  }
   if (!view.passes.contains(seat)) return null;
   return Text(l10n.passed, key: Key('passed-seat-$seat'), style: tableText);
 }
 
 /// The name of the seat at [position], with the name of a human who holds
-/// it.
+/// it. A stand-in bot is "Bot for" the player whose seat it holds.
 String seatName(
   AppLocalizations l10n,
   MatchController controller,
   int position,
 ) => switch (controller.holders[controller.seatAt(position)]) {
   HumanHolder(:final name) when name.isNotEmpty => name,
+  BotHolder(standInFor: final name?) when name.isNotEmpty => l10n.seatBotFor(
+    name,
+  ),
   _ => seatText(l10n, position),
 };
 
 class _NamePlate extends StatelessWidget {
-  const _NamePlate({super.key, required this.name, required this.atTurn});
+  const _NamePlate({
+    super.key,
+    required this.name,
+    required this.atTurn,
+    required this.maxWidth,
+    this.twoLines,
+  });
 
   final String name;
   final bool atTurn;
+  final double maxWidth;
+
+  /// The style of a name on 2 lines, or null for a name on one line.
+  final TextStyle? twoLines;
 
   @override
   Widget build(BuildContext context) {
@@ -148,18 +257,24 @@ class _NamePlate extends StatelessWidget {
       label: atTurn ? '$name, ${l10n.atTurn}' : name,
       excludeSemantics: true,
       child: Container(
-        constraints: const BoxConstraints(maxWidth: TableLayout.seatWidth),
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        // A name on 2 lines fills the height of its row: the mark of the
+        // turn adds no height, or the whole seat would get smaller.
         padding: atTurn
-            ? const EdgeInsets.fromLTRB(9, 2, 9, 3)
-            : const EdgeInsets.symmetric(vertical: 2),
+            ? (twoLines == null
+                  ? const EdgeInsets.fromLTRB(9, 2, 9, 3)
+                  : const EdgeInsets.symmetric(horizontal: 9))
+            : EdgeInsets.symmetric(vertical: twoLines == null ? 2 : 0),
         decoration: BoxDecoration(
           color: atTurn ? Look.ochre : null,
           borderRadius: BorderRadius.circular(5),
         ),
         child: Text(
           name,
-          style: nameStyle.copyWith(color: atTurn ? Look.ink : null),
-          maxLines: 1,
+          style: (twoLines ?? nameStyle).copyWith(
+            color: atTurn ? Look.ink : null,
+          ),
+          maxLines: twoLines == null ? 1 : 2,
           overflow: TextOverflow.ellipsis,
         ),
       ),
@@ -247,19 +362,29 @@ class WonTricks extends StatelessWidget {
 /// Opens a small sheet beside the seat at [position]: who holds it, and
 /// for a bot its level and what it may know (INV-2, E05-REQ-29). A tap
 /// anywhere closes it.
+///
+/// For a seat that waits for its player the sheet says so, and on the
+/// phone of the host player of [table] it offers a stand-in bot of each
+/// level (E03-REQ-56). The sheet closes before the bot gets the seat; a
+/// player who is back by then keeps it.
 Future<void> showSeatInformation(
   BuildContext context,
   MatchController controller,
-  int position,
-) {
+  int position, [
+  MatchTable? table,
+]) async {
   final seat = controller.seatAt(position);
   final holder = controller.holders[seat];
-  return showDialog<void>(
+  final waiting = holder is HumanHolder && holder.waiting;
+  final offers = waiting && table != null && table.isHost;
+  final width = offers ? _offerWidth : _sheetWidth;
+  final level = await showDialog<BotLevel>(
     context: context,
-    barrierColor: const Color(0x00000000),
+    // The table behind a sheet that asks something is darker.
+    barrierColor: offers ? Look.shade : const Color(0x00000000),
     builder: (context) {
       final l10n = AppLocalizations.of(context);
-      return OnPaper(
+      final sheet = OnPaper(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => Navigator.of(context).pop(),
@@ -273,14 +398,14 @@ Future<void> showSeatInformation(
                     Positioned(
                       left: switch (position) {
                         1 => null,
-                        2 => layout.size.width / 2 - _sheetWidth / 2,
+                        2 => layout.size.width / 2 - width / 2,
                         _ => aside,
                       },
                       right: position == 1 ? aside : null,
                       top: position == 2 ? 40 : layout.seatTop - 8,
                       child: Container(
                         key: Key('seat-$seat-information'),
-                        width: _sheetWidth,
+                        width: width,
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                         decoration: sheetDecoration,
                         child: Column(
@@ -298,6 +423,19 @@ Future<void> showSeatInformation(
                                 '${informationText(l10n, holder.spec.information)}',
                                 style: tableText,
                               ),
+                            if (waiting)
+                              Text(
+                                l10n.seatAway,
+                                key: Key('seat-$seat-away'),
+                                style: tableText,
+                              ),
+                            if (offers) ...[
+                              Text(l10n.seatStandInQuestion, style: tableText),
+                              StandInLevels(
+                                levels: table.levels,
+                                onLevel: Navigator.of(context).pop,
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -309,11 +447,22 @@ Future<void> showSeatInformation(
           ),
         ),
       );
+      // The levels fit a small phone with the font limit of the screen.
+      return table == null
+          ? sheet
+          : MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.15,
+              child: sheet,
+            );
     },
   );
+  if (level != null) table?.seatStandIn(seat, level);
 }
 
 const double _sheetWidth = 250;
+
+/// The sheet with the levels of a stand-in bot: 2 rows of buttons.
+const double _offerWidth = 360;
 
 /// The cards of [combination] in the order of the table: by rank, with
 /// the Mah Jong as the 1 and the Phoenix at the rank that it stands for.

@@ -22,7 +22,9 @@ import 'table_controller.dart';
 /// phone of a joiner a tap on a bot seat shows what the bot is and what it
 /// may know (E03-REQ-46, INV-2).
 ///
-/// A player with no seat, at a table whose match runs, reads one line.
+/// A player with no seat, at a table whose match runs, reads one line: the
+/// host can give a seat between rounds, or no bot is left whose seat it
+/// could give (E03-REQ-57).
 class OpenTableView extends StatelessWidget {
   const OpenTableView({super.key, required this.controller});
 
@@ -59,7 +61,9 @@ class OpenTableView extends StatelessWidget {
               Expanded(
                 child: Center(
                   child: Text(
-                    l10n.tableWaiting,
+                    seating != null && seating.emptySeats.isEmpty
+                        ? l10n.tableNoSeat
+                        : l10n.tableWaiting,
                     key: const Key('table-waiting'),
                     textAlign: TextAlign.center,
                     style: messageStyle,

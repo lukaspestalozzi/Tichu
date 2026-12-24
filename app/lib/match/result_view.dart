@@ -5,10 +5,12 @@ import '../l10n/app_localizations.dart';
 import '../look.dart';
 import 'bot_report.dart';
 import 'match_controller.dart';
+import 'match_table.dart';
 import 'memory_helper.dart';
 import 'points_table.dart';
 import 'styles.dart';
 import 'table_layout.dart';
+import 'table_notices.dart';
 import 'texts.dart';
 
 /// The result of a round on a paper sheet: the points of both teams, a
@@ -24,13 +26,21 @@ import 'texts.dart';
 /// seat (E02-REQ-19), and the button "Bot report" opens the bot report of
 /// the game session (E02-REQ-11). A session with no bot report gets no
 /// button.
+///
+/// At a Bluetooth [table] the round result has the lines of
+/// [RoundResultNotices], and the match result of the host the counts of
+/// [MatchCounts].
 class ResultView extends StatelessWidget {
   const ResultView({
     super.key,
     required this.controller,
     required this.onHome,
     required this.onPlayAgain,
+    this.table,
   });
+
+  /// The Bluetooth table, or null for a solo match.
+  final MatchTable? table;
 
   final MatchController controller;
   final VoidCallback onHome;
@@ -141,6 +151,11 @@ class ResultView extends StatelessWidget {
                 ),
               ),
             ),
+            if (table case final table?
+                when winner == null &&
+                    (hasTableNotice(controller, table) ||
+                        table.waitingPlayers.isNotEmpty))
+              RoundResultNotices(controller: controller, table: table),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               spacing: 12,
@@ -193,6 +208,8 @@ class ResultView extends StatelessWidget {
                         child: Text(l10n.playAgain),
                       ),
                     ),
+                  if (table case final table? when table.isHost)
+                    MatchCounts(table: table),
                 ] else if (controller.canStartNextRound)
                   _button(
                     FilledButton(

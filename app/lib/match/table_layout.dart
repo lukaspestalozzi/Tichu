@@ -7,7 +7,7 @@ import 'card_face.dart';
 /// (EXPERIENCE.md, section The table). The design is drawn for 800 x 360
 /// and for 568 x 320, the smallest phone.
 final class TableLayout {
-  TableLayout(this.size, {this.question = false})
+  TableLayout(this.size, {this.question = false, this.notice = false})
     : handCard = (size.height * 0.15).clamp(44.0, 72.0),
       narrow = size.width < 700;
 
@@ -16,6 +16,10 @@ final class TableLayout {
   /// The Dragon question is open: its buttons and its text need a part of
   /// the room of the pile.
   final bool question;
+
+  /// A line of a Bluetooth table lies above the hand, see [noticeTop]: the
+  /// pile needs less room.
+  final bool notice;
 
   /// The width of a card of the hand.
   final double handCard;
@@ -61,6 +65,12 @@ final class TableLayout {
 
   double get pointsTop => buttonTop + (narrow ? -22 : 12);
 
+  /// Two lines of text between the pile and a card of the hand that stands
+  /// out, with the largest font of the phone.
+  double get noticeSize => size.height < 360 ? 14 : 16;
+  double get noticeHeight => noticeSize * 1.2 * 1.15 * 2 + 1;
+  double get noticeTop => handTop - raise - 1 - noticeHeight;
+
   /// The buttons of the Dragon question: the top, and the distance from the
   /// edge of the screen.
   double get dragonTop => buttonTop - 20;
@@ -77,13 +87,13 @@ final class TableLayout {
           dragonInset + dragonWidth + 6,
           36,
           size.width - dragonInset - dragonWidth - 6,
-          handTop - 38,
+          notice ? noticeTop - 2 : handTop - 38,
         )
       : Rect.fromLTRB(
           pile.left + 4,
           36,
           narrow ? size.width - passRight - passWidth - 8 : pointsLeft - 6,
-          handTop - 20,
+          notice ? noticeTop - 2 : handTop - 20,
         );
 
   /// The scale of the pile when the room is no limit: 1 at 800 x 360.

@@ -11,6 +11,7 @@ import '../look.dart';
 import 'card_face.dart';
 import 'hand_row.dart';
 import 'match_controller.dart';
+import 'match_table.dart';
 import 'memory_helper.dart';
 import 'moments.dart';
 import 'result_view.dart';
@@ -18,6 +19,7 @@ import 'scores_sheet.dart';
 import 'seat_panel.dart';
 import 'styles.dart';
 import 'table_layout.dart';
+import 'table_notices.dart';
 import 'texts.dart';
 import 'trick_on_table.dart';
 import 'trick_pile.dart';
@@ -35,9 +37,14 @@ class MatchScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.onPlayAgain,
+    this.table,
   });
 
   final GameSession session;
+
+  /// What only a Bluetooth table has, or null for a solo match: the screen
+  /// then asks nothing at a leave and shows no line of a table.
+  final MatchTable? table;
 
   /// Called at "Play again" with the last view of the ended match
   /// (E05-REQ-43). Null for a match with no "Play again": the match of a
@@ -53,6 +60,14 @@ class _MatchScreenState extends State<MatchScreen> {
   late final TrickOnTable _trick = TrickOnTable(_controller);
   late final Moments _moments = Moments(_controller, _trick);
   late int? _turn;
+
+  /// Everything that changes the screen.
+  late final Listenable _changes = Listenable.merge([
+    _controller,
+    _trick,
+    _moments,
+    widget.table,
+  ]);
 
   @override
   void initState() {
@@ -91,6 +106,23 @@ class _MatchScreenState extends State<MatchScreen> {
   /// and disposes the session.
   void _leave() => Navigator.of(context).pop();
 
+  /// True while a leave takes something from the others: the match of a
+  /// Bluetooth table runs (E03-REQ-53).
+  bool get _asksToLeave =>
+      widget.table != null &&
+      _controller.view.phase != Phase.matchEnd &&
+      _controller.failure == null;
+
+  /// Leaves the match, after the question of a Bluetooth table.
+  Future<void> _wantToLeave() async {
+    final table = widget.table;
+    if (table != null && _asksToLeave) {
+      final leave = await askLeaveTable(context, host: table.isHost);
+      if (!leave || !mounted) return;
+    }
+    _leave();
+  }
+
   /// The menu: a sheet with "Continue" and "Leave the match".
   Future<void> _menu() async {
     final leave = await showPaper<bool>(context, (context) {
@@ -111,7 +143,7 @@ class _MatchScreenState extends State<MatchScreen> {
         ],
       );
     });
-    if ((leave ?? false) && mounted) _leave();
+    if ((leave ?? false) && mounted) await _wantToLeave();
   }
 
   /// Plays the selected cards. Asks first for what the legal moves leave
@@ -246,7 +278,7 @@ class _MatchScreenState extends State<MatchScreen> {
           child: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) => ListenableBuilder(
-                listenable: Listenable.merge([_controller, _trick, _moments]),
+                listenable: _changes,
                 builder: (context, _) {
                   final phase = _controller.view.phase;
                   // A table that is closed has no next round: its text
@@ -261,8 +293,9 @@ class _MatchScreenState extends State<MatchScreen> {
                   final layout = TableLayout(
                     constraints.biggest,
                     question: _controller.dragonTargets.isNotEmpty,
+                    notice: hasTableNotice(_controller, widget.table),
                   );
-                  return Stack(
+                  final table = Stack(
                     children: [
                       if (ended)
                         Positioned.fill(
@@ -272,7 +305,8 @@ class _MatchScreenState extends State<MatchScreen> {
                           right: TableLayout.margin,
                           child: ResultView(
                             controller: _controller,
-                            onHome: _leave,
+                            table: widget.table,
+                            onHome: _wantToLeave,
                             onPlayAgain: switch (widget.onPlayAgain) {
                               null => null,
                               final onPlayAgain => () => onPlayAgain(
@@ -290,6 +324,14 @@ class _MatchScreenState extends State<MatchScreen> {
                         ),
                       ],
                     ],
+                  );
+                  if (widget.table == null) return table;
+                  return PopScope(
+                    canPop: !_asksToLeave,
+                    onPopInvokedWithResult: (left, _) {
+                      if (!left) unawaited(_wantToLeave());
+                    },
+                    child: table,
                   );
                 },
               ),
@@ -336,6 +378,8 @@ class _MatchScreenState extends State<MatchScreen> {
           controller: _controller,
           trick: _trick,
           position: position,
+          layout: layout,
+          table: widget.table,
         ),
       ),
     Positioned.fill(
@@ -619,7 +663,7 @@ class _MatchScreenState extends State<MatchScreen> {
     final closed = switch (failure) {
       TableClosed(reason: TableClosedReason.endedByHost) =>
         l10n.tableProblemClosed,
-      TableClosed(reason: TableClosedReason.lost) => l10n.tableProblemLost,
+      TableClosed(reason: TableClosedReason.lost) => l10n.tableLostInMatch,
       _ => null,
     };
     if (failure != null || rejection != null) {
@@ -685,6 +729,19 @@ class _MatchScreenState extends State<MatchScreen> {
     final middle = layout.size.height * 0.36;
     // A call has the middle of the table for its moment.
     final free = _moments.call == null;
+    final notice = _notice(layout);
+    if (notice != null) {
+      // In the middle the line takes the place of the text of the phase.
+      final middle = TableNotice.inMiddle(_controller, _trick);
+      return [
+        notice,
+        if (!middle && view.phase == Phase.grandTichu)
+          line('prompt', l10n.grandTichuQuestion, layout.size.height * 0.33),
+        if (!middle && view.phase == Phase.exchange)
+          line('prompt', l10n.exchangePrompt, layout.noticeTop - 14),
+        if (_trick.plays.isNotEmpty) ?_points(layout, points),
+      ];
+    }
     switch (view.phase) {
       case Phase.grandTichu:
         return [
@@ -726,25 +783,46 @@ class _MatchScreenState extends State<MatchScreen> {
           if (free && afterTrick != null && !_trick.isBusy)
             line('after-trick', afterTrick, middle),
           if (free && firstLead != null) line('first-lead', firstLead, middle),
-          // The word for a bomb of the player has the place of the points.
-          if (_trick.plays.isNotEmpty && _moments.bombPosition != 0)
-            _points(layout, points),
+          if (_trick.plays.isNotEmpty) ?_points(layout, points),
         ];
       case Phase.roundEnd || Phase.matchEnd:
         return const [];
     }
   }
 
-  /// The points in the open trick, beside the pile (E05-REQ-28).
-  Widget _points(TableLayout layout, int points) => Positioned(
-    left: layout.pointsLeft,
-    top: layout.pointsTop,
-    child: Text(
-      AppLocalizations.of(context).trickPoints(points),
-      key: const Key('trick-points'),
-      style: tableText,
-    ),
-  );
+  /// The line of a Bluetooth table on the wood, or null. The word of a call
+  /// has the middle of the table, and the word for a bomb of the player the
+  /// room above the hand.
+  Widget? _notice(TableLayout layout) {
+    final table = widget.table;
+    if (table == null || !layout.notice) return null;
+    if (_moments.call != null || _moments.bombPosition == 0) return null;
+    return TableNotice(
+      controller: _controller,
+      trick: _trick,
+      layout: layout,
+      table: table,
+    );
+  }
+
+  /// The points in the open trick, beside the pile (E05-REQ-28). With the
+  /// line of a Bluetooth table above the hand, and on a small phone at
+  /// such a table, where the seat on the left can be higher, they lie at
+  /// the top left, under the wish. Null while the word for a bomb has their
+  /// place.
+  Widget? _points(TableLayout layout, int points) {
+    final top = widget.table != null && (layout.narrow || layout.notice);
+    if (_moments.bombPosition == (top ? 3 : 0)) return null;
+    return Positioned(
+      left: top ? TableLayout.margin : layout.pointsLeft,
+      top: top ? (_controller.view.wish == null ? 36 : 59) : layout.pointsTop,
+      child: Text(
+        AppLocalizations.of(context).trickPoints(points),
+        key: const Key('trick-points'),
+        style: top ? tableText.copyWith(height: 1.1) : tableText,
+      ),
+    );
+  }
 }
 
 /// The dashed outline of an empty place for an exchange card. The place
