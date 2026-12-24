@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:tichu_bots/tichu_bots.dart' show BotSpec;
-import 'package:tichu_engine/tichu_engine.dart' show MatchSetup, seatCount;
+import 'package:tichu_engine/tichu_engine.dart'
+    show MatchSetup, Phase, seatCount;
 import 'package:tichu_table/tichu_table.dart';
 
 import '../app_bots.dart';
@@ -14,9 +15,11 @@ import '../ble/bluetooth_parts.dart';
 import '../ble/table_finder.dart';
 import '../bot_levels.dart';
 import '../l10n/app_localizations.dart';
+import '../match/match_table.dart';
 import '../player.dart';
 import '../solo.dart';
 import '../storage.dart';
+import 'rejoin.dart';
 
 /// What a phone does on the way to a Bluetooth table and at it.
 enum TableStage {
@@ -89,7 +92,13 @@ enum TableProblem {
 ///
 /// The screen of the phone stays on from "Create a table" or the join
 /// until the phone leaves the table (E03-REQ-34).
-class TableController extends ChangeNotifier {
+///
+/// During the match the controller is the [MatchTable] of the match
+/// screen. It also keeps the record for the rejoin offer of a joiner
+/// (E03-REQ-51), see [RejoinRecord]: it stores the record when the game
+/// session is there, and deletes it at the match result and at a table
+/// that is closed or lost.
+class TableController extends ChangeNotifier implements MatchTable {
   /// A controller on the radio and the wake lock of [parts] that does
   /// nothing until [open]. The player id and the player name come from
   /// [storage]. The host player chooses among [levels]: the bot levels of
@@ -133,6 +142,7 @@ class TableController extends ChangeNotifier {
 
   /// The bot levels that the host player can choose for an empty seat,
   /// from the weakest to the strongest.
+  @override
   final List<BotLevel> levels;
 
   bool _disposed = false;
@@ -169,8 +179,29 @@ class TableController extends ChangeNotifier {
   /// The seed of the match of this host, from "Create a table" on.
   int _seed = 0;
 
+  /// From "Create a table" to the open table: the time that the radio
+  /// took to start (OKR-6).
+  Duration _openingTook = Duration.zero;
+
   /// The name of the table that the phone joins.
   String _tableName = '';
+
+  /// The table that the phone joins or has joined, as its record for the
+  /// rejoin offer names it.
+  RejoinRecord? _joined;
+
+  /// True when [_joined] is the table that the phone looked for.
+  bool _joinedSought = false;
+
+  /// The steps with the stored record, one after the other: a delete never
+  /// overtakes the store before it.
+  Future<void> _recordSteps = Future.value();
+
+  /// The table that the search looks for, or null: the phone joins it with
+  /// no tap as soon as the list has it (E03-REQ-51). "Create a table", a
+  /// join and the end of the visit end this search.
+  RejoinRecord? get rejoinTarget => _rejoinTarget;
+  RejoinRecord? _rejoinTarget;
 
   /// What the phone does now.
   TableStage get stage => _stage;
@@ -204,6 +235,7 @@ class TableController extends ChangeNotifier {
   String get tableName => _tableName;
 
   /// True at the own table of this phone.
+  @override
   bool get isHost => _host != null;
 
   /// Who holds each seat of the table, or null with no table and before
@@ -219,6 +251,7 @@ class TableController extends ChangeNotifier {
   int? get targetPoints => _host?.targetPoints ?? _joiner?.targetPoints;
 
   /// A joiner: true while the link to the host is there. A host: true.
+  @override
   bool get linked => _host != null || (_joiner?.connected ?? false);
 
   /// The game session of the seat of this phone, from the start of the
@@ -269,8 +302,10 @@ class TableController extends ChangeNotifier {
   // The player
 
   /// Reads the player of this phone from the storage and starts to look
-  /// for the tables nearby. Called one time.
-  Future<void> open() async {
+  /// for the tables nearby. Called one time. With [rejoin] the search
+  /// looks for that table and joins it, see [rejoinTarget].
+  Future<void> open({RejoinRecord? rejoin}) async {
+    _rejoinTarget = rejoin;
     final id = await playerId(_storage);
     final name = await readPlayerName(_storage);
     if (_closed) return;
@@ -333,7 +368,7 @@ class TableController extends ChangeNotifier {
     if (run != _run) return;
     // What a failure of the next call means.
     var atFailure = TableProblem.noPermission;
-    final finder = TableFinder(_central, onChange: _notify);
+    final finder = TableFinder(_central, onChange: _onTables);
     try {
       await _central.requestPermissions();
       if (run != _run) return;
@@ -361,7 +396,23 @@ class TableController extends ChangeNotifier {
       return;
     }
     _finder = finder;
+    _onTables();
+  }
+
+  /// The list of the tables has changed. The table of [rejoinTarget] is
+  /// joined with no tap: the one with its Bluetooth id, else the one with
+  /// its name.
+  void _onTables() {
     _notify();
+    final target = _rejoinTarget;
+    if (target == null || _finder == null) return;
+    FoundTable? found;
+    for (final table in tables) {
+      if (!target.isTable(table)) continue;
+      found ??= table;
+      if (table.deviceId == target.deviceId) found = table;
+    }
+    if (found != null) unawaited(join(found));
   }
 
   /// Bluetooth of this phone went off or on while the list shows
@@ -423,8 +474,10 @@ class TableController extends ChangeNotifier {
       return;
     }
     final run = ++_run;
+    final tapped = _clock();
     final finder = _finder;
     _finder = null;
+    _rejoinTarget = null;
     _stage = TableStage.opening;
     _problem = null;
     _notify();
@@ -445,7 +498,9 @@ class TableController extends ChangeNotifier {
       await _toList(problem);
       return;
     }
-    final seed = _seed = _clock().millisecondsSinceEpoch;
+    final opened = _clock();
+    _openingTook = opened.difference(tapped);
+    final seed = _seed = opened.millisecondsSinceEpoch;
     final level = levels.firstWhere(
       (level) => level.level == defaultBotLevel.level,
       orElse: () => levels.first,
@@ -597,6 +652,17 @@ class TableController extends ChangeNotifier {
     _stage = TableStage.joining;
     _problem = null;
     _tableName = table.name;
+    // The table that the phone looks for: an advertisement can miss the
+    // name that the record still has. Any other table has what the list has.
+    final target = _rejoinTarget;
+    final sought = target != null && target.isTable(table);
+    final joined = RejoinRecord(
+      deviceId: table.deviceId,
+      name: sought && table.name.isEmpty ? target.name : table.name,
+    );
+    _joined = joined;
+    _joinedSought = sought;
+    _rejoinTarget = null;
     _notify();
     await _stopFinder(finder);
     if (run != _run) return;
@@ -611,7 +677,8 @@ class TableController extends ChangeNotifier {
       createTimer: _createTimer,
       log: _log,
     )..addListener(_onJoiner);
-    link.connect(table);
+    // The link finds a host with a new address by the name of its table.
+    link.connect((deviceId: joined.deviceId, name: joined.name));
   }
 
   /// Something changed at the table joiner.
@@ -627,6 +694,9 @@ class TableController extends ChangeNotifier {
       // E03-REQ-47. A refused joiner keeps its link, and the link would
       // ask again after each refusal: the phone leaves.
       _log('the host refused this phone: ${reason.name}');
+      // Every seat is held: the match of the record is over. Another
+      // version of the app says nothing about the match.
+      if (reason == RefuseReason.tableFull) _forgetJoined();
       unawaited(
         _toList(switch (reason) {
           RefuseReason.tableFull => TableProblem.tableFull,
@@ -637,6 +707,7 @@ class TableController extends ChangeNotifier {
     }
     // The table joiner has written the reason to the log.
     if (joiner.failure case final failure?) {
+      if (failure is TableClosed) _forgetJoined();
       unawaited(
         _toList(
           failure is TableClosed &&
@@ -650,11 +721,108 @@ class TableController extends ChangeNotifier {
     if (joiner.session case final session?) {
       _session = session;
       _stage = TableStage.match;
+      final record = _joined!;
+      _recordStep((storage) => storeRejoin(storage, record));
+      session.addListener(_onJoinerSession);
+      // A phone that comes back can get the match result at once.
+      _onJoinerSession();
     } else if (_stage == TableStage.joining && joiner.seating != null) {
       _stage = TableStage.openTable;
     }
     _notify();
   }
+
+  /// The session of a joiner has a new view or a failure: the record for
+  /// the rejoin offer goes when no match is left to come back to. A leave
+  /// and an app that stops leave it in the storage (E03-REQ-51).
+  void _onJoinerSession() {
+    final session = _session;
+    if (session == null) return;
+    if (session.view.view.phase != Phase.matchEnd &&
+        session.failure is! TableClosed) {
+      return;
+    }
+    session.removeListener(_onJoinerSession);
+    _recordStep(deleteRejoin);
+  }
+
+  /// The table that the phone tried to join is closed or full: a record of
+  /// that table has no use any more. It is the table of the record when the
+  /// phone looked for it, or when it has the Bluetooth id of the record. The
+  /// record of another table stays, also of one with the same name.
+  void _forgetJoined() {
+    final joined = _joined;
+    if (joined == null) return;
+    final sought = _joinedSought;
+    _recordStep((storage) async {
+      final record = await readRejoin(storage, log: _log);
+      if (record == null) return;
+      if (sought || record.deviceId == joined.deviceId) {
+        await deleteRejoin(storage);
+      }
+    });
+  }
+
+  /// Does [step] with the stored record after the steps before it. A
+  /// storage that fails costs the offer only: the match goes on.
+  void _recordStep(Future<void> Function(AppStorage storage) step) {
+    _recordSteps = _recordSteps
+        .then((_) => step(_storage))
+        .then<void>(
+          (_) {},
+          onError: (Object error) {
+            _log('the record for the rejoin offer is not changed: $error');
+          },
+        );
+  }
+
+  // -------------------------------------------------------------------------
+  // The table of the match screen
+
+  @override
+  List<TablePlayer> get waitingPlayers => _host?.waitingPlayers ?? const [];
+
+  @override
+  int get drops => _host?.drops ?? 0;
+
+  @override
+  int get rejoins => _host?.rejoins ?? 0;
+
+  /// The host counts from its open table, and the player from the tap on
+  /// "Create a table": the start of the radio is part of the time.
+  @override
+  Duration? get seatedAfter => switch (_host?.seatedAfter) {
+    null => null,
+    final time => time + _openingTook,
+  };
+
+  @override
+  void seatStandIn(int seat, BotLevel level) {
+    // The player can come back between the sheet and the tap.
+    final host = _host;
+    if (host == null || !_running(host) || !_isSeat(seat)) return;
+    final holder = host.snapshot!.holders[seat];
+    if (holder is! HumanHolder || !holder.waiting) return;
+    host.seatStandIn(seat, level.spec(_seed * seatCount + seat));
+  }
+
+  @override
+  void seatWaitingPlayer(String playerId, int seat) {
+    // The next round can start, and the player can go, between the sheet
+    // and the tap.
+    final host = _host;
+    if (host == null || !_running(host) || !_isSeat(seat)) return;
+    final snapshot = host.snapshot!;
+    if (snapshot.state.phase != Phase.roundEnd) return;
+    final holder = snapshot.holders[seat];
+    if (holder is! BotHolder || holder.standInFor != null) return;
+    if (!host.waitingPlayers.any((player) => player.id == playerId)) return;
+    host.seatWaitingPlayer(playerId, seat);
+  }
+
+  static bool _running(TableHost host) => host.session?.running ?? false;
+
+  static bool _isSeat(int seat) => seat >= 0 && seat < seatCount;
 
   // -------------------------------------------------------------------------
   // Both roles
@@ -709,8 +877,12 @@ class TableController extends ChangeNotifier {
     _finder = null;
     _joiner = null;
     _host = null;
+    _session?.removeListener(_onJoinerSession);
     _session = null;
     _tableName = '';
+    _joined = null;
+    _joinedSought = false;
+    _rejoinTarget = null;
     _pause?.cancel();
     _pause = null;
     final paused = _paused;

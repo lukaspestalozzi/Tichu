@@ -3,16 +3,19 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/ble/ble_joiner_link.dart';
 import 'package:tichu_app/ble/bluetooth_parts.dart';
 import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
+import 'package:tichu_app/table/table_controller.dart';
 import 'package:tichu_app/table/tables_screen.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart';
 
 import '../ble/fake_ble.dart';
+import '../ble/fake_time.dart';
 import '../support.dart';
 import 'table_support.dart';
 
@@ -235,6 +238,11 @@ void main() {
       expect(phone.screenOn, [true]);
     }
     expect(find.text('Play again'), findsNothing);
+    // E03-REQ-54: the counts stand on the phone of the host only. Bots sat
+    // at the start, so there is no time to 4 players (OKR-6).
+    expect(host.text(tester, 'table-drops'), 'Drops: 0, rejoins: 0');
+    expect(host.at('table-seated-after'), findsNothing);
+    expect(joiner.at('table-drops'), findsNothing);
 
     // The host goes home from the result: its table is closed. The joiner
     // still sees the result.
@@ -274,6 +282,7 @@ void main() {
 
     await host.tap(tester, 'menu-button');
     await host.tap(tester, 'leave');
+    await host.tap(tester, 'leave-yes');
 
     expect(host.match, findsNothing);
     expect(host.tables, findsNothing);
@@ -328,7 +337,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(joiner.match, findsOneWidget);
-    expect(joiner.text(tester, 'failure'), 'The link to the table was lost.');
+    expect(
+      joiner.text(tester, 'failure'),
+      'The link to the table was lost. The match has ended.',
+    );
     expect(find.textContaining('TableClosed'), findsNothing);
     await joiner.tap(tester, 'failure-home');
     expect(joiner.at('new-match'), findsOneWidget);
@@ -338,4 +350,150 @@ void main() {
     expect(host.at('failure'), findsNothing);
     await end(tester);
   });
+
+  test('INV-4: a match with a drop, a stand-in bot, a rejoin and a new '
+      'player between rounds: after each step the host and each linked '
+      'joiner show the same state version and the same holders, and the '
+      'match goes on to its result', () async {
+    final time = FakeTime();
+    final phones = <TablePhone>[];
+    TablePhone phone(String deviceId, String name) {
+      final phone = TablePhone(
+        radio,
+        deviceId,
+        time: time,
+        name: name,
+        playerId: 'aaaa00000000000${phones.length}',
+        // With a pace a round does not run through in one step of the test.
+        botPace: const Duration(milliseconds: 100),
+      );
+      phones.add(phone);
+      addTearDown(phone.controller.close);
+      return phone;
+    }
+
+    final berta = phone('host-1', 'Berta');
+    await berta.open();
+    await berta.create();
+    berta.controller.setTargetPoints(1000);
+    final anna = phone('phone-a', 'Anna');
+    final carl = phone('phone-c', 'Carl');
+    for (final joiner in [anna, carl]) {
+      await joiner.open();
+      await joiner.join('host-1');
+    }
+    berta.controller.startMatch();
+    await pumpEventQueue();
+    final ours = berta.controller.session!;
+
+    void expectOneState(List<TablePhone> linked, List<SeatHolder> human) {
+      for (final joiner in linked) {
+        final theirs = joiner.controller.session!.view;
+        expect(theirs.stateVersion, ours.view.stateVersion);
+        expect(theirs.holders, ours.view.holders);
+        expect(theirs.view.totals, ours.view.view.totals);
+        expect(theirs.view.cardCounts, ours.view.view.cardCounts);
+        expect(theirs.view.phase, ours.view.view.phase);
+      }
+      for (final (seat, holder) in human.indexed) {
+        expect(ours.view.holders[seat], holder);
+      }
+    }
+
+    // Each player rests at a round result, so that a test can act there.
+    final players = <TablePhone, SeatPlayer>{};
+    void plays(TablePhone phone) => players[phone] = SeatPlayer(
+      phone.controller.session!,
+      restAt: Phase.roundEnd,
+    );
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 8000 && !done(); i++) {
+        await time.elapse(const Duration(milliseconds: 10));
+      }
+      expect(done(), isTrue, reason: _standstill(ours));
+      await pumpEventQueue();
+    }
+
+    [berta, anna, carl].forEach(plays);
+    await until(() => ours.view.view.phase == Phase.playing);
+    expectOneState(
+      [anna, carl],
+      const [HumanHolder('Berta'), HumanHolder('Anna'), HumanHolder('Carl')],
+    );
+
+    // The drop: the match stands still when it is the turn of the seat.
+    berta.peripheral.reachable = false;
+    radio.breakConnection(anna.central);
+    await until(() => ours.view.view.seatsToAct.contains(1));
+    final still = ours.view.stateVersion;
+    await time.elapse(const Duration(seconds: 5));
+    expect(ours.view.stateVersion, still);
+    expect(anna.controller.linked, isFalse);
+    expectOneState(
+      [carl],
+      const [
+        HumanHolder('Berta'),
+        HumanHolder('Anna', waiting: true),
+        HumanHolder('Carl'),
+      ],
+    );
+
+    // The stand-in bot: the match goes on.
+    berta.controller.seatStandIn(1, rulesBotLevel);
+    await pumpEventQueue();
+    expect((ours.view.holders[1] as BotHolder).standInFor, 'Anna');
+    expectOneState([carl], const []);
+    await until(() => ours.view.stateVersion > still + 3);
+    expectOneState([carl], const []);
+
+    // The rejoin.
+    berta.peripheral.reachable = true;
+    await time.elapse(BleJoinerLink.retryPause);
+    await until(() => anna.controller.linked);
+    expectOneState(
+      [anna, carl],
+      const [HumanHolder('Berta'), HumanHolder('Anna'), HumanHolder('Carl')],
+    );
+
+    // A new player waits, and gets the seat of the bot between rounds.
+    final dora = phone('phone-d', 'Dora');
+    await dora.open();
+    await dora.join('host-1');
+    expect(dora.controller.session, isNull);
+    await until(() => ours.view.view.phase == Phase.roundEnd);
+    expectOneState([anna, carl], const []);
+    final waiting = berta.controller.waitingPlayers.single;
+    berta.controller.seatWaitingPlayer(waiting.id, 3);
+    await pumpEventQueue();
+    expect(dora.controller.stage, TableStage.match);
+    expectOneState(
+      [anna, carl, dora],
+      const [
+        HumanHolder('Berta'),
+        HumanHolder('Anna'),
+        HumanHolder('Carl'),
+        HumanHolder('Dora'),
+      ],
+    );
+
+    // The 4 players play to the result.
+    for (final player in players.values) {
+      player.stop();
+    }
+    for (final phone in phones) {
+      SeatPlayer(phone.controller.session!);
+    }
+    await until(() => ours.view.view.phase == Phase.matchEnd);
+    expectOneState([anna, carl, dora], const []);
+    expect((berta.controller.drops, berta.controller.rejoins), (1, 1));
+    for (final phone in phones) {
+      expect(phone.controller.session!.failure, isNull);
+    }
+  });
 }
+
+/// Where the match stands, for a test that waited in vain.
+String _standstill(GameSession session) =>
+    '${session.view.view.phase}, version ${session.view.stateVersion}, '
+    'to act ${session.view.view.seatsToAct}, holders ${session.view.holders}, '
+    'totals ${session.view.view.totals}';

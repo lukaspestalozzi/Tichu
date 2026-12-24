@@ -61,7 +61,8 @@ final class TableHost {
        _player = TablePlayer(id: playerId, name: playerName) {
     _seating = Seating.empty.withSeat(_seat, _player);
     _subscription = link.events.listen(_onEvent);
-    _log?.call('table opened at ${_time()}');
+    _opened = _clock();
+    _log?.call('table opened at ${_opened.toUtc().toIso8601String()}');
   }
 
   final Link _link;
@@ -70,6 +71,9 @@ final class TableHost {
   final TablePlayer _player;
   late final StreamSubscription<LinkEvent> _subscription;
   final List<void Function()> _listeners = [];
+
+  /// When the table opened, by [_clock].
+  late final DateTime _opened;
 
   late Seating _seating;
   int _seat = 0;
@@ -116,6 +120,27 @@ final class TableHost {
   List<TablePlayer> get waitingPlayers => [
     for (final entry in _waiting.values) entry.player,
   ];
+
+  /// How often a player dropped during the running match: the link to the
+  /// phone of a seated player ended (E03-REQ-54). A joiner that leaves the
+  /// open table and a link that ends after the end of the match are no
+  /// drop. A player that comes on a new link while the host still holds
+  /// the old one counts as a drop and a rejoin, so [drops] less [rejoins]
+  /// is the number of drops with no rejoin after them. The count goes to
+  /// no other phone.
+  int get drops => _drops;
+  int _drops = 0;
+
+  /// How often a player came back to its seat during the running match
+  /// (E03-REQ-54): the number of the log lines of E03-REQ-29 for a rejoin.
+  int get rejoins => _rejoins;
+  int _rejoins = 0;
+
+  /// The time from the opening of the table to the first moment when all 4
+  /// seats had a player before the start of the match (OKR-6). Null while
+  /// no such moment was, and for a match that started with a bot.
+  Duration? get seatedAfter => _seatedAfter;
+  Duration? _seatedAfter;
 
   /// The bot that the host player chose with [setBot] for each seat that
   /// is empty now, by seat number: what [start] takes as its bots when
@@ -256,8 +281,29 @@ final class TableHost {
       'match started at ${_time()}: '
       '${seatCount - empty.length} of $seatCount seats held',
     );
+    // OKR-6: the time counts for a match of 4 players only.
+    if (empty.isNotEmpty) _seatedAfter = null;
     session.done.then<void>(
-      (_) {},
+      (_) {
+        // E03-REQ-57: the match has its result, so no seat comes any
+        // more. The table protocol has one message for the end of a table:
+        // a player that waits gets it, and the seated phones keep the
+        // result. A session that the host player disposed is no end of the
+        // match: the close of the table follows.
+        if (_closed ||
+            _waiting.isEmpty ||
+            _snapshot?.state.phase != Phase.matchEnd) {
+          return;
+        }
+        _log?.call('table ended at ${_time()} for the players that wait');
+        final bytes = const TableEnded().toBytes();
+        for (final entry in _waiting.values) {
+          _send(entry.peer, bytes);
+          unawaited(_link.disconnect(entry.peer));
+        }
+        _waiting.clear();
+        _notify();
+      },
       onError: (Object error) {
         if (_closed) return;
         // E03-REQ-26: the match does not go on, so the table has ended for
@@ -414,6 +460,9 @@ final class TableHost {
         return;
       }
       _send(peer, _seatingFor(seat));
+      // The old link is gone for the host with no event of its own.
+      if (old != null) _drops++;
+      _rejoins++;
       _log?.call('seat $seat: its player is back at ${_time()}');
       // E03-REQ-23: the snapshot of the change goes to the phone like to
       // every phone. A new human seat: the moves that the old link sent
@@ -544,6 +593,7 @@ final class TableHost {
       // E03-REQ-19: the seat waits for its player, and every phone learns
       // it from the snapshot.
       if (!_over) {
+        _drops++;
         session.replaceHolder(
           seat,
           HumanHolder(_seating[seat]!.name, waiting: true),
@@ -593,6 +643,11 @@ final class TableHost {
   /// Sends the seating to every joiner and every waiting player and tells
   /// the listeners.
   void _seatingChanged() {
+    // OKR-6: the first moment with a player in every seat, before the
+    // start.
+    if (!started && _seating.emptySeats.isEmpty) {
+      _seatedAfter ??= _clock().difference(_opened);
+    }
     for (var seat = 0; seat < seatCount; seat++) {
       final peer = _peers[seat];
       if (peer == null) continue;

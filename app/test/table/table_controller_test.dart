@@ -5,7 +5,9 @@ import 'package:tichu_app/ble/ble_host_link.dart';
 import 'package:tichu_app/ble/ble_joiner_link.dart';
 import 'package:tichu_app/ble/ble_ports.dart';
 import 'package:tichu_app/bot_levels.dart';
+import 'package:tichu_app/match/match_table.dart';
 import 'package:tichu_app/storage.dart';
+import 'package:tichu_app/table/rejoin.dart';
 import 'package:tichu_app/table/table_controller.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
@@ -927,6 +929,814 @@ void main() {
     });
   });
 
+  /// A table of Berta (host, seat 0) and Anna (seat 1) whose match runs,
+  /// with a bot of the level "Rules" at the seats 2 and 3.
+  Future<(TablePhone, TablePhone)> matchOf2() async {
+    final host = await hostOf('host-1', 'Berta');
+    final anna = await joinerOf(host, 'phone-a', 'Anna');
+    host.controller.startMatch();
+    await pumpEventQueue();
+    expect(anna.controller.stage, TableStage.match);
+    return (host, anna);
+  }
+
+  /// Lets the players tap until [done] holds.
+  Future<void> playUntil(bool Function() done) async {
+    for (var i = 0; i < 4000 && !done(); i++) {
+      await time.elapse(Duration.zero);
+    }
+    expect(done(), isTrue);
+  }
+
+  /// The link of [joiner] breaks and does not come back until the host is
+  /// reachable again.
+  Future<void> dropOf(TablePhone host, TablePhone joiner) async {
+    host.peripheral.reachable = false;
+    radio.breakConnection(joiner.central);
+    await pumpEventQueue();
+    expect(joiner.controller.linked, isFalse);
+  }
+
+  /// The host is reachable again, and the joiners connect again.
+  Future<void> comeBack(TablePhone host) async {
+    host.peripheral.reachable = true;
+    await time.elapse(BleJoinerLink.retryPause);
+    await pumpEventQueue();
+  }
+
+  /// Every phone shows the state version and the holders of the host
+  /// (INV-4).
+  void expectOneState(TablePhone host, List<TablePhone> joiners) {
+    final ours = host.controller.session!.view;
+    for (final joiner in joiners) {
+      final theirs = joiner.controller.session!.view;
+      expect(theirs.stateVersion, ours.stateVersion, reason: joiner.deviceId);
+      expect(theirs.holders, ours.holders, reason: joiner.deviceId);
+    }
+  }
+
+  group('story 5: the table of the match screen', () {
+    test('the controller is the table object of the match screen: a host '
+        'is the host and is linked, a joiner is none, and both name the '
+        'bot levels', () async {
+      final (host, anna) = await matchOf2();
+      final MatchTable ours = host.controller;
+      final MatchTable theirs = anna.controller;
+
+      expect(ours.isHost, isTrue);
+      expect(ours.linked, isTrue);
+      expect(ours.levels, appBotLevels);
+      expect(ours.waitingPlayers, isEmpty);
+      expect((ours.drops, ours.rejoins), (0, 0));
+      expect(theirs.isHost, isFalse);
+      expect(theirs.linked, isTrue);
+      expect(theirs.waitingPlayers, isEmpty);
+      expect((theirs.drops, theirs.rejoins), (0, 0));
+      expect(theirs.seatedAfter, isNull);
+    });
+
+    test('E03-REQ-49: the link of a joiner breaks: the joiner is not '
+        'linked and tells its listeners, the seat waits at the host and at '
+        'the other joiner, and the host counts the drop', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      final carl = await joinerOf(host, 'phone-c', 'Carl');
+      host.controller.startMatch();
+      await pumpEventQueue();
+      var changes = 0;
+      anna.controller.addListener(() => changes++);
+
+      await dropOf(host, anna);
+
+      expect(changes, greaterThan(0));
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna', waiting: true),
+      );
+      expectOneState(host, [carl]);
+      expect(host.controller.drops, 1);
+      expect(host.controller.rejoins, 0);
+      // The count of the host goes to no other phone.
+      expect(carl.controller.drops, 0);
+
+      changes = 0;
+      await comeBack(host);
+      expect(anna.controller.linked, isTrue);
+      expect(changes, greaterThan(0));
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna'),
+      );
+      expectOneState(host, [anna, carl]);
+      expect((host.controller.drops, host.controller.rejoins), (1, 1));
+    });
+
+    test('E03-REQ-56, E03-REQ-21: the host player seats a stand-in bot of '
+        'a level at the waiting seat: every phone has the bot with the '
+        'name of the player, and the player gets the seat back', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      final carl = await joinerOf(host, 'phone-c', 'Carl');
+      host.controller.startMatch();
+      await pumpEventQueue();
+      await dropOf(host, anna);
+      final search = host.controller.levels[2];
+
+      host.controller.seatStandIn(1, search);
+      await pumpEventQueue();
+
+      final holder = host.controller.session!.view.holders[1] as BotHolder;
+      expect(holder.standInFor, 'Anna');
+      expect(holder.spec.level, search.level);
+      expect(holder.spec.botId, search.botId);
+      expect(holder.spec.playouts, search.deals);
+      expect(holder.spec.budget, search.budget);
+      expectOneState(host, [carl]);
+      expect(host.lines('the stand-in bot'), hasLength(1));
+
+      // E03-REQ-22: the player comes back.
+      await comeBack(host);
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna'),
+      );
+      expectOneState(host, [anna, carl]);
+      expect(anna.controller.session!.view.view.hand, isNotEmpty);
+    });
+
+    test('E03-REQ-56: a stand-in that comes too late changes nothing and '
+        'throws nothing: the player is back, the seat has a player, a bot '
+        'or the host player, the seat does not exist', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      final level = host.controller.levels.first;
+      // Before the start.
+      host.controller.seatStandIn(1, level);
+      host.controller.startMatch();
+      await pumpEventQueue();
+      await dropOf(host, anna);
+      await comeBack(host);
+      final view = host.controller.session!.view;
+      expect(view.holders[1], const HumanHolder('Anna'));
+
+      for (final seat in [1, 0, 2, 3, -1, 4]) {
+        host.controller.seatStandIn(seat, level);
+      }
+      await pumpEventQueue();
+
+      expect(host.controller.session!.view.stateVersion, view.stateVersion);
+      expect(host.controller.session!.view.holders, view.holders);
+      expect(host.lines('the stand-in bot'), isEmpty);
+    });
+
+    test('E03-REQ-56: a joiner is no host: its call seats no stand-in, also '
+        'for a seat that waits', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      final carl = await joinerOf(host, 'phone-c', 'Carl');
+      host.controller.startMatch();
+      await pumpEventQueue();
+      await dropOf(host, carl);
+      const waits = HumanHolder('Carl', waiting: true);
+      expect(anna.controller.session!.view.holders[2], waits);
+
+      anna.controller.seatStandIn(2, anna.controller.levels.first);
+      await pumpEventQueue();
+
+      expect(host.controller.session!.view.holders[2], waits);
+      expect(host.lines('the stand-in bot'), isEmpty);
+    });
+
+    test('E03-REQ-56: a stand-in after the end of the match, and at a '
+        'table that is closed, changes nothing', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      host.controller.setTargetPoints(50);
+      host.controller.startMatch();
+      await pumpEventQueue();
+      final ours = host.controller.session!;
+      final players = [SeatPlayer(ours), SeatPlayer(anna.controller.session!)];
+      await playUntil(() => ours.view.view.phase == Phase.matchEnd);
+      for (final player in players) {
+        player.stop();
+      }
+      await anna.controller.close();
+      await pumpEventQueue();
+      final version = ours.view.stateVersion;
+
+      host.controller.seatStandIn(1, host.controller.levels.first);
+      host.controller.seatWaitingPlayer('aaaa000000000001', 2);
+      expect(ours.view.stateVersion, version);
+      // A link that ends after the match is no drop.
+      expect(host.controller.drops, 0);
+
+      await host.controller.leaveTable();
+      host.controller.seatStandIn(1, host.controller.levels.first);
+      host.controller.seatWaitingPlayer('aaaa000000000001', 2);
+      expect(host.controller.waitingPlayers, isEmpty);
+      expect((host.controller.drops, host.controller.rejoins), (0, 0));
+      expect(host.controller.seatedAfter, isNull);
+    });
+
+    test('E03-REQ-57, E03-REQ-55: a third phone joins the running match '
+        'and waits; at the round result the host player gives it the seat '
+        'of a bot: every phone has the player at the seat, and the phone '
+        'of the player has its game session with the round '
+        'result', () async {
+      final (host, anna) = await matchOf2();
+      var changes = 0;
+      host.controller.addListener(() => changes++);
+      final carl = phone('phone-c', name: 'Carl');
+      await carl.open();
+      await carl.join('host-1');
+      expect(carl.controller.seat, isNull);
+      expect(carl.controller.session, isNull);
+
+      expect(changes, greaterThan(0));
+      expect(host.controller.waitingPlayers, [
+        const TablePlayer(id: 'aaaa000000000002', name: 'Carl'),
+      ]);
+      // Only the host knows who waits.
+      expect(anna.controller.waitingPlayers, isEmpty);
+
+      // During a round the host seats no new player.
+      final ours = host.controller.session!;
+      final before = ours.view;
+      host.controller.seatWaitingPlayer('aaaa000000000002', 2);
+      await pumpEventQueue();
+      expect(ours.view.holders, before.holders);
+      expect(host.controller.waitingPlayers, hasLength(1));
+      expect(carl.controller.session, isNull);
+
+      final players = [
+        SeatPlayer(ours, restAt: Phase.roundEnd),
+        SeatPlayer(anna.controller.session!, restAt: Phase.roundEnd),
+      ];
+      await playUntil(() => ours.view.view.phase == Phase.roundEnd);
+      for (final player in players) {
+        player.stop();
+      }
+      await pumpEventQueue();
+
+      // Not the seat of a player, not a seat that does not exist, not a
+      // player that does not wait.
+      for (final (id, seat) in [
+        ('aaaa000000000002', 1),
+        ('aaaa000000000002', 0),
+        ('aaaa000000000002', 4),
+        ('aaaa000000000009', 2),
+      ]) {
+        host.controller.seatWaitingPlayer(id, seat);
+      }
+      // A joiner seats nobody.
+      anna.controller.seatWaitingPlayer('aaaa000000000002', 2);
+      await pumpEventQueue();
+      expect(host.controller.waitingPlayers, hasLength(1));
+      expect(carl.controller.session, isNull);
+
+      host.controller.seatWaitingPlayer('aaaa000000000002', 2);
+      await pumpEventQueue();
+
+      expect(host.controller.waitingPlayers, isEmpty);
+      expect(ours.view.holders[2], const HumanHolder('Carl'));
+      expect(carl.controller.stage, TableStage.match);
+      final theirs = carl.controller.session!;
+      expect(theirs.seat, 2);
+      expect(theirs.view.view.phase, Phase.roundEnd);
+      expectOneState(host, [anna, carl]);
+      // The player is no drop and no rejoin.
+      expect((host.controller.drops, host.controller.rejoins), (0, 0));
+
+      // A second tap, after the seat is given: nothing.
+      final version = ours.view.stateVersion;
+      host.controller.seatWaitingPlayer('aaaa000000000002', 3);
+      await pumpEventQueue();
+      expect(ours.view.stateVersion, version);
+      expect(ours.view.holders[3], isA<BotHolder>());
+    });
+
+    test('E03-REQ-57: the seat of a stand-in bot stays with its player: '
+        'the host gives it to no waiting player', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      final dora = await joinerOf(host, 'phone-d', 'Dora');
+      host.controller.startMatch();
+      await pumpEventQueue();
+      final carl = phone('phone-c', name: 'Carl');
+      await carl.open();
+      await carl.join('host-1');
+      expect(host.controller.waitingPlayers, hasLength(1));
+      await dropOf(host, dora);
+      host.controller.seatStandIn(2, host.controller.levels.first);
+      await pumpEventQueue();
+      final ours = host.controller.session!;
+      expect((ours.view.holders[2] as BotHolder).standInFor, 'Dora');
+      final players = [
+        SeatPlayer(ours, restAt: Phase.roundEnd),
+        SeatPlayer(anna.controller.session!, restAt: Phase.roundEnd),
+      ];
+      await playUntil(() => ours.view.view.phase == Phase.roundEnd);
+      for (final player in players) {
+        player.stop();
+      }
+      final version = ours.view.stateVersion;
+
+      host.controller.seatWaitingPlayer('aaaa000000000003', 2);
+      await pumpEventQueue();
+
+      expect(ours.view.stateVersion, version);
+      expect(host.controller.waitingPlayers, hasLength(1));
+    });
+
+    test('E03-REQ-57: the match ends while a player waits for a seat: the '
+        'phone of the player is back on the list with the text of a closed '
+        'table', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      host.controller.setTargetPoints(50);
+      host.controller.startMatch();
+      await pumpEventQueue();
+      final carl = phone('phone-c', name: 'Carl');
+      await carl.open();
+      await carl.join('host-1');
+      expect(carl.controller.stage, TableStage.openTable);
+      expect(host.controller.waitingPlayers, hasLength(1));
+      final ours = host.controller.session!;
+      final players = [SeatPlayer(ours), SeatPlayer(anna.controller.session!)];
+
+      await playUntil(() => ours.view.view.phase == Phase.matchEnd);
+      await pumpEventQueue();
+      for (final player in players) {
+        player.stop();
+      }
+
+      expect(host.controller.waitingPlayers, isEmpty);
+      expect(carl.controller.stage, TableStage.looking);
+      expect(carl.controller.problem, TableProblem.tableClosed);
+      // The seated joiner keeps the result.
+      expect(anna.controller.stage, TableStage.match);
+      expect(anna.controller.session!.failure, isNull);
+      expect(anna.controller.session!.view.view.phase, Phase.matchEnd);
+    });
+
+    test('OKR-6: 3 joiners are seated 38 s after the tap on "Create a '
+        'table", of which the radio took 3 s: the host has 38 s, also '
+        'after the start', () async {
+      final host = phone('host-1', name: 'Berta');
+      await host.open();
+      final radioStarted = Completer<void>();
+      host.peripheral.holdStart = radioStarted.future;
+      unawaited(host.controller.createTable());
+      await pumpEventQueue();
+      expect(host.controller.stage, TableStage.opening);
+      await time.elapse(const Duration(seconds: 3));
+      radioStarted.complete();
+      await pumpEventQueue();
+      expect(host.controller.stage, TableStage.openTable);
+      expect(host.controller.seatedAfter, isNull);
+
+      await time.elapse(const Duration(seconds: 20));
+      await joinerOf(host, 'phone-a', 'Anna');
+      await joinerOf(host, 'phone-c', 'Carl');
+      expect(host.controller.seatedAfter, isNull);
+      await time.elapse(const Duration(seconds: 15));
+      await joinerOf(host, 'phone-d', 'Dora');
+
+      expect(host.controller.seatedAfter, const Duration(seconds: 38));
+      await time.elapse(const Duration(seconds: 15));
+      host.controller.startMatch();
+      await pumpEventQueue();
+      expect(host.controller.seatedAfter, const Duration(seconds: 38));
+    });
+
+    test('OKR-6: a table that starts with a bot has no time to 4 '
+        'players', () async {
+      final (host, _) = await matchOf2();
+      expect(host.controller.seatedAfter, isNull);
+    });
+  });
+
+  group('story 5: E03-REQ-51 the record for the rejoin offer', () {
+    const berta = RejoinRecord(deviceId: 'host-1', name: 'Berta');
+
+    test('a joiner gets its game session: the phone stores the Bluetooth '
+        'id and the name of the table; the host stores nothing', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      // The open table is no running match.
+      expect(await readRejoin(anna.storage), isNull);
+
+      host.controller.startMatch();
+      await pumpEventQueue();
+
+      expect(await readRejoin(anna.storage), berta);
+      expect(host.storage.values.keys, {playerIdKey, playerNameKey});
+    });
+
+    test('the record stays when the joiner leaves the running match, and '
+        'when its app stops', () async {
+      final (_, anna) = await matchOf2();
+      await anna.controller.leaveTable();
+      await pumpEventQueue();
+      expect(await readRejoin(anna.storage), berta);
+
+      final (_, dora) = await () async {
+        final host = await hostOf('host-2', 'Carl');
+        final dora = await joinerOf(host, 'phone-d', 'Dora');
+        host.controller.startMatch();
+        await pumpEventQueue();
+        return (host, dora);
+      }();
+      await dora.controller.close();
+      await pumpEventQueue();
+      expect(
+        await readRejoin(dora.storage),
+        const RejoinRecord(deviceId: 'host-2', name: 'Carl'),
+      );
+    });
+
+    test('the record stays while the link is gone, and is deleted when the '
+        'table is lost', () async {
+      final (host, anna) = await matchOf2();
+      await dropOf(host, anna);
+      await time.elapse(const Duration(seconds: 59));
+      expect(await readRejoin(anna.storage), berta);
+
+      await time.elapse(const Duration(seconds: 1));
+      await pumpEventQueue();
+
+      expect(anna.controller.session!.failure, isA<TableClosed>());
+      expect(await readRejoin(anna.storage), isNull);
+      expect(anna.storage.values.keys, {playerIdKey, playerNameKey});
+    });
+
+    test('the record is deleted when the host closes the table', () async {
+      final (host, anna) = await matchOf2();
+      expect(await readRejoin(anna.storage), berta);
+
+      await host.controller.close();
+      await pumpEventQueue();
+
+      expect(anna.controller.session!.failure, isA<TableClosed>());
+      expect(await readRejoin(anna.storage), isNull);
+    });
+
+    test('the record is deleted at the match result', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      host.controller.setTargetPoints(50);
+      host.controller.startMatch();
+      await pumpEventQueue();
+      final theirs = anna.controller.session!;
+      final players = [
+        SeatPlayer(host.controller.session!),
+        SeatPlayer(theirs),
+      ];
+      expect(await readRejoin(anna.storage), berta);
+
+      await playUntil(() => theirs.view.view.phase == Phase.matchEnd);
+      await pumpEventQueue();
+      for (final player in players) {
+        player.stop();
+      }
+
+      expect(theirs.failure, isNull);
+      expect(await readRejoin(anna.storage), isNull);
+      // A leave from the result brings no record back.
+      await anna.controller.leaveTable();
+      await pumpEventQueue();
+      expect(await readRejoin(anna.storage), isNull);
+    });
+
+    test('a storage that fails: a log line, and the match goes on', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final log = <String>[];
+      final storage = _FailingStorage(
+        playerStorage('aaaa00000000000f', 'Anna'),
+      );
+      final controller = TableController(
+        parts: partsOn(radio, 'phone-a'),
+        storage: storage,
+        clock: time.now,
+        createTimer: time.createTimer,
+        log: log.add,
+      );
+      addTearDown(controller.close);
+      await controller.open();
+      await pumpEventQueue();
+      await controller.join(controller.tables.single);
+      await pumpEventQueue();
+      storage.failing = true;
+
+      host.controller.startMatch();
+      await pumpEventQueue();
+
+      expect(controller.stage, TableStage.match);
+      expect(controller.session!.failure, isNull);
+      expect(log.where((line) => line.contains('rejoin')), hasLength(1));
+      expect(storage.inner.values.keys, {playerIdKey, playerNameKey});
+      // The delete fails too: a log line.
+      await host.controller.close();
+      await pumpEventQueue();
+      expect(controller.session!.failure, isA<TableClosed>());
+      expect(log.where((line) => line.contains('rejoin')), hasLength(2));
+    });
+  });
+
+  group('story 5: E03-REQ-51 back to the table', () {
+    const berta = RejoinRecord(deviceId: 'host-1', name: 'Berta');
+
+    /// The app of [old] has stopped, and starts again on the same storage.
+    Future<TablePhone> restart(TablePhone old) async {
+      await old.controller.close();
+      await pumpEventQueue();
+      final again = TablePhone(
+        radio,
+        old.deviceId,
+        time: time,
+        storage: old.storage,
+      );
+      phones.add(again);
+      return again;
+    }
+
+    test('E03-REQ-22: a phone with a record opens with it while the table '
+        'advertises: it joins the table with no further step and has the '
+        'game session of its old seat with its hand', () async {
+      final (host, anna) = await matchOf2();
+      final hand = anna.controller.session!.view.view.hand;
+      final again = await restart(anna);
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna', waiting: true),
+      );
+      final record = await readRejoin(again.storage);
+      expect(record, berta);
+
+      await again.controller.open(rejoin: record);
+      await pumpEventQueue();
+
+      expect(again.controller.stage, TableStage.match);
+      expect(again.controller.rejoinTarget, isNull);
+      expect(again.controller.problem, isNull);
+      final session = again.controller.session!;
+      expect(session.seat, 1);
+      expect(session.view.view.hand, hand);
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna'),
+      );
+      expectOneState(host, [again]);
+      expect((host.controller.drops, host.controller.rejoins), (1, 1));
+      expect(await readRejoin(again.storage), berta);
+    });
+
+    test('the address of the host phone has changed: the phone finds the '
+        'table by its name', () async {
+      final (host, anna) = await matchOf2();
+      final again = await restart(anna);
+      host.peripheral.deviceId = 'host-new-address';
+      host.peripheral.advertiseAgain();
+      await pumpEventQueue();
+
+      await again.controller.open(rejoin: berta);
+      await pumpEventQueue();
+
+      expect(again.controller.stage, TableStage.match);
+      expect(again.controller.session!.seat, 1);
+      // The record names the table as the list has it now.
+      expect(
+        await readRejoin(again.storage),
+        const RejoinRecord(deviceId: 'host-new-address', name: 'Berta'),
+      );
+    });
+
+    test('the table is gone: the phone shows the list and looks for the '
+        'table; another table is not joined, and the table is joined when '
+        'it shows up', () async {
+      final (host, anna) = await matchOf2();
+      final again = await restart(anna);
+      host.peripheral.reachable = false;
+      final carl = await hostOf('host-2', 'Carl');
+
+      await again.controller.open(rejoin: berta);
+      await pumpEventQueue();
+
+      expect(again.controller.stage, TableStage.looking);
+      expect(again.controller.rejoinTarget, berta);
+      expect(again.tableNames, ['Carl']);
+      expect(again.controller.session, isNull);
+      expect(carl.names, ['Carl', null, null, null]);
+
+      host.peripheral.reachable = true;
+      host.peripheral.advertiseAgain();
+      await pumpEventQueue();
+      expect(again.controller.stage, TableStage.match);
+      expect(again.controller.rejoinTarget, isNull);
+      expect(again.controller.session!.seat, 1);
+    });
+
+    test('"Create a table" ends the search for the table', () async {
+      final anna = phone('phone-a', name: 'Anna');
+      await anna.open();
+      await anna.controller.close();
+      final again = await restart(anna);
+      await again.controller.open(rejoin: berta);
+      expect(again.controller.rejoinTarget, berta);
+
+      await again.create();
+
+      expect(again.controller.stage, TableStage.openTable);
+      expect(again.controller.rejoinTarget, isNull);
+      // The table of the record shows up later: the phone stays host.
+      await hostOf('host-1', 'Berta');
+      await pumpEventQueue();
+      expect(again.controller.stage, TableStage.openTable);
+      expect(again.controller.isHost, isTrue);
+    });
+
+    test('a tap on another table ends the search for the table', () async {
+      final carl = await hostOf('host-2', 'Carl');
+      final anna = phone('phone-a', name: 'Anna');
+      await anna.controller.open(rejoin: berta);
+      await pumpEventQueue();
+      expect(anna.controller.rejoinTarget, berta);
+
+      await anna.join('host-2');
+
+      expect(anna.controller.rejoinTarget, isNull);
+      expect(anna.controller.stage, TableStage.openTable);
+      expect(carl.names, ['Carl', 'Anna', null, null]);
+      // Back on the list the phone looks for no table.
+      await anna.controller.leaveTable();
+      await hostOf('host-1', 'Berta');
+      await pumpEventQueue();
+      expect(anna.controller.stage, TableStage.looking);
+      expect(anna.controller.rejoinTarget, isNull);
+      expect(anna.tableNames, containsAll(['Carl', 'Berta']));
+    });
+
+    test('the match of the table is over: the host refuses the phone, the '
+        'list has the text of story 4, the record is deleted and the phone '
+        'looks for the table no more', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final anna = await joinerOf(host, 'phone-a', 'Anna');
+      final dora = await joinerOf(host, 'phone-d', 'Dora');
+      host.controller.setTargetPoints(50);
+      host.controller.startMatch();
+      await pumpEventQueue();
+      // A phone of another player that has the record of this table.
+      final eve = phone('phone-e', name: 'Eve');
+      await storeRejoin(eve.storage, berta);
+      final ours = host.controller.session!;
+      final players = [
+        SeatPlayer(ours),
+        SeatPlayer(anna.controller.session!),
+        SeatPlayer(dora.controller.session!),
+      ];
+      await playUntil(() => ours.view.view.phase == Phase.matchEnd);
+      for (final player in players) {
+        player.stop();
+      }
+
+      await eve.controller.open(rejoin: berta);
+      await pumpEventQueue();
+
+      expect(eve.controller.stage, TableStage.looking);
+      expect(eve.controller.problem, TableProblem.tableFull);
+      expect(eve.controller.rejoinTarget, isNull);
+      expect(await readRejoin(eve.storage), isNull);
+      // The table is still in the list: the phone does not ask again.
+      await time.elapse(const Duration(seconds: 5));
+      expect(eve.controller.stage, TableStage.looking);
+      expect(eve.lines('the host refused this phone'), hasLength(1));
+    });
+
+    test('the host closes the table while the phone joins it again: the '
+        'list has the text of a closed table, and the record is '
+        'deleted', () async {
+      // The host end of the link test answers every hello with the end of
+      // its table.
+      final port = radio.peripheral('host-1');
+      final link = BleHostLink(port);
+      link.events.listen((event) {
+        if (event case MessageReceived(:final peerId)) {
+          unawaited(link.send(peerId, const TableEnded().toBytes()));
+          unawaited(link.disconnect(peerId));
+        }
+      });
+      await link.start('Berta');
+      addTearDown(link.close);
+      final anna = phone('phone-a', name: 'Anna');
+      await storeRejoin(anna.storage, berta);
+
+      await anna.controller.open(rejoin: berta);
+      await pumpEventQueue();
+
+      expect(anna.controller.stage, TableStage.looking);
+      expect(anna.controller.problem, TableProblem.tableClosed);
+      expect(anna.controller.rejoinTarget, isNull);
+      expect(await readRejoin(anna.storage), isNull);
+    });
+
+    test('a refusal at a table that the player picked from the list leaves '
+        'the record of another table as it is', () async {
+      final refusing = RefusingHost(radio, 'host-9', RefuseReason.tableFull);
+      await refusing.start('Carl');
+      final anna = phone('phone-a', name: 'Anna');
+      await storeRejoin(anna.storage, berta);
+      await anna.open();
+
+      await anna.join('host-9');
+      await pumpEventQueue();
+
+      expect(anna.controller.problem, TableProblem.tableFull);
+      expect(await readRejoin(anna.storage), berta);
+    });
+
+    test('a refusal at another table with the same name, picked from the '
+        'list, leaves the record as it is', () async {
+      final refusing = RefusingHost(radio, 'host-9', RefuseReason.tableFull);
+      await refusing.start('Berta');
+      final anna = phone('phone-a', name: 'Anna');
+      await storeRejoin(anna.storage, berta);
+      await anna.open();
+
+      await anna.join('host-9');
+      await pumpEventQueue();
+
+      expect(anna.controller.problem, TableProblem.tableFull);
+      expect(await readRejoin(anna.storage), berta);
+    });
+
+    test('a table with no name that the player picks while the phone looks '
+        'for the table of the record does not get the name of the '
+        'record', () async {
+      final carl = await hostOf('host-2', 'Carl');
+      carl.peripheral.advertising = (serviceId: tableServiceId, name: '');
+      final anna = phone('phone-a', name: 'Anna');
+      await storeRejoin(anna.storage, berta);
+      await anna.controller.open(rejoin: berta);
+      await pumpEventQueue();
+      expect(anna.controller.rejoinTarget, berta);
+
+      await anna.join('host-2');
+      carl.controller.startMatch();
+      await pumpEventQueue();
+
+      expect(anna.controller.stage, TableStage.match);
+      expect(
+        await readRejoin(anna.storage),
+        const RejoinRecord(deviceId: 'host-2', name: ''),
+      );
+    });
+
+    test('the table of the record advertises no name: the record keeps its '
+        'name, and the link knows it for a new address of the '
+        'host', () async {
+      final (host, anna) = await matchOf2();
+      final again = await restart(anna);
+      host.peripheral.advertising = (serviceId: tableServiceId, name: '');
+      host.peripheral.advertiseAgain();
+      await pumpEventQueue();
+
+      await again.controller.open(rejoin: berta);
+      await pumpEventQueue();
+      expect(again.controller.stage, TableStage.match);
+      expect(await readRejoin(again.storage), berta);
+
+      // The link breaks, and the host comes back with its name under a new
+      // address: only the name leads the link to it.
+      host.peripheral.advertising = (serviceId: tableServiceId, name: 'Berta');
+      radio.breakConnection(again.central);
+      host.peripheral.deviceId = 'host-new-address';
+      await pumpEventQueue();
+      expect(again.controller.linked, isFalse);
+      await time.elapse(BleJoinerLink.retryPause);
+      await time.elapse(BleJoinerLink.scanTime);
+      await pumpEventQueue();
+
+      expect(again.controller.linked, isTrue);
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna'),
+      );
+    });
+
+    test('a phone with no stored name of its player joins no table by '
+        'itself', () async {
+      final host = await hostOf('host-1', 'Berta');
+      final nobody = phone('phone-n');
+
+      await nobody.controller.open(rejoin: berta);
+      await pumpEventQueue();
+
+      expect(nobody.controller.stage, TableStage.looking);
+      expect(nobody.controller.rejoinTarget, berta);
+      expect(host.names, ['Berta', null, null, null]);
+    });
+  });
+
   group('E03-REQ-34 the screen stays on at a table', () {
     test('from "Create a table" to the way back, and from the join to the '
         'way home', () async {
@@ -1109,4 +1919,27 @@ void main() {
       expect(anna.controller.problem, TableProblem.radioFailure);
     });
   });
+}
+
+/// A storage whose writes and deletes fail while [failing] is true.
+class _FailingStorage implements AppStorage {
+  _FailingStorage(this.inner);
+
+  final MemoryStorage inner;
+  bool failing = false;
+
+  @override
+  Future<String?> read(String key) => inner.read(key);
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (failing) throw StateError('the phone did not store the value');
+    await inner.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    if (failing) throw StateError('the phone did not remove the value');
+    await inner.delete(key);
+  }
 }

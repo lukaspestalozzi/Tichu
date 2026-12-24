@@ -52,7 +52,8 @@ MemoryStorage playerStorage(String id, [String? name]) =>
 ///
 /// With [time] the clock and the timers of the controller are those of the
 /// fake time. Without it they are those of the test: the fake timers of a
-/// widget test.
+/// widget test. With [storage] the phone has that storage, like an app
+/// that starts again, and [name] and [playerId] do not count.
 class TablePhone {
   TablePhone(
     this.radio,
@@ -62,7 +63,8 @@ class TablePhone {
     String playerId = 'bbbb000000000001',
     List<BotLevel> levels = appBotLevels,
     Duration botPace = Duration.zero,
-  }) : storage = playerStorage(playerId, name) {
+    MemoryStorage? storage,
+  }) : storage = storage ?? playerStorage(playerId, name) {
     peripheral = radio.peripheral(deviceId);
     central = radio.central(deviceId);
     controller = TableController(
@@ -74,7 +76,7 @@ class TablePhone {
           screenOn.add(on);
         },
       ),
-      storage: storage,
+      storage: this.storage,
       levels: levels,
       clock: time?.now ?? DateTime.now,
       createTimer: time?.createTimer ?? Timer.new,
@@ -196,14 +198,18 @@ class RefusingHost {
 
 /// Plays the seat of [session] with the heuristic bot, like a player that
 /// taps: one move through the session for each view in which the match
-/// waits for the seat.
+/// waits for the seat. With [restAt] the player does not tap in that
+/// phase: a round result stays on the screen.
 class SeatPlayer {
-  SeatPlayer(this.session) {
+  SeatPlayer(this.session, {this.restAt}) {
     session.addListener(_act);
     _act();
   }
 
   final GameSession session;
+
+  /// The phase in which the player makes no move, or null.
+  final Phase? restAt;
   final HeuristicBot _brain = HeuristicBot(
     const BotSpec(botId: HeuristicBot.id, level: HeuristicBot.level, seed: 0),
   );
@@ -222,6 +228,7 @@ class SeatPlayer {
   Future<void> _act() async {
     if (_stopped || _busy || session.failure != null) return;
     if (!session.view.mustAct) return;
+    if (session.view.view.phase == restAt) return;
     _busy = true;
     final move = _brain.choose(
       BotRequest(

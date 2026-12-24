@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card;
@@ -6,6 +7,7 @@ import 'package:tichu_table/tichu_table.dart'
     show BotHolder, GameSession, HumanHolder, SessionView, TableSnapshot;
 
 import 'app.dart';
+import 'app_log.dart';
 import 'bot_levels.dart';
 import 'l10n/app_localizations.dart';
 import 'level_screen.dart';
@@ -15,6 +17,8 @@ import 'match/match_screen.dart';
 import 'match/texts.dart';
 import 'saved_match.dart';
 import 'solo.dart';
+import 'storage.dart';
+import 'table/rejoin.dart';
 
 /// The first screen: it starts a solo match, and it continues the saved
 /// match when one exists (E01-REQ-38).
@@ -32,21 +36,34 @@ import 'solo.dart';
 /// An app with Bluetooth has the entry "Play with friends" under "New
 /// match": it leads to the Bluetooth tables nearby (E03-REQ-42). The saved
 /// solo match stays as it is.
+///
+/// When the app starts after it left a running match of a Bluetooth table,
+/// the screen offers the way back to that table, one time (E03-REQ-51).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.newSession,
     required this.resumeSession,
     required this.savedMatch,
+    required this.storage,
     this.botLevels = appBotLevels,
     this.tables,
     this.linkTest,
   });
 
   /// Builds the screen "Play with friends" with the bot levels of the
-  /// level screen (E03-REQ-42). Null for an app with no Bluetooth: the
-  /// screen then shows no entry for it.
-  final Widget Function(BuildContext context, List<BotLevel> levels)? tables;
+  /// level screen (E03-REQ-42). With a record the screen goes back to the
+  /// table of the record (E03-REQ-51). Null for an app with no Bluetooth:
+  /// the screen then shows no entry for it.
+  final Widget Function(
+    BuildContext context,
+    List<BotLevel> levels,
+    RejoinRecord? rejoin,
+  )?
+  tables;
+
+  /// Where the app keeps the record for the rejoin offer.
+  final AppStorage storage;
 
   /// Builds the link test (E03-REQ-35). Null for an app with no link test:
   /// the screen then shows no entry for it.
@@ -81,6 +98,84 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The target points of the last "Start match", kept in the same way.
   int _targetPoints = soloTargetPoints;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tables != null) unawaited(_offerRejoin());
+  }
+
+  /// Offers the way back to the table whose running match the phone left
+  /// before this start of the app (E03-REQ-51). Only "No" deletes the
+  /// record here: a player who closes the sheet is asked again at the next
+  /// start.
+  Future<void> _offerRejoin() async {
+    final RejoinRecord? record;
+    try {
+      record = await readRejoin(widget.storage, log: appLog.add);
+    } on Object catch (error) {
+      appLog.add('the record for the rejoin offer is not read: $error');
+      return;
+    }
+    if (record == null || !mounted) return;
+    // The player was faster than the storage and is on another screen.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final name = record.name;
+    final back = await showPaper<bool>(context, (context) {
+      final l10n = AppLocalizations.of(context);
+      return AlertDialog(
+        key: const Key('rejoin-offer'),
+        title: Text(l10n.tableRejoinQuestion),
+        content: Text(
+          name.isEmpty
+              ? l10n.tableRejoinTextNoName
+              : l10n.tableRejoinText(name),
+        ),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
+        actions: [
+          SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              key: const Key('rejoin-no'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l10n.no),
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: FilledButton(
+              key: const Key('rejoin-back'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l10n.tableRejoinBack),
+            ),
+          ),
+        ],
+      );
+    });
+    if (back == null) return;
+    if (back) {
+      if (mounted) _openTables(record);
+      return;
+    }
+    try {
+      await deleteRejoin(widget.storage);
+    } on Object catch (error) {
+      appLog.add('the record for the rejoin offer is not deleted: $error');
+    }
+  }
+
+  /// Opens "Play with friends", with the limits of the last "Start match".
+  void _openTables([RejoinRecord? rejoin]) {
+    final tables = widget.tables;
+    if (tables == null) return;
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (context) => tables(context, _levels, rejoin),
+        ),
+      ),
+    );
+  }
 
   void _open(GameSession session) =>
       Navigator.of(context).push(_match(session));
@@ -296,18 +391,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Text(l10n.newMatch),
                 ),
               ),
-            if (widget.tables case final tables?) ...[
+            if (widget.tables != null) ...[
               SizedBox(height: close ? 6 : 8),
               SizedBox(
                 height: height,
                 child: OutlinedButton(
                   key: const Key('play-with-friends'),
-                  // The levels with the limits of the last "Start match".
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (context) => tables(context, _levels),
-                    ),
-                  ),
+                  onPressed: _openTables,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(l10n.playWithFriends),

@@ -11,6 +11,7 @@ import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/look.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/storage.dart';
+import 'package:tichu_app/table/rejoin.dart';
 import 'package:tichu_app/table/table_controller.dart';
 import 'package:tichu_app/table/tables_screen.dart';
 import 'package:tichu_bots/tichu_bots.dart';
@@ -1019,7 +1020,7 @@ void main() {
       // No sheet is left under the match: the way back leads home.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await settle(tester);
+      await tap(tester, 'leave-yes');
       expect(byKey('seat-sheet'), findsNothing);
       expect(find.byType(TablesScreen), findsNothing);
       expect(byKey('new-match'), findsOneWidget);
@@ -1042,7 +1043,22 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(byKey('leave'));
       await tester.pumpAndSettle();
-      await settle(tester);
+      // E03-REQ-53: "Stay" and a tap beside the sheet change nothing.
+      for (final stay in [
+        () => tester.tap(byKey('leave-stay')),
+        () => tester.tapAt(const Offset(5, 5)),
+      ]) {
+        expect(find.text('End the table for all players?'), findsOneWidget);
+        await stay();
+        await tester.pumpAndSettle();
+        await settle(tester);
+        expect(byKey('leave-question'), findsNothing);
+        expect(find.byType(MatchScreen), findsOneWidget);
+        expect(theirs.failure, isNull);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      await tap(tester, 'leave-yes');
 
       expect(find.byType(MatchScreen), findsNothing);
       expect(find.byType(TablesScreen), findsNothing);
@@ -1102,10 +1118,15 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await settle(tester);
+      // E03-REQ-53: the phone of a joiner asks too.
+      expect(find.text('Leave the table?'), findsOneWidget);
+      expect(host.controller.drops, 0);
+      await tap(tester, 'leave-yes');
       expect(find.byType(MatchScreen), findsNothing);
       expect(find.byType(TablesScreen), findsNothing);
       expect(byKey('new-match'), findsOneWidget);
+      // The player has just left: no offer in the same start of the app.
+      expect(byKey('rejoin-offer'), findsNothing);
       expect(screenOn, [true, false]);
       // The seat waits for its player at the host (story 5 shows it).
       expect(
@@ -1394,13 +1415,314 @@ void main() {
     });
   });
 
+  group('E03-REQ-57 no bot is left at a table whose match runs', () {
+    for (final (locale, text) in [
+      ('en', 'No seat is free at this table.'),
+      ('de', 'An diesem Tisch ist kein Platz frei.'),
+    ]) {
+      testWidgets('the phone that waits says so ($locale)', (tester) async {
+        // The host of 4 players tells the phone that it has no seat.
+        final link = BleHostLink(radio.peripheral('host-7'));
+        var seating = Seating.empty;
+        for (var seat = 0; seat < seatCount; seat++) {
+          seating = seating.withSeat(
+            seat,
+            TablePlayer(id: 'p-$seat', name: 'P$seat'),
+          );
+        }
+        link.events.listen((event) {
+          if (event case MessageReceived(:final peerId)) {
+            unawaited(
+              link.send(
+                peerId,
+                SeatingMessage(seating, yourSeat: null).toBytes(),
+              ),
+            );
+          }
+        });
+        await tester.runAsync(() => link.start('Tina'));
+        await pumpTables(tester, locale: Locale(locale));
+        await tap(tester, 'table-host-7');
+        expect(textOf(tester, 'table-waiting'), text);
+        await end(tester);
+        await tester.runAsync(link.close);
+      });
+    }
+  });
+
+  group('story 5: a player drops and comes back', () {
+    /// This phone hosts; Berta (seat 1) and Carl (seat 2) have joined, a
+    /// bot has seat 3, and the match runs.
+    Future<(TablePhone, TablePhone)> pumpHost(WidgetTester tester) async {
+      await pumpTables(tester);
+      await tap(tester, 'table-create');
+      final berta = await joinerOf(tester, 'this-phone', 'phone-b', 'Berta');
+      final carl = await joinerOf(tester, 'this-phone', 'phone-c', 'Carl');
+      await tap(tester, 'table-start');
+      return (berta, carl);
+    }
+
+    testWidgets('E03-REQ-49, E03-REQ-56, E03-REQ-50, E03-REQ-22: on the '
+        'phone of the host the seat waits, the player picks a level, the '
+        'bot plays "for Berta", and Berta gets the seat '
+        'back', (tester) async {
+      final (berta, carl) = await pumpHost(tester);
+      final screen = tester.widget<MatchScreen>(find.byType(MatchScreen));
+      final session = screen.session;
+      final table = screen.table!;
+      expect(byKey('seat-1-waits'), findsNothing);
+      expect((table.drops, table.rejoins), (0, 0));
+
+      peripheral.reachable = false;
+      radio.breakConnection(berta.central);
+      await settle(tester);
+      expect(labelOf(tester, 'seat-1-name'), 'Berta');
+      expect(textOf(tester, 'seat-1-waits'), 'waits');
+      // E03-REQ-54: the match screen has the counts of the table.
+      expect((table.drops, table.rejoins), (1, 0));
+      expect(carl.controller.session!.view.holders, session.view.holders);
+
+      await tap(tester, 'seat-1');
+      await tap(tester, 'stand-in-1');
+      expect(byKey('seat-1-information'), findsNothing);
+      expect(labelOf(tester, 'seat-1-name'), 'Bot for Berta');
+      expect(byKey('seat-1-waits'), findsNothing);
+      expect(
+        session.view.holders[1],
+        isA<BotHolder>()
+            .having((bot) => bot.standInFor, 'standInFor', 'Berta')
+            .having((bot) => bot.spec.level, 'level', 1),
+      );
+      expect(carl.controller.session!.view.holders, session.view.holders);
+
+      peripheral.reachable = true;
+      for (var i = 0; i < 20 && !berta.controller.linked; i++) {
+        await settle(tester, second);
+      }
+      await settle(tester);
+      expect(labelOf(tester, 'seat-1-name'), 'Berta');
+      expect(byKey('seat-1-waits'), findsNothing);
+      expect((table.drops, table.rejoins), (1, 1));
+      expect(berta.controller.session!.view.view.hand, isNotEmpty);
+      expect(tester.takeException(), isNull);
+      await end(tester);
+    });
+
+    testWidgets('E03-REQ-56: the player is back while the sheet is open: '
+        'the tap on a level changes nothing and throws '
+        'nothing', (tester) async {
+      final (berta, _) = await pumpHost(tester);
+      peripheral.reachable = false;
+      radio.breakConnection(berta.central);
+      await settle(tester);
+      await tap(tester, 'seat-1');
+      peripheral.reachable = true;
+      for (var i = 0; i < 20 && !berta.controller.linked; i++) {
+        await settle(tester, second);
+      }
+      await settle(tester);
+
+      await tap(tester, 'stand-in-1');
+
+      expect(tester.takeException(), isNull);
+      expect(labelOf(tester, 'seat-1-name'), 'Berta');
+      expect(byKey('seat-1-information'), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('E03-REQ-49, E03-REQ-33: the phone whose link broke says '
+        'so, and the line goes when the link is back', (tester) async {
+      final host = await hostOf(tester, 'host-1', 'Berta');
+      await pumpTables(tester);
+      await tap(tester, 'table-host-1');
+      host.controller.startMatch();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(byKey('table-no-link'), findsNothing);
+
+      host.peripheral.reachable = false;
+      radio.breakConnection(central);
+      await settle(tester);
+      expect(byKey('table-no-link'), findsOneWidget);
+
+      host.peripheral.reachable = true;
+      for (
+        var i = 0;
+        i < 20 &&
+            !host.controller.session!.view.holders.every(
+              (holder) => holder is! HumanHolder || !holder.waiting,
+            );
+        i++
+      ) {
+        await settle(tester, second);
+      }
+      await settle(tester);
+      expect(byKey('table-no-link'), findsNothing);
+      await end(tester);
+    });
+  });
+
+  group('E03-REQ-51 the way back to the table', () {
+    const berta = RejoinRecord(deviceId: 'host-1', name: 'Berta');
+
+    /// This phone joins the table of Berta, and its match starts.
+    Future<TablePhone> pumpJoined(WidgetTester tester) async {
+      final host = await hostOf(tester, 'host-1', 'Berta');
+      await pumpTables(tester);
+      await tap(tester, 'table-host-1');
+      host.controller.startMatch();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(MatchScreen), findsOneWidget);
+      return host;
+    }
+
+    testWidgets('E03-REQ-22: the app stops in a running match; the next '
+        'start offers the table, and "Back to the table" shows the match '
+        'with the old seat and the hand with no further '
+        'tap', (tester) async {
+      final host = await pumpJoined(tester);
+      final hand = tester
+          .widget<MatchScreen>(find.byType(MatchScreen))
+          .session
+          .view
+          .view
+          .hand;
+
+      await pumpApp(tester);
+      await settle(tester);
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna', waiting: true),
+      );
+      expect(byKey('rejoin-offer'), findsOneWidget);
+      expect(
+        find.text('You left Berta’s table while the match was running.'),
+        findsOneWidget,
+      );
+      expect(tester.widget(byKey('rejoin-back')), isA<FilledButton>());
+      expect(tester.widget(byKey('rejoin-no')), isA<OutlinedButton>());
+
+      await tap(tester, 'rejoin-back');
+      await tester.pumpAndSettle();
+      final screen = tester.widget<MatchScreen>(find.byType(MatchScreen));
+      expect(screen.session.seat, 1);
+      expect(screen.session.view.view.hand, hand);
+      expect(
+        host.controller.session!.view.holders[1],
+        const HumanHolder('Anna'),
+      );
+
+      // The host ends the table: the next start has nothing to offer.
+      await host.leaveOn(tester);
+      await pumpApp(tester);
+      await settle(tester);
+      expect(byKey('rejoin-offer'), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('a leave in the menu keeps the offer for the next start; '
+        '"No" ends it', (tester) async {
+      await pumpJoined(tester);
+      await leaveMatch(tester);
+      await tap(tester, 'leave-yes');
+      expect(byKey('new-match'), findsOneWidget);
+      expect(byKey('rejoin-offer'), findsNothing);
+
+      await pumpApp(tester);
+      await settle(tester);
+      await tap(tester, 'rejoin-no');
+      expect(byKey('rejoin-offer'), findsNothing);
+      expect(find.byType(TablesScreen), findsNothing);
+      expect(storage.values.containsKey(tableRejoinKey), isFalse);
+
+      await pumpApp(tester);
+      await settle(tester);
+      expect(byKey('rejoin-offer'), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('the table is gone: the list says that the phone looks for '
+        'it; "Back" and a new visit end the search', (tester) async {
+      await storeRejoin(storage, berta);
+      await hostOf(tester, 'host-2', 'Carl');
+      await pumpApp(tester);
+      await settle(tester);
+      await tap(tester, 'rejoin-back');
+      expect(textOf(tester, 'tables-rejoin'), 'Looking for Berta’s table …');
+      expect(byKey('table-host-2'), findsOneWidget);
+      expect(byKey('tables-none'), findsNothing);
+
+      await tap(tester, 'tables-back');
+      expect(find.byType(TablesScreen), findsNothing);
+      expect(byKey('rejoin-offer'), findsNothing);
+      await tap(tester, 'play-with-friends');
+      expect(byKey('tables-rejoin'), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('while the phone looks for the table, a tap on another '
+        'table and "Create a table" work and end the '
+        'search', (tester) async {
+      await storeRejoin(storage, berta);
+      await hostOf(tester, 'host-2', 'Carl');
+      for (final (step, seat) in [('table-host-2', 1), ('table-create', 0)]) {
+        await pumpApp(tester);
+        await settle(tester);
+        await tap(tester, 'rejoin-back');
+        await tap(tester, step);
+        expect(byKey('open-table'), findsOneWidget, reason: step);
+        expect(plate(tester, seat).$1, 'Anna');
+        await tap(tester, 'table-leave');
+        expect(byKey('tables-list'), findsOneWidget);
+        expect(byKey('tables-rejoin'), findsNothing, reason: step);
+      }
+      await end(tester);
+    });
+
+    testWidgets('the search is German on a German phone, and a record with '
+        'no name has its own texts', (tester) async {
+      await storeRejoin(storage, berta);
+      await pumpApp(tester, locale: const Locale('de'));
+      await settle(tester);
+      expect(find.text('Zurück zum Tisch?'), findsOneWidget);
+      expect(
+        find.text(
+          'Du hast den Tisch von Berta verlassen, während die Partie '
+          'lief.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Nein'), findsOneWidget);
+      await tap(tester, 'rejoin-back');
+      expect(
+        textOf(tester, 'tables-rejoin'),
+        'Der Tisch von Berta wird gesucht …',
+      );
+
+      await storeRejoin(
+        storage,
+        const RejoinRecord(deviceId: 'host-1', name: ''),
+      );
+      await pumpApp(tester);
+      await settle(tester);
+      expect(
+        find.text('You left a table while the match was running.'),
+        findsOneWidget,
+      );
+      await tap(tester, 'rejoin-back');
+      expect(textOf(tester, 'tables-rejoin'), 'Looking for your table …');
+      await end(tester);
+    });
+  });
+
   test('AD-6: the widgets of the table hold no table host, no table joiner '
       'and no link: the controller is the one place', () {
     final widgets = [
       for (final file in Directory('lib/table').listSync().whereType<File>())
         if (!file.path.endsWith('table_controller.dart')) file,
     ];
-    expect(widgets, hasLength(3));
+    expect(widgets, hasLength(4));
     for (final file in widgets) {
       final source = file.readAsStringSync();
       for (final name in [

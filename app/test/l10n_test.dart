@@ -194,6 +194,34 @@ void main() {
       });
     });
 
+    test('the texts of a player who drops and comes back (story 5 of E03): '
+        'German is not English, and each text shows what it is given', () {
+      for (final key in [
+        'seatWaits',
+        'seatBotFor',
+        'seatAway',
+        'seatStandInQuestion',
+        for (final key in textKeys(en))
+          if (key.startsWith('tableRejoin')) key,
+      ]) {
+        expect(de[key], isNot(en[key]), reason: key);
+      }
+      locales.forEach((locale, l10n) {
+        for (final text in [
+          l10n.seatBotFor('Anna'),
+          l10n.tableWaitsFor('Anna'),
+          l10n.tablePlayerWaits('Anna'),
+          l10n.tableGiveSeatQuestion('Anna'),
+          l10n.tableRejoinText('Anna'),
+          l10n.tableRejoinLooking('Anna'),
+        ]) {
+          expect(text, contains('Anna'), reason: '$locale');
+        }
+        expect(l10n.tableDrops(12, 34), matches(RegExp('12.*34')));
+        expect(l10n.tableSeatedAfter(56), contains('56'));
+      });
+    });
+
     test('seats, calls and ranks have texts', () {
       locales.forEach((locale, l10n) {
         expect({

@@ -4,15 +4,23 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu_app/app.dart';
+import 'package:tichu_app/bot_levels.dart';
 import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/match/card_face.dart';
 import 'package:tichu_app/match/match_screen.dart';
 import 'package:tichu_app/match/moments.dart';
 import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_app/storage.dart';
+import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
 import 'package:tichu_table/tichu_table.dart'
-    show TableClosed, TableClosedReason;
+    show
+        BotHolder,
+        HumanHolder,
+        SeatHolder,
+        TableClosed,
+        TableClosedReason,
+        TablePlayer;
 
 import 'support.dart';
 
@@ -1599,7 +1607,10 @@ void main() {
       final session = await pumpTableMatch(tester, playing);
       session.fail(lost);
       await tester.pump();
-      expect(textOf(tester, 'failure'), 'The link to the table was lost.');
+      expect(
+        textOf(tester, 'failure'),
+        'The link to the table was lost. The match has ended.',
+      );
       expect(find.textContaining('TableClosed'), findsNothing);
       expect(byKey('failure-home'), findsOneWidget);
     });
@@ -1622,7 +1633,8 @@ void main() {
       await tester.pump();
       expect(
         textOf(tester, 'failure'),
-        'Die Verbindung zum Tisch ist verloren gegangen.',
+        'Die Verbindung zum Tisch ist verloren gegangen. Die Partie ist '
+        'beendet.',
       );
     });
 
@@ -1703,6 +1715,8 @@ void main() {
     });
   });
 
+  tableGroups();
+
   group('leaving the match', () {
     testWidgets('the player leaves with no question, and the session is '
         'disposed (E01-REQ-38)', (tester) async {
@@ -1734,3 +1748,575 @@ void main() {
     });
   });
 }
+
+/// The match screen with a table (story 5 of E03).
+void tableGroups() {
+  const waits = [
+    HumanHolder('Berta'),
+    HumanHolder('Anna', waiting: true),
+    BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 2)),
+    BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 3)),
+  ];
+  const back = [HumanHolder('Berta'), HumanHolder('Anna'), ...tableBots];
+  const standIn = [
+    HumanHolder('Berta'),
+    BotHolder(
+      BotSpec(botId: 'heuristic', level: 1, seed: 1),
+      standInFor: 'Anna',
+    ),
+    ...tableBots,
+  ];
+  final others = seatView(hand: fullHand, turn: 1);
+  const result = RoundResult(
+    cardPoints: [35, 65],
+    callPoints: [0, 0],
+    doubleVictory: false,
+  );
+  SeatView roundEnd({List<bool> ready = const [false, false, true, true]}) =>
+      seatView(
+        phase: Phase.roundEnd,
+        cardCounts: [0, 0, 3, 0],
+        finishOrder: [1, 0, 3],
+        result: result,
+        totals: [35, 65],
+        readyForNextRound: ready,
+      );
+  final matchEnd = seatView(
+    phase: Phase.matchEnd,
+    cardCounts: [0, 0, 3, 0],
+    finishOrder: [1, 0, 3],
+    result: result,
+    totals: [1035, 65],
+  );
+
+  group('E03-REQ-49 a seat waits for its player', () {
+    testWidgets('the seat shows the name and "waits", until the player is '
+        'back; the place of a finished seat stays', (tester) async {
+      final session = await pumpTableMatch(
+        tester,
+        seatView(hand: fullHand, turn: 0, passes: [1]),
+        holders: waits,
+        table: FakeMatchTable(),
+      );
+      expect(labelOf(tester, 'seat-1-name'), 'Anna');
+      expect(textOf(tester, 'seat-1-waits'), 'waits');
+      // "waits" wins over "passes".
+      expect(byKey('passed-seat-1'), findsNothing);
+      expect(byKey('seat-2-waits'), findsNothing);
+      // The table waits for the player of this phone, not for Anna.
+      expect(byKey('table-waits-for'), findsNothing);
+
+      session.publish(
+        sessionView(
+          seatView(hand: fullHand, turn: 0, finishOrder: [1]),
+          holders: waits,
+        ),
+      );
+      await tester.pump();
+      expect(byKey('seat-1-waits'), findsNothing);
+      expect(byKey('seat-1-place'), findsOneWidget);
+
+      session.publish(sessionView(others, holders: back));
+      await tester.pump();
+      expect(byKey('seat-1-waits'), findsNothing);
+      expect(byKey('table-waits-for'), findsNothing);
+    });
+
+    final grand = seatView(
+      phase: Phase.grandTichu,
+      hand: '2j 5s 7p 9r Tj Qs Ap Dra',
+      cardCounts: [8, 8, 8, 8],
+      grandTichuDecided: [true, false, true, true],
+    );
+    final exchange = seatView(
+      phase: Phase.exchange,
+      hand: fullHand,
+      exchanged: [true, false, true, true],
+    );
+    for (final (what, view) in [
+      ('the turn', others),
+      (
+        'a trick with the turn',
+        seatView(hand: fullHand, turn: 1, trick: [trickPlay(3, '5s')]),
+      ),
+      ('a Grand Tichu answer', grand),
+      (
+        'a Grand Tichu answer of both',
+        seatView(
+          phase: Phase.grandTichu,
+          hand: '2j 5s 7p 9r Tj Qs Ap Dra',
+          cardCounts: [8, 8, 8, 8],
+          grandTichuDecided: [false, false, true, true],
+        ),
+      ),
+      ('an exchange', exchange),
+      ('an exchange of both', seatView(phase: Phase.exchange, hand: fullHand)),
+      ('a round result', roundEnd()),
+    ]) {
+      testWidgets('the table waits for $what of the seat: every phone reads '
+          'one line with the name, and the host player what to '
+          'tap', (tester) async {
+        final joiner = await pumpTableMatch(
+          tester,
+          view,
+          holders: waits,
+          table: FakeMatchTable(),
+        );
+        expect(textOf(tester, 'table-waits-for'), 'The table waits for Anna.');
+        expect(byKey('table-seat-bot-hint'), findsNothing);
+        expect(byKey('table-seat-bot'), findsNothing);
+        expect(find.text('Waiting for the other players'), findsNothing);
+        joiner.publish(sessionView(view, holders: back));
+        await tester.pump();
+        expect(byKey('table-waits-for'), findsNothing);
+
+        await pumpTableMatch(
+          tester,
+          view,
+          holders: waits,
+          table: FakeMatchTable(isHost: true),
+        );
+        expect(textOf(tester, 'table-waits-for'), 'The table waits for Anna.');
+        if (view.phase == Phase.roundEnd) {
+          // The result covers the seats.
+          expect(byKey('table-seat-bot'), findsOneWidget);
+        } else {
+          expect(
+            textOf(tester, 'table-seat-bot-hint'),
+            'Tap the name to seat a bot.',
+          );
+        }
+      });
+    }
+
+    testWidgets('the phone has no link: one line, until the link is back or '
+        'the table is lost', (tester) async {
+      final table = FakeMatchTable();
+      final session = await pumpTableMatch(
+        tester,
+        others,
+        holders: waits,
+        table: table,
+      );
+      expect(byKey('table-no-link'), findsNothing);
+      table
+        ..linked = false
+        ..changed();
+      await tester.pump();
+      expect(
+        textOf(tester, 'table-no-link'),
+        'No link to the table. The phone tries again.',
+      );
+      // One line at a time: this phone does not know who is away now.
+      expect(byKey('table-waits-for'), findsNothing);
+      table
+        ..linked = true
+        ..changed();
+      await tester.pump();
+      expect(byKey('table-no-link'), findsNothing);
+
+      table.linked = false;
+      session.fail(const TableClosed(TableClosedReason.lost));
+      await tester.pump();
+      expect(byKey('table-no-link'), findsNothing);
+      expect(byKey('failure'), findsOneWidget);
+    });
+
+    testWidgets('the phone has no link while a round result shows: the same '
+        'line', (tester) async {
+      await pumpTableMatch(
+        tester,
+        roundEnd(),
+        holders: waits,
+        table: FakeMatchTable(linked: false),
+      );
+      expect(byKey('table-no-link'), findsOneWidget);
+      expect(byKey('table-waits-for'), findsNothing);
+    });
+  });
+
+  group('E03-REQ-56 a stand-in bot', () {
+    testWidgets('the host player taps the waiting seat: the sheet names the '
+        'player and each level; a tap closes the sheet and seats the '
+        'bot', (tester) async {
+      final table = FakeMatchTable(isHost: true);
+      await pumpTableMatch(tester, others, holders: waits, table: table);
+      await tapButton(tester, 'seat-1');
+      final sheet = byKey('seat-1-information');
+      for (final text in [
+        'Anna',
+        'The seat waits for its player.',
+        'Random',
+        'Rules',
+        'Search',
+        'Search, strong',
+      ]) {
+        expect(
+          find.descendant(of: sheet, matching: find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
+      expect(find.byType(FilledButton), findsNothing);
+      expect(table.done, isEmpty);
+
+      await tapButton(tester, 'stand-in-2');
+      expect(sheet, findsNothing);
+      expect(table.done, [(1, appBotLevels[2])]);
+    });
+
+    testWidgets('a tap beside the sheet seats no bot', (tester) async {
+      final table = FakeMatchTable(isHost: true);
+      await pumpTableMatch(tester, others, holders: waits, table: table);
+      await tapButton(tester, 'seat-1');
+      await tester.tapAt(const Offset(20, 340));
+      await tester.pumpAndSettle();
+      expect(byKey('seat-1-information'), findsNothing);
+      expect(table.done, isEmpty);
+    });
+
+    testWidgets('a joiner gets the sheet with no button; so does the host '
+        'player for a seat that does not wait', (tester) async {
+      await pumpTableMatch(
+        tester,
+        others,
+        holders: waits,
+        table: FakeMatchTable(),
+      );
+      await tapButton(tester, 'seat-1');
+      expect(textOf(tester, 'seat-1-away'), 'The seat waits for its player.');
+      expect(byKey('stand-in-0'), findsNothing);
+
+      await pumpTableMatch(
+        tester,
+        others,
+        holders: back,
+        table: FakeMatchTable(isHost: true),
+      );
+      for (final seat in [1, 2]) {
+        await tapButton(tester, 'seat-$seat');
+        expect(byKey('seat-$seat-information'), findsOneWidget);
+        expect(byKey('seat-$seat-away'), findsNothing);
+        expect(byKey('stand-in-0'), findsNothing);
+        await tester.tapAt(const Offset(20, 340));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('while a round result covers the seats, the host player '
+        'reaches the sheet from the button "Seat a bot"', (tester) async {
+      final table = FakeMatchTable(isHost: true);
+      await pumpTableMatch(tester, roundEnd(), holders: waits, table: table);
+      expect(find.text('Seat a bot'), findsOneWidget);
+      await tapButton(tester, 'table-seat-bot');
+      await tapButton(tester, 'stand-in-1');
+      expect(table.done, [(1, appBotLevels[1])]);
+    });
+
+    testWidgets('E03-REQ-50: the seat of a stand-in bot shows "Bot for '
+        'Anna", and its sheet the level and the information '
+        '(INV-2)', (tester) async {
+      final session = await pumpTableMatch(
+        tester,
+        others,
+        holders: standIn,
+        table: FakeMatchTable(isHost: true),
+      );
+      expect(labelOf(tester, 'seat-1-name'), 'Bot for Anna, at turn');
+      expect(byKey('seat-1-waits'), findsNothing);
+      expect(byKey('table-waits-for'), findsNothing);
+      await tapButton(tester, 'seat-1');
+      final sheet = byKey('seat-1-information');
+      expect(
+        find.descendant(of: sheet, matching: find.text('Bot for Anna')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text(
+            'Bot, level Rules. It sees only what a player in this seat sees.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(20, 340));
+      await tester.pumpAndSettle();
+      session.publish(sessionView(others, holders: back));
+      await tester.pump();
+      expect(labelOf(tester, 'seat-1-name'), 'Anna, at turn');
+    });
+  });
+
+  group('E03-REQ-57 a player waits for a seat', () {
+    const carl = TablePlayer(id: 'c', name: 'Carl');
+    const dora = TablePlayer(id: 'd', name: 'Dora');
+
+    testWidgets('the round result of the host names the oldest player; the '
+        'sheet lists the bot seats with no stand-in, and a tap gives the '
+        'seat', (tester) async {
+      final table = FakeMatchTable(isHost: true);
+      await pumpTableMatch(tester, roundEnd(), holders: standIn, table: table);
+      expect(byKey('table-give-seat'), findsNothing);
+      table
+        ..waitingPlayers = [carl, dora]
+        ..changed();
+      await tester.pump();
+      expect(textOf(tester, 'table-player-waits'), 'Carl waits for a seat.');
+      expect(find.textContaining('Dora'), findsNothing);
+      expect(tester.widget(byKey('table-give-seat')), isA<OutlinedButton>());
+
+      await tapButton(tester, 'table-give-seat');
+      expect(textOf(tester, 'give-seat-title'), 'Which seat for Carl?');
+      expect(byKey('give-seat-0'), findsNothing);
+      expect(byKey('give-seat-1'), findsNothing);
+      expect(find.text('Partner: Rules'), findsOneWidget);
+      expect(find.text('Left: Rules'), findsOneWidget);
+      expect(table.done, isEmpty);
+      await tapButton(tester, 'give-seat-3');
+      expect(byKey('give-seat-sheet'), findsNothing);
+      expect(table.done, [('c', 3)]);
+    });
+
+    testWidgets('a tap beside the sheet gives no seat, and the sheet, which '
+        'asks, has no cross', (tester) async {
+      final table = FakeMatchTable(isHost: true, waitingPlayers: [carl]);
+      await pumpTableMatch(tester, roundEnd(), holders: back, table: table);
+      await tapButton(tester, 'table-give-seat');
+      expect(byKey('give-seat-sheet'), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsNothing);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(byKey('give-seat-sheet'), findsNothing);
+      expect(table.done, isEmpty);
+    });
+
+    testWidgets('no line and no button in the other phases', (tester) async {
+      for (final view in [others, matchEnd]) {
+        await pumpTableMatch(
+          tester,
+          view,
+          holders: back,
+          table: FakeMatchTable(isHost: true, waitingPlayers: [carl]),
+        );
+        expect(byKey('table-player-waits'), findsNothing);
+        expect(byKey('table-give-seat'), findsNothing);
+      }
+    });
+
+    testWidgets('no bot of the table is left: the line has no '
+        'button', (tester) async {
+      await pumpTableMatch(
+        tester,
+        roundEnd(),
+        holders: const [
+          HumanHolder('Berta'),
+          HumanHolder('Anna'),
+          HumanHolder('Emil'),
+          HumanHolder('Fritz'),
+        ],
+        table: FakeMatchTable(isHost: true, waitingPlayers: [carl]),
+      );
+      expect(byKey('table-player-waits'), findsOneWidget);
+      expect(byKey('table-give-seat'), findsNothing);
+    });
+  });
+
+  group('E03-REQ-53 the question before a leave', () {
+    for (final (host, title, yes) in [
+      (true, 'End the table for all players?', 'End the table'),
+      (false, 'Leave the table?', 'Leave'),
+    ]) {
+      testWidgets('${host ? 'host' : 'joiner'}: the menu, the back button '
+          'and "Home" of a round result ask; "Stay" changes nothing', (
+        tester,
+      ) async {
+        final session = await pumpTableMatch(
+          tester,
+          others,
+          holders: back,
+          table: FakeMatchTable(isHost: host),
+        );
+        Future<void> stay() async {
+          await tester.pumpAndSettle();
+          expect(find.text(title), findsOneWidget);
+          expect(
+            find.textContaining('You can come back'),
+            host ? findsNothing : findsOneWidget,
+          );
+          // "Stay" is the one filled button of the sheet.
+          expect(
+            find.descendant(
+              of: byKey('leave-question'),
+              matching: find.byType(FilledButton),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.widget(byKey('leave-stay')), isA<FilledButton>());
+          await tapButton(tester, 'leave-stay');
+          expect(byKey('leave-question'), findsNothing);
+          expect(find.byType(MatchScreen), findsOneWidget);
+          expect(session.disposed, isFalse);
+        }
+
+        await leaveMatch(tester);
+        await stay();
+        await tester.binding.handlePopRoute();
+        await stay();
+        session.publish(sessionView(roundEnd(), holders: back));
+        await tester.pumpAndSettle();
+        await tester.tap(byKey('back-home'));
+        await stay();
+
+        await tester.tap(byKey('back-home'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: byKey('leave-yes'), matching: find.text(yes)),
+          findsOneWidget,
+        );
+        await tapButton(tester, 'leave-yes');
+        expect(find.byType(MatchScreen), findsNothing);
+        expect(session.disposed, isTrue);
+      });
+    }
+
+    testWidgets('no question at the match result and at a table that is '
+        'closed or has failed, also with the back button', (tester) async {
+      for (final host in [true, false]) {
+        await pumpTableMatch(
+          tester,
+          matchEnd,
+          holders: back,
+          table: FakeMatchTable(isHost: host),
+        );
+        await tapButton(tester, 'back-home');
+        expect(byKey('home'), findsOneWidget);
+        expect(byKey('leave-question'), findsNothing);
+      }
+      for (final failure in [
+        const TableClosed(TableClosedReason.endedByHost),
+        const FormatException('a bad snapshot'),
+      ]) {
+        final session = await pumpTableMatch(
+          tester,
+          others,
+          holders: back,
+          table: FakeMatchTable(),
+        );
+        session.fail(failure);
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(byKey('leave-question'), findsNothing);
+        expect(find.byType(MatchScreen), findsNothing);
+      }
+    });
+  });
+
+  group('E03-REQ-54, OKR-6 the counts on the match result', () {
+    testWidgets('the host reads the drops and the rejoins, also 0 and 0, and '
+        'the seconds rounded up', (tester) async {
+      await pumpTableMatch(
+        tester,
+        matchEnd,
+        holders: back,
+        table: FakeMatchTable(isHost: true),
+      );
+      expect(textOf(tester, 'table-drops'), 'Drops: 0, rejoins: 0');
+      expect(byKey('table-seated-after'), findsNothing);
+
+      for (final (time, seconds) in [
+        (const Duration(seconds: 38), 38),
+        (const Duration(milliseconds: 37001), 38),
+      ]) {
+        await pumpTableMatch(
+          tester,
+          matchEnd,
+          holders: back,
+          table: FakeMatchTable(
+            isHost: true,
+            drops: 2,
+            rejoins: 1,
+            seatedAfter: time,
+          ),
+        );
+        expect(textOf(tester, 'table-drops'), 'Drops: 2, rejoins: 1');
+        expect(
+          textOf(tester, 'table-seated-after'),
+          'Table full after $seconds s',
+        );
+      }
+    });
+
+    testWidgets('no such line on a joiner, at a round result and in a solo '
+        'match', (tester) async {
+      for (final (view, table) in [
+        (matchEnd, FakeMatchTable()),
+        (roundEnd(), FakeMatchTable(isHost: true)),
+        (matchEnd, null),
+      ]) {
+        await pumpTableMatch(tester, view, holders: back, table: table);
+        expect(byKey('table-drops'), findsNothing);
+        expect(byKey('table-seated-after'), findsNothing);
+      }
+    });
+  });
+
+  testWidgets('INV-7: the match screen of a table is German on a German '
+      'phone', (tester) async {
+    const de = Locale('de');
+    final table = FakeMatchTable(isHost: true);
+    final session = await pumpTableMatch(
+      tester,
+      others,
+      holders: waits,
+      table: table,
+      locale: de,
+    );
+    expect(textOf(tester, 'seat-1-waits'), 'wartet');
+    expect(textOf(tester, 'table-waits-for'), 'Der Tisch wartet auf Anna.');
+    expect(
+      textOf(tester, 'table-seat-bot-hint'),
+      'Tippe auf den Namen, um einen Bot zu setzen.',
+    );
+    await tapButton(tester, 'seat-1');
+    expect(
+      textOf(tester, 'seat-1-away'),
+      'Der Platz wartet auf seinen Spieler.',
+    );
+    expect(find.text('Suche, stark'), findsOneWidget);
+    await tapButton(tester, 'stand-in-0');
+    session.publish(sessionView(others, holders: standIn));
+    await tester.pump();
+    expect(labelOf(tester, 'seat-1-name'), 'Bot für Anna, am Zug');
+    await leaveMatch(tester);
+    expect(find.text('Den Tisch für alle beenden?'), findsOneWidget);
+    expect(find.text('Tisch beenden'), findsOneWidget);
+    await tester.tap(find.text('Bleiben'));
+    await tester.pumpAndSettle();
+    table.waitingPlayers = [const TablePlayer(id: 'c', name: 'Carl')];
+    session.publish(sessionView(roundEnd(), holders: waits));
+    await tester.pumpAndSettle();
+    expect(find.text('Bot setzen'), findsOneWidget);
+    expect(
+      textOf(tester, 'table-player-waits'),
+      'Carl wartet auf einen Platz.',
+    );
+    await tester.tap(find.text('Platz geben'));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, 'give-seat-title'), 'Welcher Platz für Carl?');
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    table.seatedAfter = const Duration(seconds: 38);
+    session.publish(sessionView(matchEnd, holders: back));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, 'table-drops'), 'Abbrüche: 0, zurückgekehrt: 0');
+    expect(textOf(tester, 'table-seated-after'), 'Tisch voll nach 38 s');
+  });
+}
+
+/// The bots of a table at the seats 2 and 3.
+const List<SeatHolder> tableBots = [
+  BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 2)),
+  BotHolder(BotSpec(botId: 'heuristic', level: 1, seed: 3)),
+];

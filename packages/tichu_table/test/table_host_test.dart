@@ -2127,6 +2127,239 @@ void main() {
     });
   });
 
+  group('story 5: the counts of the host', () {
+    test('E03-REQ-54: a new table has no drop and no rejoin, and a joiner '
+        'that leaves the open table is no drop', () async {
+      expect((table.host.drops, table.host.rejoins), (0, 0));
+      final a = await table.join('a');
+      await a.link.close();
+      await settle();
+      await table.join('b');
+      table.start();
+      await settle();
+
+      expect((table.host.drops, table.host.rejoins), (0, 0));
+      expect(table.lines('the link to its player ended'), isEmpty);
+    });
+
+    test('E03-REQ-54: each drop and each rejoin of a running match counts '
+        'one time: 2 drops and 1 rejoin', () async {
+      final a = await table.join('a');
+      final b = await table.join('b');
+      table.start();
+      await settle();
+
+      await a.link.close();
+      await settle();
+      expect((table.host.drops, table.host.rejoins), (1, 0));
+
+      final a2 = Peer(table.link, 'new phone of a');
+      await settle();
+      a2.say(const Hello(playerId: 'p-a', playerName: 'A'));
+      await settle();
+      expect((table.host.drops, table.host.rejoins), (1, 1));
+
+      await b.link.close();
+      await settle();
+      expect((table.host.drops, table.host.rejoins), (2, 1));
+      // The numbers are those of the log lines of E03-REQ-29.
+      expect(table.lines('the link to its player ended'), hasLength(2));
+      expect(table.lines('its player is back'), hasLength(1));
+    });
+
+    test('E03-REQ-54: a player that comes on a new link while the host '
+        'still holds the old one counts as a drop and a rejoin: drops less '
+        'rejoins is the number of seats with no link', () async {
+      await table.join('a');
+      table.start();
+      await settle();
+
+      final a2 = Peer(table.link, 'new phone of a');
+      await settle();
+      a2.say(const Hello(playerId: 'p-a', playerName: 'A'));
+      await settle();
+
+      expect((table.host.drops, table.host.rejoins), (1, 1));
+      // The end of the old link changes no count.
+      expect(table.lines('the link to its player ended'), isEmpty);
+    });
+
+    test('E03-REQ-54: a link that ends after the end of the match is no '
+        'drop, and a hello after it is no rejoin', () async {
+      final a = await table.join('a');
+      table.start(targetPoints: 50);
+      await table.playUntil([0, 1], (_) => false);
+      expect(table.host.snapshot!.state.phase, Phase.matchEnd);
+
+      await a.link.close();
+      await settle();
+      final a2 = Peer(table.link, 'new phone of a');
+      await settle();
+      a2.say(const Hello(playerId: 'p-a', playerName: 'A'));
+      await settle();
+
+      expect((table.host.drops, table.host.rejoins), (0, 0));
+      expect(a2.messages.last, isA<SnapshotMessage>());
+    });
+
+    test('E03-REQ-54: the link of a waiting player that ends is no '
+        'drop', () async {
+      await table.join('a');
+      table.start();
+      await settle();
+      final x = await table.join('x');
+      expect(table.host.waitingPlayers, [playerOf('x')]);
+
+      await x.link.close();
+      await settle();
+
+      expect(table.host.waitingPlayers, isEmpty);
+      expect((table.host.drops, table.host.rejoins), (0, 0));
+    });
+
+    group('OKR-6 the time to 4 seated players', () {
+      late DateTime now;
+      late OpenTable timed;
+
+      setUp(() {
+        now = DateTime.utc(2026, 12, 24, 10, 0, 0);
+        timed = OpenTable(clock: () => now);
+        addTearDown(() => timed.host.close());
+      });
+
+      void pass(Duration time) => now = now.add(time);
+
+      test('3 joiners are seated 38 s after the table opened: the time is '
+          '38 s, before and after the start', () async {
+        expect(timed.host.seatedAfter, isNull);
+        pass(const Duration(seconds: 12));
+        await timed.join('a');
+        pass(const Duration(seconds: 20));
+        await timed.join('b');
+        expect(timed.host.seatedAfter, isNull);
+        pass(const Duration(seconds: 6));
+        await timed.join('c');
+        expect(timed.host.seatedAfter, const Duration(seconds: 38));
+
+        pass(const Duration(seconds: 30));
+        timed.start();
+        await settle();
+        expect(timed.host.seatedAfter, const Duration(seconds: 38));
+      });
+
+      test('a table that starts with a bot has no such time', () async {
+        pass(const Duration(seconds: 5));
+        await timed.join('a');
+        await timed.join('b');
+        pass(const Duration(seconds: 5));
+        timed.start();
+        await settle();
+
+        expect(timed.host.seatedAfter, isNull);
+      });
+
+      test('the first moment with 4 players counts: a player who leaves '
+          'and comes back later changes nothing', () async {
+        pass(const Duration(seconds: 9));
+        await timed.join('a');
+        await timed.join('b');
+        final c = await timed.join('c');
+        pass(const Duration(seconds: 9));
+        await c.link.close();
+        await settle();
+        pass(const Duration(seconds: 9));
+        await timed.join('d');
+
+        expect(timed.host.seatedAfter, const Duration(seconds: 9));
+        timed.start();
+        expect(timed.host.seatedAfter, const Duration(seconds: 9));
+      });
+
+      test('4 players were seated, one left, and the match starts with a '
+          'bot in that seat: no time', () async {
+        pass(const Duration(seconds: 9));
+        await timed.join('a');
+        await timed.join('b');
+        final c = await timed.join('c');
+        expect(timed.host.seatedAfter, const Duration(seconds: 9));
+        await c.link.close();
+        await settle();
+        timed.start();
+        await settle();
+
+        expect(timed.host.seatedAfter, isNull);
+      });
+
+      test('a player who gets the seat of a bot between rounds makes no '
+          'time: the 4 players were not seated before the start', () async {
+        await timed.join('a');
+        await timed.join('b');
+        timed.start();
+        await settle();
+        await timed.join('x');
+        await timed.playUntil([
+          0,
+          1,
+          2,
+        ], (state) => state.phase == Phase.roundEnd);
+        pass(const Duration(seconds: 50));
+        timed.host.seatWaitingPlayer('p-x', 3);
+        await settle();
+
+        expect(timed.host.seating.emptySeats, isEmpty);
+        expect(timed.host.seatedAfter, isNull);
+      });
+    });
+
+    test('E03-REQ-57: the match ends with its result while 2 players wait '
+        'for a seat: each of them gets the message that the table has '
+        'ended, its link ends, and the listeners are called; the seated '
+        'joiner keeps its link and the result', () async {
+      final a = await table.join('a');
+      table.start(targetPoints: 50);
+      await settle();
+      final x = await table.join('x');
+      final y = await table.join('y');
+      expect(table.host.waitingPlayers, [playerOf('x'), playerOf('y')]);
+      var changes = 0;
+      table.host.addListener(() => changes++);
+
+      await table.playUntil([0, 1], (_) => false);
+      await settle();
+
+      expect(table.host.snapshot!.state.phase, Phase.matchEnd);
+      expect(table.host.waitingPlayers, isEmpty);
+      expect(changes, 1);
+      for (final peer in [x, y]) {
+        expect(peer.messages.last, const TableEnded(), reason: peer.id);
+        expect(peer.connected, isFalse, reason: peer.id);
+      }
+      expect(a.connected, isTrue);
+      expect(a.messages.whereType<TableEnded>(), isEmpty);
+      expect(a.snapshots.last.state.phase, Phase.matchEnd);
+      // The table is closed one time for the seated joiner.
+      await table.host.close();
+      await settle();
+      expect(a.messages.whereType<TableEnded>(), hasLength(1));
+      expect(x.messages.whereType<TableEnded>(), hasLength(1));
+    });
+
+    test('a match that ends with no waiting player calls no listener and '
+        'sends no message', () async {
+      final a = await table.join('a');
+      table.start(targetPoints: 50);
+      await settle();
+      var changes = 0;
+      table.host.addListener(() => changes++);
+
+      await table.playUntil([0, 1], (_) => false);
+      await settle();
+
+      expect(changes, 0);
+      expect(a.messages.whereType<TableEnded>(), isEmpty);
+    });
+  });
+
   group('close', () {
     test('close ends the session and the link of every joiner', () async {
       final a = await table.join('a');

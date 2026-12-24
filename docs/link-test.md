@@ -139,6 +139,30 @@ No pass mark. The logs show what happened.
 
 As H3, with 3 joiners.
 
+## Match test: drops, and 5 matches with 4 phones
+
+This test uses the real match screens, not the link test: "Play with friends" ("Mit Freunden spielen") on the home screen. It has run on the fake radio only. Do H1 to H4 first; if they fail, this test fails too.
+
+### Drop and return, 3 phones or more
+
+1. Phone A: tap "Play with friends", then "Create a table". The other phones join it. Tap "Start match" on phone A.
+2. Phone B: turn Bluetooth off. Expected: phone B says "No link to the table. The phone tries again." On the other phones the seat of phone B says "waits", and when its turn comes the table says "The table waits for ...".
+3. Phone A: tap the seat of phone B and choose a bot. Expected: the seat says "Bot for ..." and the match goes on.
+4. Phone B: turn Bluetooth on within 60 s of step 2. Expected: phone B has its seat and its hand again.
+5. Phone B: close the app fully, open it again, and tap "Back to the table". Expected: the match shows again with no further tap.
+6. One more phone, if you have it: join the table while the match runs. Expected: at the end of the round, phone A shows "... waits for a seat." with the button "Give a seat".
+
+If a step goes another way, write down the step, the phones and what each screen said.
+
+### 5 matches with 4 phones
+
+1. 4 players sit down with 4 phones. One taps "Create a table", 3 join, and the match starts with no bot.
+2. Play the match to the end.
+3. Before you tap "Home", note the 2 lines at the match result of the host: "Drops: ..., rejoins: ..." and "Table full after ... s" (the time from "Create a table" until 4 players were seated). A screenshot is enough. The host should have typed a player name before, because the name sheet is not part of the time.
+4. Repeat until 5 matches are played, if you can with another host each time.
+
+Paste the notes of the 5 matches into the project thread, with the model and the system version of each phone. For a match that did not finish, say what the phones showed.
+
 ## What to paste into the project thread
 
 After each test, copy the log on every phone and paste each log into the thread. Add:
