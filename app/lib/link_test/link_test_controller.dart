@@ -632,7 +632,7 @@ class LinkTestController extends ChangeNotifier {
   /// The player of this phone: the player id of the app, see [playerId],
   /// and the name of the link test.
   Future<({String id, String name})> _player() async {
-    final id = await playerId(_storage);
+    final id = await playerId(_storage, log: _log);
     return (id: id, name: 'Phone ${id.substring(0, 4)}');
   }
 

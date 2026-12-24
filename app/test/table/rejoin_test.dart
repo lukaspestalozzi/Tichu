@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_app/table/rejoin.dart';
 
+import '../support.dart' show playerText;
+
 void main() {
   const record = RejoinRecord(deviceId: 'host-1', name: 'Berta');
 
@@ -115,15 +117,16 @@ void main() {
     unreadable.forEach((what, stored) {
       test('AD-8: a stored value with $what is no record: it is deleted, '
           'with a log line', () async {
+        final player = playerText('aaaa000000000000', 'Anna');
         final storage = MemoryStorage({
           tableRejoinKey: stored,
-          playerNameKey: 'Anna',
+          playerRecordKey: player,
         });
         final log = <String>[];
 
         expect(await readRejoin(storage, log: log.add), isNull);
 
-        expect(storage.values, {playerNameKey: 'Anna'});
+        expect(storage.values, {playerRecordKey: player});
         expect(log, hasLength(1));
         expect(log.single, contains('rejoin'));
         // The next start has nothing to read and nothing to say.

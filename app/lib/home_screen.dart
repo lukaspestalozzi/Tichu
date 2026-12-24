@@ -16,7 +16,7 @@ import 'match/card_face.dart';
 import 'match/match_screen.dart';
 import 'match/texts.dart';
 import 'saved_match.dart';
-import 'solo.dart';
+import 'settings.dart';
 import 'storage.dart';
 import 'table/rejoin.dart';
 
@@ -30,8 +30,13 @@ import 'table/rejoin.dart';
 ///
 /// "New match" leads to the level screen, where the player chooses a bot
 /// level for each bot seat (E02-REQ-07). The game session is made at
-/// "Start match" there, so a saved match stays until then. The state of
-/// this screen remembers the chosen levels while the app runs.
+/// "Start match" there, so a saved match stays until then. "Start match"
+/// also stores the choices of the level screen in the settings, and the next
+/// "New match" shows them, also after a restart of the app (E04-REQ-01,
+/// E04-REQ-02).
+///
+/// A tap before the app has read what it stored waits for the read: the
+/// screens never open with other values in place of the stored ones.
 ///
 /// An app with Bluetooth has the entry "Play with friends" under "New
 /// match": it leads to the Bluetooth tables nearby (E03-REQ-42). The saved
@@ -45,6 +50,7 @@ class HomeScreen extends StatefulWidget {
     required this.newSession,
     required this.resumeSession,
     required this.savedMatch,
+    required this.settings,
     required this.storage,
     this.botLevels = appBotLevels,
     this.tables,
@@ -79,25 +85,31 @@ class HomeScreen extends StatefulWidget {
   /// when the player comes back from a match that has not ended.
   final SavedMatchStore savedMatch;
 
+  /// The settings: the match choices of the level screen.
+  final SettingsStore settings;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  /// The level of each bot seat in the order of [botSeatPlaces]: the choice
-  /// of the last "Start match", and "Rules" for every seat before the
-  /// first one. The app does not store it (E04 adds the settings).
-  List<BotLevel> _chosenLevels = List.filled(
-    botSeatPlaces.length,
-    defaultBotLevel,
-  );
+  /// True while a tap waits for the storage.
+  bool _waiting = false;
 
-  /// The levels of the level screen, with the limits of the last "Start
-  /// match" (E02-REQ-22), kept in the same way.
-  late List<BotLevel> _levels = widget.botLevels;
-
-  /// The target points of the last "Start match", kept in the same way.
-  int _targetPoints = soloTargetPoints;
+  /// Opens a screen with [open] when [reads] are done. A second tap while
+  /// the first one waits does nothing.
+  Future<void> _openAfter(
+    List<Future<void>> reads,
+    void Function() open,
+  ) async {
+    if (_waiting) return;
+    _waiting = true;
+    await Future.wait(reads);
+    _waiting = false;
+    // The player can have gone to another screen in the meantime, for
+    // example with "Continue".
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) open();
+  }
 
   @override
   void initState() {
@@ -118,8 +130,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (record == null || !mounted) return;
-    // The player was faster than the storage and is on another screen.
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    // The player was faster than the storage and is on another screen, or
+    // on the way to one.
+    if (_waiting || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final name = record.name;
     final back = await showPaper<bool>(context, (context) {
       final l10n = AppLocalizations.of(context);
@@ -164,14 +177,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Opens "Play with friends", with the limits of the last "Start match".
+  /// Opens "Play with friends", with the limits of the last "Start match"
+  /// (E04-REQ-04).
   void _openTables([RejoinRecord? rejoin]) {
     final tables = widget.tables;
     if (tables == null) return;
+    final store = widget.settings;
+    if (!store.loaded) {
+      unawaited(_openAfter([store.ready], () => _openTables(rejoin)));
+      return;
+    }
+    final levels = store.settings.levelsFrom(widget.botLevels);
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (context) => tables(context, _levels, rejoin),
+          builder: (context) => tables(context, levels, rejoin),
         ),
       ),
     );
@@ -212,11 +232,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _newMatch() async {
     final store = widget.savedMatch;
-    // A tap before the end of the read at the start: the app must know
-    // whether a saved match exists.
-    if (!store.loaded) {
-      await store.ready;
-      if (!mounted) return;
+    final settingsStore = widget.settings;
+    // A tap before the end of the reads at the start: the app must know
+    // whether a saved match exists, and the stored match choices.
+    if (!store.loaded || !settingsStore.loaded) {
+      return _openAfter([store.ready, settingsStore.ready], _newMatch);
     }
     if (store.snapshot != null) {
       final replace = await _askReplace();
@@ -224,19 +244,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // The level screen makes no session: a saved match stays until the
     // player starts the new match there.
+    final settings = settingsStore.settings;
+    final levels = settings.levelsFrom(widget.botLevels);
     final chosen = await Navigator.of(context).push(
       MaterialPageRoute<LevelChoice>(
         builder: (context) => LevelScreen(
-          levels: _levels,
-          initial: _chosenLevels,
-          targetPoints: _targetPoints,
+          levels: levels,
+          initial: settings.seatsFrom(levels),
+          targetPoints: settings.targetPoints,
         ),
       ),
     );
     if (chosen == null || !mounted) return;
-    _chosenLevels = chosen.levels;
-    _levels = chosen.offered;
-    _targetPoints = chosen.targetPoints;
+    // E04-REQ-01. The match does not wait for the storage.
+    settingsStore.save(
+      settingsStore.settings.withMatchChoices(
+        seats: chosen.levels,
+        offered: chosen.offered,
+        targetPoints: chosen.targetPoints,
+      ),
+    );
     // The player has seat 0, so the place of a bot seat on the screen is
     // its seat number. The first snapshot of the new match takes the place
     // of the saved match.

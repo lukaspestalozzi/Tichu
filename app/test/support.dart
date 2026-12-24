@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -588,3 +589,62 @@ Future<void> loadPhoneFont() async {
 }
 
 Finder byKey(String key) => find.byKey(Key(key));
+
+/// The stored text of a player record with the player [id] and [name].
+String playerText(String id, [String? name]) =>
+    jsonEncode({'schema': 1, 'id': id, 'name': name});
+
+/// The player id and the player name in the player record of [storage], or
+/// null when it has no record.
+({String id, String? name})? storedPlayer(MemoryStorage storage) {
+  final text = storage.values[playerRecordKey];
+  if (text == null) return null;
+  final record = jsonDecode(text) as Map<String, dynamic>;
+  expect(record['schema'], 1);
+  return (id: record['id'] as String, name: record['name'] as String?);
+}
+
+/// A storage in memory whose calls a test can stop or make fail.
+class TestStorage implements AppStorage {
+  TestStorage([Map<String, String> values = const {}])
+    : inner = MemoryStorage(values);
+
+  final MemoryStorage inner;
+
+  /// The calls that fail: "read", "write", "delete", or a key of the
+  /// storage for every call with that key.
+  final failing = <String>{};
+
+  /// The answer to a call waits until its gate completes. The names are
+  /// those of [failing].
+  final gates = <String, Completer<void>>{};
+
+  /// The calls that the storage has got, oldest first.
+  final calls = <String>[];
+
+  Future<void> _call(String name, String key) async {
+    calls.add(name);
+    if (gates[name] ?? gates[key] case final gate?) await gate.future;
+    if (failing.contains(name) || failing.contains(key)) {
+      throw StateError('the storage failed');
+    }
+  }
+
+  @override
+  Future<String?> read(String key) async {
+    await _call('read', key);
+    return inner.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    await _call('write', key);
+    return inner.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    await _call('delete', key);
+    return inner.delete(key);
+  }
+}

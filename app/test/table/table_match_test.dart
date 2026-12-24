@@ -154,8 +154,7 @@ void main() {
   void expectSavedMatchUntouched(WidgetTester tester, AppPhone phone) {
     expect(phone.storage.values[savedSoloMatchKey], saved);
     expect(phone.storage.values.keys.toSet(), {
-      playerIdKey,
-      playerNameKey,
+      playerRecordKey,
       savedSoloMatchKey,
     });
     expect(phone.at('continue-match'), findsOneWidget);

@@ -15,6 +15,7 @@ import 'package:tichu_table/tichu_table.dart';
 
 import '../ble/fake_ble.dart';
 import '../ble/fake_time.dart';
+import '../support.dart' show playerText, storedPlayer;
 import 'table_support.dart';
 
 void main() {
@@ -187,7 +188,7 @@ void main() {
       expect(anna.controller.setName('  Anna '), isTrue);
       expect(anna.controller.name, 'Anna');
       await pumpEventQueue();
-      expect(anna.storage.values[playerNameKey], 'Anna');
+      expect(storedPlayer(anna.storage)?.name, 'Anna');
 
       await anna.create();
       expect(anna.names, ['Anna', null, null, null]);
@@ -201,7 +202,7 @@ void main() {
       expect(anna.controller.setName('abcdefghijklmnopq'), isFalse);
       expect(anna.controller.name, isNull);
       await pumpEventQueue();
-      expect(anna.storage.values.containsKey(playerNameKey), isFalse);
+      expect(storedPlayer(anna.storage)?.name, isNull);
     });
 
     test('a stored name is used, also after a restart of the app; a stored '
@@ -226,7 +227,10 @@ void main() {
 
       for (final stored in ['', '  ', 'abcdefghijklmnopq']) {
         final bad = phone('phone-${stored.length}');
-        bad.storage.values[playerNameKey] = stored;
+        bad.storage.values[playerRecordKey] = playerText(
+          storedPlayer(bad.storage)!.id,
+          stored,
+        );
         await bad.open();
         expect(bad.controller.name, isNull, reason: '"$stored"');
       }
@@ -575,11 +579,7 @@ void main() {
 
       expect(host.storage.values[savedSoloMatchKey], 'the saved match');
       expect(anna.storage.values[savedSoloMatchKey], 'another saved match');
-      expect(host.storage.values.keys, {
-        savedSoloMatchKey,
-        playerIdKey,
-        playerNameKey,
-      });
+      expect(host.storage.values.keys, {savedSoloMatchKey, playerRecordKey});
     });
   });
 
@@ -1330,7 +1330,7 @@ void main() {
       await pumpEventQueue();
 
       expect(await readRejoin(anna.storage), berta);
-      expect(host.storage.values.keys, {playerIdKey, playerNameKey});
+      expect(host.storage.values.keys, {playerRecordKey});
     });
 
     test('the record stays when the joiner leaves the running match, and '
@@ -1367,7 +1367,7 @@ void main() {
 
       expect(anna.controller.session!.failure, isA<TableClosed>());
       expect(await readRejoin(anna.storage), isNull);
-      expect(anna.storage.values.keys, {playerIdKey, playerNameKey});
+      expect(anna.storage.values.keys, {playerRecordKey});
     });
 
     test('the record is deleted when the host closes the table', () async {
@@ -1434,7 +1434,7 @@ void main() {
       expect(controller.stage, TableStage.match);
       expect(controller.session!.failure, isNull);
       expect(log.where((line) => line.contains('rejoin')), hasLength(1));
-      expect(storage.inner.values.keys, {playerIdKey, playerNameKey});
+      expect(storage.inner.values.keys, {playerRecordKey});
       // The delete fails too: a log line.
       await host.controller.close();
       await pumpEventQueue();

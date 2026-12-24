@@ -4,14 +4,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// text of a table snapshot (AD-8).
 const String savedSoloMatchKey = 'solo_match';
 
-/// The key of the player id in the storage: a random text that the app
-/// makes one time. A table host knows a player that comes back by it
-/// (E03-REQ-22).
-const String playerIdKey = 'player_id';
+/// The key of the settings in the storage: the match choices of the last
+/// "Start match", the language and the switch of the memory helper
+/// (E04-REQ-01). The value is JSON with a schema version, see
+/// `settings.dart`.
+const String settingsKey = 'settings';
 
-/// The key of the name of the player in the storage: the name that the
-/// player chose at the first table (E03-REQ-39).
-const String playerNameKey = 'player_name';
+/// The key of the player record in the storage: the player id and the
+/// player name of this phone (E04-REQ-05). The value is JSON with a schema
+/// version, see `player.dart`.
+const String playerRecordKey = 'player';
 
 /// The key of the record for the rejoin offer in the storage: the table
 /// whose running match this phone has joined (E03-REQ-51). The value is

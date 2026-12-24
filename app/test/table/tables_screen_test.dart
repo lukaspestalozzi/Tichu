@@ -258,7 +258,7 @@ void main() {
 
       await tap(tester, 'name-confirm');
       expect(byKey('name-sheet'), findsNothing);
-      expect(storage.values[playerNameKey], 'Anna');
+      expect(storedPlayer(storage)?.name, 'Anna');
       expect(byKey('open-table'), findsOneWidget);
       expect(plate(tester, 0), ('Anna', 'you'));
       expect(peripheral.advertising!.name, 'Anna');
@@ -275,7 +275,7 @@ void main() {
         'abcdefghijklmnop',
       );
       await tap(tester, 'name-confirm');
-      expect(storage.values[playerNameKey], 'abcdefghijklmnop');
+      expect(storedPlayer(storage)?.name, 'abcdefghijklmnop');
       expect(plate(tester, 0).$1, 'abcdefghijklmnop');
       await end(tester);
     });
@@ -310,7 +310,7 @@ void main() {
       expect(byKey('name-sheet'), findsNothing);
       expect(byKey('tables-list'), findsOneWidget);
       expect(byKey('open-table'), findsNothing);
-      expect(storage.values.containsKey(playerNameKey), isFalse);
+      expect(storedPlayer(storage)?.name, isNull);
       expect(peripheral.advertising, isNull);
       expect(screenOn, isEmpty);
       // The next tap asks again.
@@ -338,7 +338,7 @@ void main() {
       await tester.enterText(byKey('name-field'), 'Anna');
       await tester.pump();
       await tap(tester, 'name-confirm');
-      expect(storage.values[playerNameKey], 'Anna');
+      expect(storedPlayer(storage)?.name, 'Anna');
       expect(byKey('open-table'), findsOneWidget);
       expect(host.names, ['Berta', 'Anna', null, null]);
       await end(tester);

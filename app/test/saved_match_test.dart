@@ -43,6 +43,9 @@ class RecordingStorage implements AppStorage {
 
   @override
   Future<void> write(String key, String value) {
+    // The settings of a "Start match" are no saved match: stored, and not
+    // recorded.
+    if (key == settingsKey) return _inner.write(key, value);
     expect(key, savedSoloMatchKey);
     final json = jsonDecode(value) as Map<String, dynamic>;
     operations.add('write ${json['stateVersion']}');
@@ -51,6 +54,7 @@ class RecordingStorage implements AppStorage {
 
   @override
   Future<void> delete(String key) {
+    if (key == settingsKey) return _inner.delete(key);
     expect(key, savedSoloMatchKey);
     operations.add('delete');
     return _inner.delete(key);
@@ -1126,14 +1130,14 @@ void main() {
     var preferences = await SharedPreferences.getInstance();
     expect(preferences.containsKey(savedSoloMatchKey), isFalse);
 
-    // A new match is saved under the one key.
+    // A new match is saved under its key, beside the settings of its start.
     await tester.tap(byKey('new-match'));
     await tester.pumpAndSettle();
     await startMatch(tester);
     final saved = preferences.getString(savedSoloMatchKey);
     expect(saved, isNotNull);
     expect(TableSnapshot.fromJson(jsonDecode(saved!)).stateVersion, 3);
-    expect(preferences.getKeys(), {savedSoloMatchKey});
+    expect(preferences.getKeys(), {savedSoloMatchKey, settingsKey});
     await tester.pumpWidget(const SizedBox());
 
     // The next start offers "Continue" for it.

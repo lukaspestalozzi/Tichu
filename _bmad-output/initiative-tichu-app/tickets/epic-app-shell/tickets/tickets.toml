@@ -1,0 +1,47 @@
+# The stories of E04 in build order. `id` is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The app remembers the match choices and the player after a restart"
+description = "The app stores the bot levels, the limits and the target points of the last solo match, and shows them on \"Who sits where?\" after a restart. The settings and the player record get a stored form with a schema version."
+verify = "Q sets up a solo match with other levels, limits and target points, starts it, closes the app fully, opens it and taps \"New match\": \"Who sits where?\" shows the same choices."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08"]
+invariants = ["INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/deferred-work.md"]
+after = ["1.3", "2.4", "3.5"]
+hitl = false
+risk = "low"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-6, AD-8; conventions Storage, Match setup, Errors)", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, the entry on the player id and the player name with no schema version"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A player sets the language, the memory helper and the name, and reads the app log"
+description = "The home screen leads to a settings screen where the player chooses the language, switches the memory helper and changes the player name. From there the player opens the app log and copies it. Q looks at rendered images of the settings screen before the build."
+verify = "Q opens the settings, chooses German on an English phone and sees every screen in German at once and after a restart; switches the memory helper off and finds only the last trick on \"Tricks\"; changes the name and sees it at the next table; copies the app log into another app."
+covers = ["E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28"]
+invariants = ["INV-2", "INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md", "_bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md", "_bmad-output/initiative-tichu-app/deferred-work.md"]
+after = [1, "epic-ui-overhaul"]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (AD-6; conventions User-visible text, Storage, Logging)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/DESIGN.md (wood, paper, buttons, text sizes)", "design — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/design/EXPERIENCE.md, sections Screens and Words", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, the entry on the app log with no screen", "retrospective — _bmad-output/initiative-tichu-app/tickets/epic-ui-overhaul/epic-ui-overhaul-retrospective.md, finding S4"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "An update installs over the old app"
+description = "The CI signs every release APK with one key, the app has its final app id and stays out of the phone backup, and the settings screen shows the build number. Q names the key and the app id first, and installs 2 builds one over the other."
+verify = "Q installs the APK of one CI run, starts a solo match and leaves it, installs the APK of a later run over it with no uninstall, and continues the saved match; the settings screen shows the new build number."
+covers = ["E04-REQ-21", "E04-REQ-22", "E04-REQ-23", "E04-REQ-24", "E04-REQ-25"]
+invariants = ["INV-7"]
+context = ["_bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md", "_bmad-output/initiative-tichu-app/deferred-work.md", ".github/workflows/ci.yml"]
+after = [2]
+hitl = true
+risk = "medium"
+unknown = "Which key signs the release APK, and which app id does the app carry?"
+references = ["architecture — _bmad-output/initiative-tichu-app/arch-spine-tichu-app/arch-spine-tichu-app.md (convention Network; Operational envelope)", "deferred work — _bmad-output/initiative-tichu-app/deferred-work.md, the entry on the stored player id in a phone backup", "CI — .github/workflows/ci.yml, job android"]
+refine = true

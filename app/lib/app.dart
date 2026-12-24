@@ -9,6 +9,7 @@ import 'l10n/app_localizations.dart';
 import 'link_test/link_test_screen.dart';
 import 'look.dart';
 import 'saved_match.dart';
+import 'settings.dart';
 import 'solo.dart';
 import 'storage.dart';
 import 'table/tables_screen.dart';
@@ -35,8 +36,10 @@ typedef ResumeFactory = GameSession Function(
 /// The Tichu app: the home screen, and on top of it the level screen of a
 /// new match and the match screen.
 ///
-/// The app owns the store of the saved match. It reads the saved match at
-/// its start, and the home screen offers "Continue" when the read is done.
+/// The app owns the store of the saved match and the store of the settings.
+/// It reads both at its start. The home screen offers "Continue" when the
+/// saved match is read, and it opens no screen with settings before they are
+/// read.
 class TichuApp extends StatefulWidget {
   /// The app. A test passes its own [newSession] and [resumeSession], a
   /// [storage] in memory, a fixed [locale] and its own [botLevels].
@@ -66,8 +69,8 @@ class TichuApp extends StatefulWidget {
   /// Called at each tap on "Continue".
   final ResumeFactory resumeSession;
 
-  /// Where the app keeps the saved match, the player of this phone and the
-  /// record for the rejoin offer.
+  /// Where the app keeps the saved match, the settings, the player of this
+  /// phone and the record for the rejoin offer.
   final AppStorage storage;
 
   /// Null for the language of the phone.
@@ -79,11 +82,21 @@ class TichuApp extends StatefulWidget {
 
 class _TichuAppState extends State<TichuApp> {
   late SavedMatchStore _savedMatch;
+  late SettingsStore _settings;
 
   @override
   void initState() {
     super.initState();
+    _openStores();
+  }
+
+  void _openStores() {
     _savedMatch = SavedMatchStore(widget.storage, log: appLog.add);
+    _settings = SettingsStore(
+      widget.storage,
+      levels: widget.botLevels,
+      log: appLog.add,
+    );
   }
 
   @override
@@ -91,7 +104,7 @@ class _TichuAppState extends State<TichuApp> {
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.storage, oldWidget.storage)) {
       _savedMatch.dispose();
-      _savedMatch = SavedMatchStore(widget.storage, log: appLog.add);
+      _openStores();
     }
   }
 
@@ -123,6 +136,7 @@ class _TichuAppState extends State<TichuApp> {
         newSession: widget.newSession,
         resumeSession: widget.resumeSession,
         savedMatch: _savedMatch,
+        settings: _settings,
         storage: widget.storage,
         botLevels: widget.botLevels,
         tables: switch (widget.bluetooth) {
