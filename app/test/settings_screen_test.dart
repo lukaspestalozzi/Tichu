@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu_app/app.dart';
 import 'package:tichu_app/app_log.dart';
 import 'package:tichu_app/ble/bluetooth_parts.dart';
 import 'package:tichu_app/bot_levels.dart';
+import 'package:tichu_app/l10n/app_localizations.dart';
+import 'package:tichu_app/look.dart';
+import 'package:tichu_app/settings.dart';
+import 'package:tichu_app/settings_screen.dart';
 import 'package:tichu_app/solo.dart';
 import 'package:tichu_app/storage.dart';
 import 'package:tichu_table/tichu_table.dart' show TableSnapshot;
@@ -416,5 +421,92 @@ void main() {
     await tap(tester, 'log-back');
     expect(byKey('log-screen'), findsNothing);
     expect(byKey('settings-screen'), findsOneWidget);
+  });
+
+  group('E04-REQ-25: the build number', () {
+    Future<void> pumpScreen(
+      WidgetTester tester,
+      String locale, {
+      int? buildNumber,
+      Size size = phoneSize,
+    }) async {
+      await tester.runAsync(loadPhoneFont);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final storage = MemoryStorage();
+      final store = SettingsStore(storage, levels: appBotLevels);
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          locale: Locale(locale),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: woodTheme,
+          home: SettingsScreen(
+            store: store,
+            storage: storage,
+            buildNumber: buildNumber,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the settings screen names the CI run that built the app, in '
+        'both languages', (tester) async {
+      for (final locale in ['en', 'de']) {
+        await pumpScreen(tester, locale, buildNumber: 123);
+        expect(textOf(tester, 'settings-build'), 'Build 123');
+        // A large number has no separator: it is the number of the run.
+        await pumpScreen(tester, locale, buildNumber: 12345);
+        expect(textOf(tester, 'settings-build'), 'Build 12345');
+      }
+    });
+
+    testWidgets('a long build number fits a small phone with a large font, '
+        'on one line', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final locale in ['en', 'de']) {
+        await pumpScreen(
+          tester,
+          locale,
+          buildNumber: 1234567,
+          size: const Size(568, 320),
+        );
+        expect(tester.takeException(), isNull);
+        final line = tester.renderObject<RenderParagraph>(
+          byKey('settings-build'),
+        );
+        expect(line.text.toPlainText(), 'Build 1234567');
+        expect(line.didExceedMaxLines, isFalse);
+        expect(
+          line.getMinIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(line.constraints.maxWidth),
+        );
+        expect(
+          tester.getRect(byKey('settings-build')).bottom,
+          lessThanOrEqualTo(320),
+        );
+      }
+    });
+
+    testWidgets('a build with no number says that it is a local build', (
+      tester,
+    ) async {
+      await pumpScreen(tester, 'en');
+      expect(textOf(tester, 'settings-build'), 'Local build');
+      await pumpScreen(tester, 'de');
+      expect(textOf(tester, 'settings-build'), 'Lokaler Build');
+    });
+
+    testWidgets('the app passes the number of its build: a test build has '
+        'none', (tester) async {
+      await pumpApp(tester, MemoryStorage());
+      await tap(tester, 'open-settings');
+      expect(textOf(tester, 'settings-build'), 'Local build');
+    });
   });
 }

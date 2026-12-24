@@ -15,10 +15,16 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!-- E04-REQ-24: the stored values stay on this phone. A backup that is
+         restored on a second phone would give 2 phones one player id.
+         allowBackup closes Android 11 and older and the cloud backup; the
+         rules close the transfer to a new phone on Android 12 and newer. -->
     <application
         android:label="Tichu"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

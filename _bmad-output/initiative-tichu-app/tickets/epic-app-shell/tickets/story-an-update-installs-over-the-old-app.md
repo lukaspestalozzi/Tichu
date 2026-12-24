@@ -40,7 +40,7 @@ The CI signs every release APK with one key that lies in the repository, and giv
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E04-REQ-21 | The release APK of a CI run | Its signing certificate is the certificate of the key file in the repository | CI step: the SHA-256 of the certificate of the APK (`apksigner`) equals that of the key file (`keytool`) |
+| E04-REQ-21 | The release APK of a CI run | Its signing certificate is the certificate of the key file in the repository | CI step: the SHA-256 of the certificate of the APK (`apksigner`) equals the fingerprint of the key file, which is written in the workflow |
 | E04-REQ-22 | The release APK of CI run N | Its version code is N, so a later run has a higher one | CI step on the output of `aapt2 dump badging` |
 | E04-REQ-22 | Q installs the APK of a later run over an earlier one, both with the new key | No uninstall; "Continue" still offers the saved match; the settings and the player name are as before | Q on the phone, at the end |
 | E04-REQ-23 | The release APK | Its package is `dev.tichu.tichu_app` | CI step on the output of `aapt2 dump badging` |
