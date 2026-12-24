@@ -15,18 +15,16 @@ final class ExpertOptions {
     this.searchGrandTichu = true,
     this.callMargin = 0,
     this.dealsFitCalls = false,
-    this.dealsFitSilence = false,
   });
 
   /// Reads the letters of [text]: `h` halving, `c` the Tichu call at the
   /// first play, `e` the Tichu call before the exchange, `g` Grand Tichu,
-  /// `a` deals that fit the calls of the other seats, `b` deals that also
-  /// fit the seats that made no call.
+  /// `a` deals that fit the calls of the other seats.
   /// A number behind `m` is the call margin. `-` alone switches all off.
   factory ExpertOptions.parse(String text) {
     final margin = RegExp(r'm(-?[0-9]+)').firstMatch(text);
     final letters = text.replaceAll(RegExp(r'm-?[0-9]+'), '');
-    if (!RegExp(r'^(-|[hcegab]+)$').hasMatch(letters)) {
+    if (!RegExp(r'^(-|[hcega]+)$').hasMatch(letters)) {
       throw FormatException('"$text" are no options of the expert bot');
     }
     return ExpertOptions(
@@ -35,8 +33,7 @@ final class ExpertOptions {
       searchEarlyCalls: letters.contains('e'),
       searchGrandTichu: letters.contains('g'),
       callMargin: margin == null ? 0 : double.parse(margin.group(1)!),
-      dealsFitCalls: letters.contains('a') || letters.contains('b'),
-      dealsFitSilence: letters.contains('b'),
+      dealsFitCalls: letters.contains('a'),
     );
   }
 
@@ -60,10 +57,6 @@ final class ExpertOptions {
   /// In the deals of the play a seat that has called holds a hand with
   /// which seats call, see [dealFittingCalls]. Off: its cards are random.
   final bool dealsFitCalls;
-
-  /// With [dealsFitCalls]: a seat that could have called and did not holds
-  /// a hand with which seats do not call.
-  final bool dealsFitSilence;
 }
 
 /// The strongest bot: level 3 of the bot ladder.
@@ -251,7 +244,7 @@ final class ExpertBot implements Bot, DealCounter {
   /// The hands of one deal of the cards that the seat of [view] has not
   /// seen.
   List<List<Card>> _deal(SeatView view, Rng rng) => options.dealsFitCalls
-      ? dealFittingCalls(view, rng, _judge, quiet: options.dealsFitSilence)
+      ? dealFittingCalls(view, rng, _judge)
       : dealUnseenCards(view, rng);
 
   /// Plays out [candidates] and returns the index of the best one.

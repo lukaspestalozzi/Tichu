@@ -1,4 +1,6 @@
 # The duels of the bot lab, see .github/workflows/bot-lab.yml.
 # <name> <bot A> <bot B> <deals of one part> <parts>
-x200b-x200a expert:200:hegb@tuned expert:200:hega@tuned 100 8
-x40b-x40a expert:40:hegb@tuned expert:40:hega@tuned 200 4
+n-x200a neural:0@tools/train/models/v3-107m-256x3.bin expert:200:hega@tuned 100 6
+x40an-x40a expert:40:hega@calls:tools/train/models/v3-107m-256x3.bin expert:40:hega@tuned 200 4
+x200an-x200a expert:200:hega@calls:tools/train/models/v3-107m-256x3.bin expert:200:hega@tuned 100 8
+xn40a-x200a expert:40:hega@net:tools/train/models/v3-107m-256x3.bin expert:200:hega@tuned 50 12
