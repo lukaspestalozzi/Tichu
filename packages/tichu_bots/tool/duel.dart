@@ -260,10 +260,14 @@ Future<List<int>> playDeal(int seed, String a, String b) async {
 }
 
 /// Plays the first round of the match with [seed] and returns its result.
-/// The seats are asked in the order of the table with 4 bots: first each
-/// seat with an optional move (a Tichu call, a bomb out of turn), then the
-/// first seat that must act.
-Future<RoundResult> playRound(int seed, List<Bot> bots) async {
+Future<RoundResult> playRound(int seed, List<Bot> bots) async =>
+    (await playRoundToEnd(seed, bots)).result!;
+
+/// Plays the first round of the match with [seed] and returns the state at
+/// its end. The seats are asked in the order of the table with 4 bots:
+/// first each seat with an optional move (a Tichu call, a bomb out of
+/// turn), then the first seat that must act.
+Future<GameState> playRoundToEnd(int seed, List<Bot> bots) async {
   // The target is out of reach: the match does not end with the round.
   var state = newGame(MatchSetup(seed: seed, targetPoints: 1 << 30));
   final callAnswered = <int>{};
@@ -308,5 +312,5 @@ Future<RoundResult> playRound(int seed, List<Bot> bots) async {
     );
     state = applied(seat, move!);
   }
-  return state.result!;
+  return state;
 }
