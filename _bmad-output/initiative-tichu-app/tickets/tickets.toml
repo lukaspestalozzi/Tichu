@@ -40,4 +40,4 @@ slug = "epic-app-shell"
 title = "E04: App shell"
 description = "A player sets target points, bot choice and language in one place."
 covers = ["CAP-7"]
-after = [{ epic = 1, needs = "the solo screens and the match setup" }, { epic = 3, needs = "the table screens" }]
+after = [{ epic = 1, needs = "the solo screens and the match setup" }, { epic = 2, needs = "the level screen with the limits of the search levels" }, { epic = 3, needs = "the table screens and the player name" }, { epic = 5, needs = "the look of the screens, for the settings screen of story 2" }]
