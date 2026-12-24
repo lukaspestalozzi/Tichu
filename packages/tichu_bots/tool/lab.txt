@@ -1,0 +1,5 @@
+# The duels of the bot lab, see .github/workflows/bot-lab.yml.
+# <name> <bot A> <bot B> <deals of one part> <parts>
+base-s40-h search:40 heuristic 200 3
+base-s200-s40 search:200 search:40 100 8
+base-s800-s200 search:800 search:200 40 9

@@ -1,0 +1,208 @@
+// Compares 2 bots round by round: the measuring tool of the bot work.
+//
+//   dart run packages/tichu_bots/tool/duel.dart search:200 search:40 \
+//       --rounds 400 --seed 1 --jobs 4
+//
+// A match win rate needs many hundred matches of about 10 rounds each to
+// show a small gain. This tool plays single rounds instead: each deal is
+// played 2 times, with bot A in the seats 0 and 2 and then in the seats 1
+// and 3, so the luck of the deal cancels out. Its result is the mean score
+// of a round for A less the score for B, with the standard error over the
+// deals. No match score is in play: every round starts at 0:0.
+//
+// A bot is `random`, `heuristic` or `search:<deals>`.
+//
+// With `--out <file>` the tool also writes one line for each deal, and
+// `duel --merge <file> ...` prints the result of all deals of such files:
+// the bot lab (.github/workflows/bot-lab.yml) plays the parts of a duel on
+// several machines and adds them up.
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+
+import 'package:tichu_bots/tichu_bots.dart';
+import 'package:tichu_engine/tichu_engine.dart';
+
+Future<void> main(List<String> arguments) async {
+  if (arguments.isNotEmpty && arguments.first == '--merge') {
+    final results = <List<int>>[];
+    for (final path in arguments.skip(1)) {
+      for (final line in File(path).readAsLinesSync()) {
+        if (line.isEmpty) continue;
+        results.add([for (final value in line.split(' ')) int.parse(value)]);
+      }
+    }
+    report(results);
+    return;
+  }
+  final names = <String>[];
+  String? out;
+  var rounds = 200;
+  var seed = 1;
+  var jobs = Platform.numberOfProcessors;
+  for (var i = 0; i < arguments.length; i++) {
+    final argument = arguments[i];
+    switch (argument) {
+      case '--rounds':
+        rounds = int.parse(arguments[++i]);
+      case '--seed':
+        seed = int.parse(arguments[++i]);
+      case '--jobs':
+        jobs = int.parse(arguments[++i]);
+      case '--out':
+        out = arguments[++i];
+      default:
+        names.add(argument);
+    }
+  }
+  if (names.length != 2 || rounds < 2 || jobs < 1) {
+    stderr.writeln(
+      'Usage: duel <bot A> <bot B> [--rounds <deals>] [--seed <first>] '
+      '[--jobs <isolates>] [--out <file>]\n'
+      '       duel --merge <file> ...',
+    );
+    exitCode = 64;
+    return;
+  }
+  // Checks both names before any round is played.
+  specOf(names[0], 0);
+  specOf(names[1], 0);
+
+  final watch = Stopwatch()..start();
+  final parts = await Future.wait([
+    for (var job = 0; job < jobs; job++)
+      Isolate.run(() async {
+        final results = <List<int>>[];
+        for (var deal = job; deal < rounds; deal += jobs) {
+          results.add(await playDeal(seed + deal, names[0], names[1]));
+        }
+        return results;
+      }),
+  ]);
+  final results = [for (final part in parts) ...part];
+  if (out != null) {
+    File(out).writeAsStringSync(
+      [for (final result in results) '${result.join(' ')}\n'].join(),
+    );
+  }
+  stdout.writeln(
+    '${names[0]} against ${names[1]}, seeds $seed to ${seed + rounds - 1}, '
+    '${watch.elapsed.inSeconds} s',
+  );
+  report(results);
+}
+
+/// Prints the result of the deals [results]. Each entry holds the score of
+/// A less the score of B, summed over the 2 rounds of a deal, then the call
+/// points of A and of B.
+void report(List<List<int>> results) {
+  final count = results.length;
+  var sum = 0.0;
+  var squares = 0.0;
+  var callsA = 0;
+  var callsB = 0;
+  for (final result in results) {
+    final perRound = result[0] / 2;
+    sum += perRound;
+    squares += perRound * perRound;
+    callsA += result[1];
+    callsB += result[2];
+  }
+  final mean = sum / count;
+  final deviation = math.sqrt((squares / count - mean * mean) / (count - 1));
+  stdout
+    ..writeln('$count deals, each played 2 times')
+    ..writeln(
+      'points of a round, A less B: ${mean.toStringAsFixed(1)} '
+      '± ${deviation.toStringAsFixed(1)} (standard error)',
+    )
+    ..writeln(
+      'call points of a round: A ${(callsA / count / 2).toStringAsFixed(1)}, '
+      'B ${(callsB / count / 2).toStringAsFixed(1)}',
+    );
+}
+
+/// The specification of the bot [name] with [seed].
+BotSpec specOf(String name, int seed) {
+  final parts = name.split(':');
+  final level = botLevels[parts[0]];
+  if (level == null || parts.length > 2) {
+    throw FormatException('Unknown bot "$name"');
+  }
+  return BotSpec(
+    botId: parts[0],
+    level: level,
+    seed: seed,
+    playouts: parts.length == 2 ? int.parse(parts[1]) : null,
+  );
+}
+
+/// Plays the deal of [seed] 2 times. Returns the score of A less the score
+/// of B over both rounds, the call points of A and the call points of B.
+Future<List<int>> playDeal(int seed, String a, String b) async {
+  var difference = 0;
+  var callsA = 0;
+  var callsB = 0;
+  for (var teamOfA = 0; teamOfA < 2; teamOfA++) {
+    final result = await playRound(seed, [
+      for (var seat = 0; seat < seatCount; seat++)
+        createBot(specOf(teamOf(seat) == teamOfA ? a : b, seed * 4 + seat)),
+    ]);
+    difference += result.score[teamOfA] - result.score[1 - teamOfA];
+    callsA += result.callPoints[teamOfA];
+    callsB += result.callPoints[1 - teamOfA];
+  }
+  return [difference, callsA, callsB];
+}
+
+/// Plays the first round of the match with [seed] and returns its result.
+/// The seats are asked in the order of the table with 4 bots: first each
+/// seat with an optional move (a Tichu call, a bomb out of turn), then the
+/// first seat that must act.
+Future<RoundResult> playRound(int seed, List<Bot> bots) async {
+  // The target is out of reach: the match does not end with the round.
+  var state = newGame(MatchSetup(seed: seed, targetPoints: 1 << 30));
+  final callAnswered = <int>{};
+  const budget = Duration(seconds: 4);
+
+  GameState applied(int seat, Move move) {
+    final result = apply(state, seat, move);
+    if (result is Accepted) return result.state;
+    throw StateError('seat $seat of seed $seed, $move: $result');
+  }
+
+  step:
+  while (state.phase != Phase.roundEnd) {
+    final actors = seatsToAct(state);
+    final callPhase =
+        state.phase == Phase.exchange &&
+        !state.exchanges.any((cards) => cards != null);
+    for (var seat = 0; seat < seatCount; seat++) {
+      final callOnly =
+          callPhase &&
+          state.calls[seat] == TichuCall.none &&
+          !callAnswered.contains(seat);
+      if (!callOnly &&
+          (actors.contains(seat) || legalMoves(state, seat).isEmpty)) {
+        continue;
+      }
+      final move = await bots[seat].chooseMove(
+        BotRequest(view: viewFor(state, seat), mustAct: false, budget: budget),
+      );
+      if (callOnly) {
+        callAnswered.add(seat);
+        if (move is! CallTichu) continue;
+      }
+      if (move != null) {
+        state = applied(seat, move);
+        continue step;
+      }
+    }
+    final seat = actors.first;
+    final move = await bots[seat].chooseMove(
+      BotRequest(view: viewFor(state, seat), mustAct: true, budget: budget),
+    );
+    state = applied(seat, move!);
+  }
+  return state.result!;
+}
