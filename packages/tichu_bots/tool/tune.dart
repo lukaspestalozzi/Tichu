@@ -11,26 +11,43 @@
 // number, because the heuristic bot is deterministic: the 2 teams play the
 // same moves. So a small gain shows after some ten thousand deals.
 //
-// The search is a pattern search, one parameter at a time, with a step for
-// each parameter:
+// The search is a pattern search with a step for each parameter. It works
+// in passes, and each pass has 4 parts:
 //
-// 1. Race. The best parameters with one number a step up and a step down
-//    play against the best parameters, block after block of fresh deals. A
-//    candidate that falls behind is out. One that is clearly ahead goes on.
-// 2. Validation. The candidate plays against the best parameters on deals
-//    of another seed range that no race reads. It must win there too, by
-//    2.2 standard errors or more.
-// 3. Guard. On the same deals the candidate and the best parameters both
-//    play against the default parameters: the candidate must not do worse
-//    there than the best parameters do. So the search does not learn to
-//    beat one opponent only.
+// 1. Race. For each parameter, the best parameters with that one number a
+//    step up and a step down are 2 candidates. All candidates play against
+//    the best parameters, block after block of fresh deals. A candidate
+//    that falls behind is out. One that is clearly ahead (2.5 standard
+//    errors, or 2 after the last block) goes on.
+// 2. Validation. Each candidate that went on plays against the best
+//    parameters on deals of another seed range that no race reads. It must
+//    win there too, by 2.2 standard errors or more. Then it is the new
+//    best, and the next candidate plays against it.
+// 3. Guard. After a pass with a new best, the new best and the best of
+//    before the pass both play against the default parameters, on fresh
+//    validation deals. The new best must not do worse there than the old
+//    one, or the pass is undone. So the search does not learn to beat one
+//    opponent only.
+// 4. Steps. The first pass takes the step of the table [ranges]. Each later
+//    pass takes a random part or multiple of it, so that a parameter is
+//    tried with small and with large steps. A step that changed no move of
+//    any deal is too small: the later steps of that parameter are larger.
 //
-// A candidate that passes is the new best, and the same parameter moves
-// on in the same direction. A parameter with no gain gets a smaller step, a
-// parameter whose step changes no move a larger one. No seed is used 2
-// times. Measure the result with the duel tool on seeds that this tool did
-// not read: `--seed` and `--validation-seed` name the first seeds, and
-// the last line of the output names the last ones.
+// No seed is used 2 times. Measure the result with the duel tool on seeds
+// that this tool did not read: `--seed` and `--validation-seed` name the
+// first seeds, and the last lines of the output name the next free ones.
+// The engine reads the low 32 bits of a seed: keep all seeds below 2^32.
+//
+// [HeuristicParams.tuned] is the result of 2 runs of 83 minutes together,
+// rounded to 3 digits: 17 minutes of an older form of this tool (one
+// parameter after the other, seeds from 1000000 and 1000000000), then
+//
+//   tune --minutes 60 --jobs 2 --start <result of the first run> \
+//       --seed 100000000 --validation-seed 1500000000
+//
+// The race seeds below 100320000 and the validation seeds from 1500000000
+// to 1502783999 are used. The seeds 1 to 2400 and 2000000001 to 2000100000
+// measured the result with the duel tool.
 //
 // `--start <file>` starts from the parameters of a file, and `--out <file>`
 // writes the best parameters after each step, both with one line
@@ -127,7 +144,8 @@ Future<void> main(List<String> arguments) async {
   var block = 4000;
   var blocks = 8;
   var validation = 24000;
-  var order = 1;
+  var guard = 48000;
+  var stepSeed = 1;
   for (var i = 0; i < arguments.length; i++) {
     final argument = arguments[i];
     switch (argument) {
@@ -153,8 +171,10 @@ Future<void> main(List<String> arguments) async {
         blocks = int.parse(arguments[++i]);
       case '--validation':
         validation = int.parse(arguments[++i]);
-      case '--order':
-        order = int.parse(arguments[++i]);
+      case '--guard':
+        guard = int.parse(arguments[++i]);
+      case '--step-seed':
+        stepSeed = int.parse(arguments[++i]);
       default:
         names.add(argument);
     }
@@ -166,7 +186,8 @@ Future<void> main(List<String> arguments) async {
       '            [--seed <first>] [--validation-seed <first>] '
       '[--block <deals>]\n'
       '            [--blocks <most>] [--validation <deals>] '
-      '[--order <seed>]\n'
+      '[--guard <deals>]\n'
+      '            [--step-seed <seed>]\n'
       '       tune --measure <A> <B> [--rounds <deals>] [--seed <first>] '
       '[--jobs <isolates>]',
     );
@@ -207,7 +228,8 @@ Future<void> main(List<String> arguments) async {
     block: block,
     blocks: blocks,
     validation: validation,
-    random: math.Random(order),
+    guard: guard,
+    random: math.Random(stepSeed),
   ).run(Duration(milliseconds: (minutes * 60000).round()));
 }
 
@@ -275,6 +297,21 @@ final class Stats {
       '${mean.toStringAsFixed(2)} ± ${error.toStringAsFixed(2)}';
 }
 
+/// One candidate of a race: the best parameters with one number moved.
+final class Candidate {
+  Candidate(this.index, this.values);
+
+  /// The parameter that the candidate moves.
+  final int index;
+
+  final List<double> values;
+
+  /// The values of the deals that the candidate has played.
+  final List<double> deals = [];
+
+  late Stats stats;
+}
+
 /// The search for better parameters.
 final class Tuner {
   Tuner({
@@ -286,6 +323,7 @@ final class Tuner {
     required this.block,
     required this.blocks,
     required this.validation,
+    required this.guard,
     required this.random,
   });
 
@@ -303,16 +341,19 @@ final class Tuner {
   final int block;
   final int blocks;
 
-  /// The deals of a validation.
+  /// The deals of a validation, and the deals of the guard of a pass.
   final int validation;
+  final int guard;
 
-  /// The order in which a pass visits the parameters.
+  /// The steps of the passes after the first one.
   final math.Random random;
 
   final List<double> defaults = const HeuristicParams().values;
   final List<String> names = HeuristicParams.names;
   late final List<Range> _ranges = [for (final name in names) ranges[name]!];
-  late final List<double> _steps = [for (final range in _ranges) range.step];
+
+  /// The largest step of each parameter that changed no move.
+  late final List<double> _tooSmall = [for (final _ in names) 0];
 
   var _deals = 0;
   var _accepted = 0;
@@ -327,11 +368,7 @@ final class Tuner {
         'pass $pass, ${watch.elapsed.inMinutes} min, $_deals deals, '
         '$_accepted steps',
       );
-      final order = [for (var i = 0; i < names.length; i++) i]..shuffle(random);
-      for (final index in order) {
-        if (watch.elapsed >= time) break;
-        await _tune(index);
-      }
+      await _pass(first: pass == 1);
     }
     stdout
       ..writeln(
@@ -342,153 +379,161 @@ final class Tuner {
       ..write(linesOf(best));
   }
 
-  /// The values of [best] with the parameter [index] moved by [delta], or
+  /// The values of [from] with the parameter [index] moved by [delta], or
   /// null when that is no other value in the range of the parameter.
-  List<double>? _moved(int index, double delta) {
+  List<double>? _moved(List<double> from, int index, double delta) {
     final range = _ranges[index];
-    var value = best[index] + delta;
+    var value = from[index] + delta;
     if (range.whole) value = value.roundToDouble();
     value = value.clamp(range.min, range.max);
     // No digits of rounding noise in the values that the tool prints.
     value = double.parse(value.toStringAsFixed(6));
-    if (value == best[index]) return null;
-    return [...best]..[index] = value;
+    if (value == from[index]) return null;
+    return [...from]..[index] = value;
   }
 
-  /// One visit of the parameter [index]: a race of a step up and a step
-  /// down, and while a step is accepted, one more in the same direction.
-  Future<void> _tune(int index) async {
+  /// The step of the parameter [index] in this pass.
+  double _stepOf(int index, {required bool first}) {
     final range = _ranges[index];
-    var directions = [1.0, -1.0];
-    while (true) {
-      final step = _steps[index];
-      final candidates = [
-        for (final direction in directions) ?_moved(index, direction * step),
+    // From 0.4 to 2.5 times the step of the table.
+    var step = first
+        ? range.step
+        : range.step * math.exp((random.nextDouble() * 2 - 1) * math.log(2.5));
+    if (step <= _tooSmall[index]) step = _tooSmall[index] * 1.5;
+    return range.whole ? math.max(1, step.roundToDouble()) : step;
+  }
+
+  /// One pass: a race of all parameters, the validation of the candidates
+  /// that are ahead, and the guard.
+  Future<void> _pass({required bool first}) async {
+    final before = best;
+    final steps = [
+      for (var index = 0; index < names.length; index++)
+        _stepOf(index, first: first),
+    ];
+    final candidates = [
+      for (var index = 0; index < names.length; index++)
+        for (final direction in const [1.0, -1.0])
+          if (_moved(best, index, direction * steps[index]) case final values?)
+            Candidate(index, values),
+    ];
+    final ahead = await _race(candidates);
+
+    // A step with no changed deal is too small.
+    for (var index = 0; index < names.length; index++) {
+      final own = [
+        for (final candidate in candidates)
+          if (candidate.index == index) candidate,
       ];
-      if (candidates.isEmpty) return;
-      final label =
-          '${names[index]} ${best[index]} -> '
-          '${[for (final c in candidates) c[index]].join(' / ')}';
-      final race = await _race(candidates);
-      if (race.winner == null) {
-        if (!race.changed) {
-          // No move changed: the next visit takes a larger step.
-          _steps[index] = math.min(step * 2, range.step * 8);
-          stdout.writeln('  $label: no deal changed');
-        } else {
-          if (directions.length == 2) {
-            final smaller = step * 0.6;
-            _steps[index] = range.whole
-                ? math.max(1, smaller.roundToDouble())
-                : math.max(smaller, range.step / 8);
-          }
-          stdout.writeln('  $label: no gain (${race.report})');
-        }
-        return;
+      if (own.isNotEmpty && !own.any((candidate) => candidate.stats.changed)) {
+        _tooSmall[index] = math.max(_tooSmall[index], steps[index]);
+        stdout.writeln(
+          '  ${names[index]} ${best[index]} ± ${_short(steps[index])}: '
+          'no deal changed',
+        );
       }
-      final winner = race.winner!;
-      final reason = await _validate(winner);
-      stdout.writeln(
-        '  $label: ${winner[index]} ahead in the race (${race.report}), '
-        '$reason',
-      );
-      if (!reason.startsWith('accepted')) return;
-      directions = [winner[index] > best[index] ? 1.0 : -1.0];
-      best = winner;
-      _accepted++;
-      if (out != null) File(out!).writeAsStringSync(linesOf(best));
     }
+
+    // The candidates that are ahead, the one with the largest gain first.
+    ahead.sort((a, b) => b.stats.mean.compareTo(a.stats.mean));
+    final moved = <int>{};
+    var accepted = 0;
+    for (final candidate in ahead) {
+      final index = candidate.index;
+      final label =
+          '${names[index]} ${before[index]} -> ${candidate.values[index]} '
+          '(race ${candidate.stats} of ${candidate.stats.count})';
+      if (!moved.add(index)) {
+        stdout.writeln('  $label: the other direction came first');
+        continue;
+      }
+      final next = [...best]..[index] = candidate.values[index];
+      final direct = await _validate(next);
+      final wins = direct.z >= 2.2;
+      stdout.writeln(
+        '  $label: ${wins ? 'accepted' : 'rejected'}, '
+        'validation $direct of ${direct.count}',
+      );
+      if (!wins) continue;
+      best = next;
+      accepted++;
+    }
+    if (accepted == 0) return;
+
+    // The guard: against the default parameters, not worse than before.
+    final results = await _play(
+      [best, before],
+      [defaults, defaults],
+      validationSeed,
+      guard,
+    );
+    validationSeed += guard;
+    final more = Stats.of([
+      for (var i = 0; i < guard; i++) results[0][i] - results[1][i],
+    ]);
+    stdout.writeln(
+      '  guard: against default ${Stats.of(results[0])} of $guard, before '
+      'the pass ${Stats.of(results[1])}, more than before $more',
+    );
+    if (more.mean < 0) {
+      stdout.writeln('  the pass is undone');
+      best = before;
+      return;
+    }
+    _accepted += accepted;
+    if (out != null) File(out!).writeAsStringSync(linesOf(best));
   }
 
   /// Plays [candidates] against [best], block after block. Returns the
-  /// candidate that is clearly ahead, if any.
-  Future<({List<double>? winner, bool changed, String report})> _race(
-    List<List<double>> candidates,
-  ) async {
+  /// candidates that are clearly ahead.
+  Future<List<Candidate>> _race(List<Candidate> candidates) async {
     var running = [...candidates];
-    final values = {for (final candidate in candidates) candidate: <double>[]};
-    final reports = {for (final candidate in candidates) candidate: ''};
-    var changed = false;
-    List<double>? winner;
+    final ahead = <Candidate>[];
     for (var round = 1; round <= blocks && running.isNotEmpty; round++) {
       final results = await _play(
-        running,
+        [for (final candidate in running) candidate.values],
         [for (final _ in running) best],
         searchSeed,
         block,
       );
       searchSeed += block;
-      final ahead = <List<double>, double>{};
-      final next = <List<double>>[];
+      final next = <Candidate>[];
       for (var i = 0; i < running.length; i++) {
         final candidate = running[i];
-        final stats = Stats.of(values[candidate]!..addAll(results[i]));
-        reports[candidate] = '$stats of ${stats.count}';
+        final stats = candidate.stats = Stats.of(
+          candidate.deals..addAll(results[i]),
+        );
         if (!stats.changed) continue;
-        changed = true;
         // The bar to stay in the race rises with each block.
         if (stats.z < math.min(-1.5 + 0.5 * round, 1.25)) continue;
         if (round == blocks ? stats.z >= 2 : round >= 2 && stats.z >= 2.5) {
-          ahead[candidate] = stats.mean;
+          ahead.add(candidate);
         } else {
           next.add(candidate);
         }
       }
-      if (ahead.isNotEmpty) {
-        winner = ahead.keys.reduce((a, b) => ahead[a]! >= ahead[b]! ? a : b);
-        break;
-      }
+      stdout.writeln(
+        '  race, block $round: ${running.length} candidates, '
+        '${next.length} stay, ${ahead.length} ahead',
+      );
       running = next;
     }
-    return (
-      winner: winner,
-      changed: changed,
-      report: [for (final candidate in candidates) reports[candidate]]
-          .join(', '),
-    );
+    return ahead;
   }
 
-  /// Plays [candidate] on fresh validation deals. The answer starts with
-  /// `accepted` when it wins against [best] by 2.2 standard errors or more,
-  /// and does not do worse against the default parameters than [best]. A
-  /// candidate that is ahead by less plays [validation] more deals, 2 times
-  /// at most.
-  Future<String> _validate(List<double> candidate) async {
-    final seed = validationSeed;
+  /// Plays [candidate] against [best] on fresh validation deals. A
+  /// candidate that is ahead by 0.8 to 2.2 standard errors plays
+  /// [validation] more deals, 2 times at most.
+  Future<Stats> _validate(List<double> candidate) async {
     final values = <double>[];
-    late Stats direct;
     for (var part = 1; ; part++) {
       values.addAll(
         (await _play([candidate], [best], validationSeed, validation))[0],
       );
       validationSeed += validation;
-      direct = Stats.of(values);
-      if (direct.z >= 2.2) break;
-      if (direct.z < 0.8 || part == 3) {
-        return 'rejected: validation $direct of ${direct.count}';
-      }
+      final stats = Stats.of(values);
+      if (stats.z >= 2.2 || stats.z < 0.8 || part == 3) return stats;
     }
-    final deals = values.length;
-    var isDefault = true;
-    for (var i = 0; i < best.length; i++) {
-      if (best[i] != defaults[i]) isDefault = false;
-    }
-    if (isDefault) {
-      return 'accepted: validation and against default $direct of $deals';
-    }
-    final results = await _play(
-      [candidate, best],
-      [defaults, defaults],
-      seed,
-      deals,
-    );
-    final guard = Stats.of([
-      for (var i = 0; i < deals; i++) results[0][i] - results[1][i],
-    ]);
-    final against = Stats.of(results[0]);
-    final answer = guard.mean >= 0 ? 'accepted' : 'rejected';
-    return '$answer: validation $direct of $deals, against default $against, '
-        'more than the best $guard';
   }
 
   Future<List<Float64List>> _play(
@@ -500,6 +545,9 @@ final class Tuner {
     _deals += deals * a.length;
     return play(a, b, seed, deals, jobs);
   }
+
+  static String _short(double value) =>
+      double.parse(value.toStringAsFixed(4)).toString();
 }
 
 /// Plays the deals with the seeds from [seed] on, [deals] of them, for each
@@ -529,6 +577,12 @@ Future<List<Float64List>> play(
 }
 
 /// The deals of one isolate: every [stride]th seed from [seed] on.
+///
+/// The pairs with the same parameters b are played together. For each deal
+/// one round with b in all 4 seats is played first, and every bot of a
+/// answers each request of that round too. A bot of a that gives the
+/// answers of b plays the same round as b in every seat, so the value of
+/// its deal is 0 with no further round. Only the other bots play the deal.
 List<Float64List> _playPart(
   List<List<double>> a,
   List<List<double>> b,
@@ -536,27 +590,60 @@ List<Float64List> _playPart(
   int deals,
   int stride,
 ) {
-  final count = deals <= 0 ? 0 : (deals + stride - 1) ~/ stride;
-  final results = <Float64List>[];
-  for (var pair = 0; pair < a.length; pair++) {
-    const spec = BotSpec(
-      botId: HeuristicBot.id,
-      level: HeuristicBot.level,
-      seed: 0,
-    );
-    final botA = HeuristicBot(
-      spec,
-      params: HeuristicParams.fromValues(a[pair]),
-    );
-    final botB = HeuristicBot(
-      spec,
-      params: HeuristicParams.fromValues(b[pair]),
-    );
-    final values = Float64List(count);
-    for (var i = 0; i < count; i++) {
-      values[i] = playDeal(seed + i * stride, botA, botB);
+  const spec = BotSpec(
+    botId: HeuristicBot.id,
+    level: HeuristicBot.level,
+    seed: 0,
+  );
+  HeuristicBot botOf(List<double> values) =>
+      HeuristicBot(spec, params: HeuristicParams.fromValues(values));
+  bool same(List<double> x, List<double> y) {
+    for (var i = 0; i < x.length; i++) {
+      if (x[i] != y[i]) return false;
     }
-    results.add(values);
+    return true;
+  }
+
+  final count = deals <= 0 ? 0 : (deals + stride - 1) ~/ stride;
+  final results = [for (final _ in a) Float64List(count)];
+  final done = List<bool>.filled(a.length, false);
+  for (var first = 0; first < a.length; first++) {
+    if (done[first]) continue;
+    final pairs = [
+      for (var pair = first; pair < a.length; pair++)
+        if (!done[pair] && same(b[pair], b[first])) pair,
+    ];
+    for (final pair in pairs) {
+      done[pair] = true;
+    }
+    final base = botOf(b[first]);
+    final bots = [for (final pair in pairs) botOf(a[pair])];
+    final open = <int>[];
+    for (var i = 0; i < count; i++) {
+      final dealSeed = seed + i * stride;
+      open
+        ..clear()
+        ..addAll([for (var k = 0; k < pairs.length; k++) k]);
+      playRound(
+        dealSeed,
+        [base, base, base, base],
+        watch: (request, move) {
+          for (var k = open.length - 1; k >= 0; k--) {
+            if (bots[open[k]].choose(request) != move) open.removeAt(k);
+          }
+          return open.isNotEmpty;
+        },
+      );
+      // The bots that are still open gave the answers of the base: 0.
+      var next = 0;
+      for (var k = 0; k < pairs.length; k++) {
+        if (next < open.length && open[next] == k) {
+          next++;
+          continue;
+        }
+        results[pairs[k]][i] = playDeal(dealSeed, bots[k], base);
+      }
+    }
   }
   return results;
 }
@@ -570,7 +657,7 @@ double playDeal(int seed, HeuristicBot a, HeuristicBot b) {
     final result = playRound(seed, [
       for (var seat = 0; seat < seatCount; seat++)
         teamOf(seat) == teamOfA ? a : b,
-    ]);
+    ])!;
     difference += result.score[teamOfA] - result.score[1 - teamOfA];
   }
   return difference / 2;
@@ -586,7 +673,14 @@ double playDeal(int seed, HeuristicBot a, HeuristicBot b) {
 /// This function asks such a seat only when a heuristic bot can give a
 /// move: a Tichu call with 14 cards, or a bomb on an open trick. The rounds
 /// are the same ones, move for move.
-RoundResult playRound(int seed, List<HeuristicBot> bots) {
+///
+/// [watch] gets every request of the round with its answer. When it
+/// returns false the round ends there, and the function returns null.
+RoundResult? playRound(
+  int seed,
+  List<HeuristicBot> bots, {
+  bool Function(BotRequest request, Move? move)? watch,
+}) {
   var state = newGame(MatchSetup(seed: seed, targetPoints: 1 << 30));
   var callAnswered = 0;
   const budget = Duration(seconds: 4);
@@ -615,9 +709,13 @@ RoundResult playRound(int seed, List<HeuristicBot> bots) {
             hand.length == 14 && state.calls[seat] == TichuCall.none;
         if (!mayCall && (state.trick.isEmpty || !holdsBomb(hand))) continue;
       }
-      final move = bots[seat].choose(
-        BotRequest(view: viewFor(state, seat), mustAct: false, budget: budget),
+      final request = BotRequest(
+        view: viewFor(state, seat),
+        mustAct: false,
+        budget: budget,
       );
+      final move = bots[seat].choose(request);
+      if (watch != null && !watch(request, move)) return null;
       if (callOnly) {
         callAnswered |= 1 << seat;
         if (move is! CallTichu) continue;
@@ -628,9 +726,13 @@ RoundResult playRound(int seed, List<HeuristicBot> bots) {
       }
     }
     final seat = actors.first;
-    final move = bots[seat].choose(
-      BotRequest(view: viewFor(state, seat), mustAct: true, budget: budget),
+    final request = BotRequest(
+      view: viewFor(state, seat),
+      mustAct: true,
+      budget: budget,
     );
+    final move = bots[seat].choose(request);
+    if (watch != null && !watch(request, move)) return null;
     state = applied(seat, move!);
   }
   return state.result!;

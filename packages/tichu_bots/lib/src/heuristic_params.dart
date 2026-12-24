@@ -112,9 +112,36 @@ final class HeuristicParams {
     );
   }
 
-  /// The values that the tuner found. Not the default: the heuristic bot
+  /// The values that the tuner (`tool/tune.dart`) found in 83 minutes of
+  /// self-play, rounded to 3 digits. Not the default: the heuristic bot
   /// plays with them only when a caller asks so.
-  static const HeuristicParams tuned = HeuristicParams();
+  static const HeuristicParams tuned = HeuristicParams(
+    grandTichuLimit: 5,
+    tichuLimit: 0.053,
+    tichuFewestCards: 12,
+    bombValue: 2.244,
+    pairOdds3: 0.634,
+    tripleOdds3: 0.844,
+    phoenixUnderDragon: 0.66,
+    straight5: 0.418,
+    straight5Rank: 0,
+    straight6: 0.75,
+    straight6Rank: 0.03,
+    longStraight: 1,
+    pairSequence2Rank: 0.012,
+    fullHousePair: 0.293,
+    fullHousePairLimit: 0.854,
+    exchangeRankCost: 0.13,
+    leadRankWeight: 0.03,
+    nearEndWorth: 0.443,
+    pointWorth: 0.03,
+    passMargin: 0.2,
+    passWorth: 0.6,
+    dragonPointCost: 0.063,
+    bombPoints: 49,
+    bombOwnerCards: 5,
+    bombCalledCards: 5,
+  );
 
   /// The names of the parameters, in the order of [values].
   static const List<String> names = [
