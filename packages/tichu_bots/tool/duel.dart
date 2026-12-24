@@ -10,7 +10,8 @@
 // of a round for A less the score for B, with the standard error over the
 // deals. No match score is in play: every round starts at 0:0.
 //
-// A bot is `random`, `heuristic` or `search:<deals>`.
+// A bot is `random`, `heuristic`, `search:<deals>` or `expert:<deals>`,
+// the last one also with its options: `expert:<deals>:<options>`.
 //
 // With `--out <file>` the tool also writes one line for each deal, and
 // `duel --merge <file> ...` prints the result of all deals of such files:
@@ -65,8 +66,8 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   // Checks both names before any round is played.
-  specOf(names[0], 0);
-  specOf(names[1], 0);
+  botOf(names[0], 0);
+  botOf(names[1], 0);
 
   final watch = Stopwatch()..start();
   final parts = await Future.wait([
@@ -126,15 +127,27 @@ void report(List<List<int>> results) {
 BotSpec specOf(String name, int seed) {
   final parts = name.split(':');
   final level = botLevels[parts[0]];
-  if (level == null || parts.length > 2) {
+  if (level == null || parts.length > 3) {
     throw FormatException('Unknown bot "$name"');
   }
   return BotSpec(
     botId: parts[0],
     level: level,
     seed: seed,
-    playouts: parts.length == 2 ? int.parse(parts[1]) : null,
+    playouts: parts.length >= 2 ? int.parse(parts[1]) : null,
   );
+}
+
+/// The bot [name] with [seed]. The expert bot takes its options as a third
+/// part, see [ExpertOptions.parse].
+Bot botOf(String name, int seed) {
+  final spec = specOf(name, seed);
+  final parts = name.split(':');
+  if (parts.length < 3) return createBot(spec);
+  if (spec.botId != ExpertBot.id) {
+    throw FormatException('The bot "${spec.botId}" takes no options');
+  }
+  return ExpertBot(spec, options: ExpertOptions.parse(parts[2]));
 }
 
 /// Plays the deal of [seed] 2 times. Returns the score of A less the score
@@ -146,7 +159,7 @@ Future<List<int>> playDeal(int seed, String a, String b) async {
   for (var teamOfA = 0; teamOfA < 2; teamOfA++) {
     final result = await playRound(seed, [
       for (var seat = 0; seat < seatCount; seat++)
-        createBot(specOf(teamOf(seat) == teamOfA ? a : b, seed * 4 + seat)),
+        botOf(teamOf(seat) == teamOfA ? a : b, seed * 4 + seat),
     ]);
     difference += result.score[teamOfA] - result.score[1 - teamOfA];
     callsA += result.callPoints[teamOfA];

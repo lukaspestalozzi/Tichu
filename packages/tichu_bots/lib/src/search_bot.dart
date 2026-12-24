@@ -146,13 +146,13 @@ final class SearchBot implements Bot, DealCounter {
     final byCount = playouts != null && spec.budget == null;
     final elapsed = byCount ? null : _startClock();
     final view = request.view;
-    final candidates = _candidatesOf(request);
+    final candidates = candidatesOf(request);
     if (candidates == null) return null;
 
     final seat = view.seat;
     final count = candidates.length;
     final sums = List<double>.filled(count, 0);
-    final requestSeed = _seedOf(spec.seed, request);
+    final requestSeed = requestSeedOf(spec.seed, request);
     void playDeal(int deal) {
       // The same deal for every candidate: the luck of the deal cancels
       // out when two candidates are compared.
@@ -220,7 +220,11 @@ final class SearchBot implements Bot, DealCounter {
   /// The candidate moves of [request], the answer of the heuristic bot
   /// first. Null stands for "no move" in a request that needs none. Returns
   /// null when the bot answers with no search, see [_withoutSearch].
-  List<Move?>? _candidatesOf(BotRequest request) {
+  ///
+  /// With [calls] false no candidate is a Tichu call, and the first
+  /// candidate is the move of the heuristic bot without a call: the
+  /// [ExpertBot] decides its calls in a search of their own.
+  List<Move?>? candidatesOf(BotRequest request, {bool calls = true}) {
     final view = request.view;
     final seat = view.seat;
     if (view.phase == Phase.dragonGift) {
@@ -243,7 +247,7 @@ final class SearchBot implements Bot, DealCounter {
       }
       final bombs = _representatives(view, legalMovesInView(view));
       if (bombs.isEmpty) return null;
-      final heuristic = _player.choose(request);
+      final heuristic = _player.choose(request, mayCall: calls);
       // The call of the heuristic bot comes before a bomb: the seat can
       // call only while it holds 14 cards.
       if (heuristic is CallTichu) return null;
@@ -256,7 +260,7 @@ final class SearchBot implements Bot, DealCounter {
 
     final legal = legalMovesInView(view);
     if (legal.length < 2) return null;
-    final heuristic = _player.choose(request);
+    final heuristic = _player.choose(request, mayCall: calls);
     if (heuristic is CallTichu) {
       // The heuristic bot wants to call Tichu: the search compares the call
       // with the play of the heuristic bot and no call. After a call the
@@ -265,7 +269,7 @@ final class SearchBot implements Bot, DealCounter {
         heuristic,
         _player.choose(
           BotRequest(
-            view: _withCall(view),
+            view: withCall(view),
             mustAct: true,
             budget: request.budget,
           ),
@@ -477,7 +481,7 @@ final class SearchBot implements Bot, DealCounter {
   }
 
   /// [view] after a Tichu call of its seat.
-  static SeatView _withCall(SeatView view) => SeatView(
+  static SeatView withCall(SeatView view) => SeatView(
     seat: view.seat,
     targetPoints: view.targetPoints,
     roundIndex: view.roundIndex,
@@ -779,7 +783,7 @@ List<List<Card>> dealUnseenCards(SeatView view, Rng rng) {
 /// what [request] shows. The mix uses 32-bit integer operations only, so it
 /// is the same in every run and on every platform (`Object.hash` gives no
 /// such promise).
-int _seedOf(int seed, BotRequest request) {
+int requestSeedOf(int seed, BotRequest request) {
   final view = request.view;
   var hash = 0x811C9DC5;
   void mix(int value) {

@@ -1,4 +1,5 @@
 import 'bot.dart';
+import 'expert_bot.dart';
 import 'heuristic_bot.dart';
 import 'random_bot.dart';
 import 'search_bot.dart';
@@ -9,6 +10,7 @@ const Map<String, int> botLevels = {
   RandomBot.id: RandomBot.level,
   HeuristicBot.id: HeuristicBot.level,
   SearchBot.id: SearchBot.level,
+  ExpertBot.id: ExpertBot.level,
 };
 
 /// Builds the bot that [spec] names. The specification is all that a bot is
@@ -21,5 +23,6 @@ Bot createBot(BotSpec spec) => switch (spec.botId) {
   RandomBot.id => RandomBot(spec),
   HeuristicBot.id => HeuristicBot(spec),
   SearchBot.id => SearchBot(spec),
+  ExpertBot.id => ExpertBot(spec),
   _ => throw ArgumentError.value(spec.botId, 'spec.botId', 'unknown bot'),
 };

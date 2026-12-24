@@ -47,24 +47,29 @@ final class HeuristicBot implements Bot {
 
   /// The answer of [chooseMove] with no future, for a caller that plays
   /// many moves in a row.
-  Move? choose(BotRequest request) {
-    final move = _choose(request.view, request.mustAct);
+  ///
+  /// With [mayCall] false the bot calls no Tichu: the answer is its move
+  /// without the call. A bot that decides its calls in another way asks so.
+  Move? choose(BotRequest request, {bool mayCall = true}) {
+    final move = _choose(request.view, request.mustAct, mayCall);
     if (move == null && request.mustAct) {
       throw StateError('seat ${request.view.seat} must act with no move');
     }
     return move;
   }
 
-  static Move? _choose(SeatView view, bool mustAct) {
+  static Move? _choose(SeatView view, bool mustAct, bool mayCall) {
     final seat = view.seat;
     switch (view.phase) {
       case Phase.grandTichu:
         if (view.grandTichuDecided[seat]) return null;
-        return GrandTichuDecision(_wantsGrandTichu(view.hand));
+        return GrandTichuDecision(wantsGrandTichu(view.hand));
       case Phase.exchange:
         if (!mustAct) {
           // The call request: a call or no move, and never exchange cards.
-          return _mayCall(view) && _Thinker(view).wantsTichu(early: true)
+          return mayCall &&
+                  _mayCall(view) &&
+                  _Thinker(view).wantsTichu(early: true)
               ? const CallTichu()
               : null;
         }
@@ -73,7 +78,7 @@ final class HeuristicBot implements Bot {
       case Phase.playing:
         if (view.hand.isEmpty) return null;
         final thinker = _Thinker(view);
-        if (_mayCall(view) && thinker.wantsTichu(early: false)) {
+        if (mayCall && _mayCall(view) && thinker.wantsTichu(early: false)) {
           return const CallTichu();
         }
         if (view.turn != seat) return thinker.bombOutOfTurn();
@@ -96,7 +101,7 @@ final class HeuristicBot implements Bot {
 
   /// Grand Tichu: the first 8 cards are worth [_grandTichuLimit] points or
   /// more. The Dragon, the Phoenix, the Aces, the Kings and a bomb count.
-  static bool _wantsGrandTichu(List<Card> hand) {
+  static bool wantsGrandTichu(List<Card> hand) {
     var score = 0.0;
     final perRank = List<int>.filled(16, 0);
     for (final card in hand) {

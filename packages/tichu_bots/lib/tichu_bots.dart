@@ -6,6 +6,7 @@ library;
 
 export 'src/bot.dart';
 export 'src/create_bot.dart';
+export 'src/expert_bot.dart';
 export 'src/heuristic_bot.dart';
 export 'src/random_bot.dart';
 export 'src/search_bot.dart';
