@@ -13,6 +13,12 @@
 // A bot is `random`, `heuristic`, `search:<deals>` or `expert:<deals>`,
 // the last one also with its options: `expert:<deals>:<options>`.
 //
+// `heuristic@<params>` and `search:<deals>@<params>` play with other numbers
+// of the rules of the heuristic bot (for the search bot: of the player of
+// its playouts). <params> is `tuned` for [HeuristicParams.tuned], or the
+// path of a file with one line `<name> <value>` for each parameter that is
+// not at its default value, as the tuner (tool/tune.dart) writes it.
+//
 // With `--out <file>` the tool also writes one line for each deal, and
 // `duel --merge <file> ...` prints the result of all deals of such files:
 // the bot lab (.github/workflows/bot-lab.yml) plays the parts of a duel on
@@ -125,7 +131,7 @@ void report(List<List<int>> results) {
 
 /// The specification of the bot [name] with [seed].
 BotSpec specOf(String name, int seed) {
-  final parts = name.split(':');
+  final parts = name.split('@').first.split(':');
   final level = botLevels[parts[0]];
   if (level == null || parts.length > 3) {
     throw FormatException('Unknown bot "$name"');
@@ -139,15 +145,51 @@ BotSpec specOf(String name, int seed) {
 }
 
 /// The bot [name] with [seed]. The expert bot takes its options as a third
-/// part, see [ExpertOptions.parse].
+/// part, see [ExpertOptions.parse]. The heuristic bot and the search bot
+/// take the numbers of the rules after an `@`, see [paramsOf].
 Bot botOf(String name, int seed) {
   final spec = specOf(name, seed);
+  final at = name.indexOf('@');
+  if (at >= 0) {
+    final params = paramsOf(name.substring(at + 1));
+    return switch (spec.botId) {
+      HeuristicBot.id => HeuristicBot(spec, params: params),
+      SearchBot.id => SearchBot(spec, playerParams: params),
+      _ => throw FormatException('The bot "${spec.botId}" takes no parameters'),
+    };
+  }
   final parts = name.split(':');
   if (parts.length < 3) return createBot(spec);
   if (spec.botId != ExpertBot.id) {
     throw FormatException('The bot "${spec.botId}" takes no options');
   }
   return ExpertBot(spec, options: ExpertOptions.parse(parts[2]));
+}
+
+final Map<String, HeuristicParams> _params = {};
+
+/// The parameters with [name]: `tuned`, or the path of a file with one line
+/// `<name> <value>` for each parameter that differs from its default value.
+HeuristicParams paramsOf(String name) => _params[name] ??= switch (name) {
+  'tuned' => HeuristicParams.tuned,
+  _ => readParams(File(name).readAsLinesSync()),
+};
+
+/// The parameters of [lines], each `<name> <value>`. A parameter with no
+/// line keeps its default value. An empty line and a line that starts with
+/// `#` do not count.
+HeuristicParams readParams(List<String> lines) {
+  final values = const HeuristicParams().values;
+  for (final line in lines) {
+    final words = line.trim().split(RegExp(r'\s+'));
+    if (words.first.isEmpty || words.first.startsWith('#')) continue;
+    final index = HeuristicParams.names.indexOf(words.first);
+    if (index < 0 || words.length != 2) {
+      throw FormatException('No parameter line: "$line"');
+    }
+    values[index] = double.parse(words[1]);
+  }
+  return HeuristicParams.fromValues(values);
 }
 
 /// Plays the deal of [seed] 2 times. Returns the score of A less the score

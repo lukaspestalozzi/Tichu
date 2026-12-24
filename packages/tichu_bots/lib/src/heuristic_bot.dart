@@ -1,6 +1,7 @@
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'bot.dart';
+import 'heuristic_params.dart';
 
 /// A bot that plays with hand-written rules: level 1 of the bot ladder
 /// (E02-REQ-04).
@@ -31,7 +32,10 @@ import 'bot.dart';
 ///   about to finish or that has called.
 /// - Dragon trick: to the opponent with more cards.
 final class HeuristicBot implements Bot {
-  HeuristicBot(this.spec);
+  /// The bot of [spec]. [params] are the numbers of its rules: with none
+  /// the bot plays with the default values.
+  HeuristicBot(this.spec, {this.params = const HeuristicParams()})
+    : _numbers = _Numbers(params);
 
   /// The bot id of this bot in a [BotSpec].
   static const String id = 'heuristic';
@@ -41,6 +45,11 @@ final class HeuristicBot implements Bot {
 
   @override
   final BotSpec spec;
+
+  /// The numbers of the rules of this bot.
+  final HeuristicParams params;
+
+  final _Numbers _numbers;
 
   @override
   Future<Move?> chooseMove(BotRequest request) async => choose(request);
@@ -58,26 +67,26 @@ final class HeuristicBot implements Bot {
     return move;
   }
 
-  static Move? _choose(SeatView view, bool mustAct, bool mayCall) {
+  Move? _choose(SeatView view, bool mustAct, bool mayCall) {
     final seat = view.seat;
     switch (view.phase) {
       case Phase.grandTichu:
         if (view.grandTichuDecided[seat]) return null;
-        return GrandTichuDecision(wantsGrandTichu(view.hand));
+        return GrandTichuDecision(wantsGrandTichu(view.hand, params));
       case Phase.exchange:
         if (!mustAct) {
           // The call request: a call or no move, and never exchange cards.
           return mayCall &&
                   _mayCall(view) &&
-                  _Thinker(view).wantsTichu(early: true)
+                  _Thinker(view, _numbers).wantsTichu(early: true)
               ? const CallTichu()
               : null;
         }
         if (view.exchanged[seat]) return null;
-        return _Thinker(view).exchange();
+        return _Thinker(view, _numbers).exchange();
       case Phase.playing:
         if (view.hand.isEmpty) return null;
-        final thinker = _Thinker(view);
+        final thinker = _Thinker(view, _numbers);
         if (mayCall && _mayCall(view) && thinker.wantsTichu(early: false)) {
           return const CallTichu();
         }
@@ -99,26 +108,31 @@ final class HeuristicBot implements Bot {
       view.hand.length == 14 &&
       (view.phase != Phase.exchange || !view.exchanged.contains(true));
 
-  /// Grand Tichu: the first 8 cards are worth [_grandTichuLimit] points or
-  /// more. The Dragon, the Phoenix, the Aces, the Kings and a bomb count.
-  static bool wantsGrandTichu(List<Card> hand) {
+  /// Grand Tichu: the first 8 cards are worth
+  /// [HeuristicParams.grandTichuLimit] points or more. The Dragon, the
+  /// Phoenix, the Aces, the Kings and a bomb count. [params] are the numbers
+  /// of the rule: the default values with none.
+  static bool wantsGrandTichu(
+    List<Card> hand, [
+    HeuristicParams params = const HeuristicParams(),
+  ]) {
     var score = 0.0;
     final perRank = List<int>.filled(16, 0);
     for (final card in hand) {
       if (card == Card.dragon) {
-        score += 3;
+        score += params.grandDragon;
       } else if (card == Card.phoenix) {
-        score += 2.5;
+        score += params.grandPhoenix;
       } else if (card.isSuited) {
-        if (++perRank[card.rank] == 4) score += 3;
+        if (++perRank[card.rank] == 4) score += params.grandBomb;
         if (card.rank == Card.aceRank) {
-          score += 1.5;
+          score += params.grandAce;
         } else if (card.rank == Card.kingRank) {
-          score += 0.5;
+          score += params.grandKing;
         }
       }
     }
-    return score >= _grandTichuLimit;
+    return score >= params.grandTichuLimit;
   }
 
   /// The opponent that gets a Dragon trick: the one with more cards, which
@@ -140,58 +154,48 @@ final class HeuristicBot implements Bot {
 }
 
 // ---------------------------------------------------------------------------
-// The numbers of the rules. A hand is measured in "tricks to give away":
-// each combination costs [_groupCost], and a combination that wins a trick
-// with the chance s gives 2 * s back.
+// The numbers of the rules
 
-/// The 8-card score from which the bot calls Grand Tichu.
-const double _grandTichuLimit = 5.5;
+/// The numbers of the rules of one bot: its [HeuristicParams] and the
+/// lists that follow from them.
+final class _Numbers {
+  _Numbers(this.params)
+    : singleOdds = _powers(params.singleOdds, 60),
+      pairOdds = [1, 1, params.pairOdds2, params.pairOdds3, params.pairOdds4],
+      tripleOdds = [1, 1, 1, params.tripleOdds3, params.tripleOdds4];
 
-/// The bot calls Tichu when the cost of its 14 cards is at most this.
-const double _tichuLimit = -0.4;
+  final HeuristicParams params;
 
-/// The same before the exchange, where 3 cards of the hand still change.
-const double _earlyTichuLimit = -1.2;
+  /// The chance that no opponent beats a single card, for each card that is
+  /// higher and not seen yet: `singleOdds[n]` is
+  /// [HeuristicParams.singleOdds] to the power of n.
+  final List<double> singleOdds;
 
-/// What one combination in a hand costs before its chance to win.
-const double _groupCost = 1.1;
+  /// The chance that no opponent holds a higher pair of a rank, by the
+  /// number of cards of that rank that are not seen yet.
+  final List<double> pairOdds;
 
-/// What a bomb in a hand is worth.
-const double _bombValue = 1.6;
+  /// The same for a triple.
+  final List<double> tripleOdds;
 
-/// What the Dog in a hand costs: it needs a lead and wins nothing.
-const double _dogCost = 0.6;
-
-/// A combination with at least this chance to win counts as a winner.
-const double _winner = 0.85;
-
-/// The chance that no opponent beats a single card, for each card that is
-/// higher and not seen yet: `_singleOdds[n]` is 0.55 to the power of n.
-final List<double> _singleOdds = _powers(0.55, 60);
-
-/// The chance that no opponent holds a higher pair of a rank, by the
-/// number of cards of that rank that are not seen yet.
-const List<double> _pairOdds = [1, 1, 0.78, 0.55, 0.4];
-
-/// The same for a triple.
-const List<double> _tripleOdds = [1, 1, 1, 0.93, 0.78];
-
-List<double> _powers(double base, int count) {
-  final powers = List<double>.filled(count, 1);
-  for (var i = 1; i < count; i++) {
-    powers[i] = powers[i - 1] * base;
+  static List<double> _powers(double base, int count) {
+    final powers = List<double>.filled(count, 1);
+    for (var i = 1; i < count; i++) {
+      powers[i] = powers[i - 1] * base;
+    }
+    return powers;
   }
-  return powers;
+
+  double straightStrength(int length, int high) => switch (length) {
+    5 => params.straight5 + params.straight5Rank * (high - 5),
+    6 => params.straight6 + params.straight6Rank * (high - 6),
+    _ => params.longStraight,
+  };
+
+  double pairSequenceStrength(int pairs, int high) => pairs == 2
+      ? params.pairSequence2 + params.pairSequence2Rank * (high - 3)
+      : params.longPairSequence;
 }
-
-double _straightStrength(int length, int high) => switch (length) {
-  5 => 0.5 + 0.03 * (high - 5),
-  6 => 0.7 + 0.02 * (high - 6),
-  _ => 0.9,
-};
-
-double _pairSequenceStrength(int pairs, int high) =>
-    pairs == 2 ? 0.45 + 0.03 * (high - 3) : 0.9;
 
 // ---------------------------------------------------------------------------
 // The hand
@@ -349,7 +353,10 @@ final class _Option {
 
 /// The reading of one seat view: what the bot works out for one request.
 final class _Thinker {
-  _Thinker(this.view) : seat = view.seat, shape = _Shape(view.hand) {
+  _Thinker(this.view, this.numbers)
+    : seat = view.seat,
+      shape = _Shape(view.hand),
+      _p = numbers.params {
     // The cards that every seat saw: the finished tricks and the open one.
     final gone = List<int>.filled(15, 0);
     var dragonGone = false;
@@ -387,27 +394,34 @@ final class _Thinker {
     }
     final dragonOut = !dragonGone && !holdsDragon;
     final phoenixOut = !phoenixGone && !holdsPhoenix;
-    _phoenixStrength = dragonOut ? 0.6 : 0.95;
+    _phoenixStrength = dragonOut ? _p.phoenixUnderDragon : _p.phoenixStrength;
 
     // The chances of a single, a pair and a triple of each rank, from the
     // cards of the higher ranks that are in the hands of the other seats.
     var higher = (dragonOut ? 1 : 0) + (phoenixOut ? 1 : 0);
-    var pair = phoenixOut ? 0.9 : 1.0;
+    var pair = phoenixOut ? _p.phoenixPairOdds : 1.0;
     var triple = 1.0;
+    final singleOdds = numbers.singleOdds;
+    final pairOdds = numbers.pairOdds;
+    final tripleOdds = numbers.tripleOdds;
     for (var rank = Card.aceRank; rank >= 2; rank--) {
-      _single[rank] = _singleOdds[higher];
+      _single[rank] = singleOdds[higher];
       _pair[rank] = pair;
       _triple[rank] = triple;
       final out = 4 - gone[rank];
       higher += out;
-      pair *= _pairOdds[out];
-      triple *= _tripleOdds[out];
+      pair *= pairOdds[out];
+      triple *= tripleOdds[out];
     }
   }
 
   final SeatView view;
+  final _Numbers numbers;
   final int seat;
   final _Shape shape;
+
+  /// The parameters of [numbers].
+  final HeuristicParams _p;
 
   /// The chance to win a trick with a single, a pair and a triple of each
   /// rank. A single of rank 0 or 1 never wins.
@@ -441,7 +455,7 @@ final class _Thinker {
   }
 
   double _fullHouseStrength(int rank) =>
-      _triple[rank] + (1 - _triple[rank]) * 0.35;
+      _triple[rank] + (1 - _triple[rank]) * _p.fullHousePair;
 
   // -------------------------------------------------------------------------
   // The cost of a hand
@@ -449,7 +463,7 @@ final class _Thinker {
   /// The cost of the hand of [shape] with its bombs.
   double get _handCost =>
       _cost(shape.counts, shape.phoenix, shape.dragon, shape.dog) -
-      _bombValue * shape.bombs.length;
+      _p.bombValue * shape.bombs.length;
 
   /// The cost of a hand with [counts] cards of each rank and the named
   /// special cards, with no bombs: the lower, the better. With [groups] the
@@ -467,11 +481,11 @@ final class _Thinker {
     }
     var total = 0.0;
     if (dragon) {
-      total += _groupCost - 2;
+      total += _p.groupCost - 2;
       groups?.add(const _Group(_Kind.dragon, 1, high: 15));
     }
     if (dog) {
-      total += _dogCost;
+      total += _p.dogCost;
       groups?.add(const _Group(_Kind.dog, 0));
     }
 
@@ -503,8 +517,8 @@ final class _Thinker {
       for (var r = low; r <= high; r++) {
         work[r]--;
       }
-      final strength = _straightStrength(high - low + 1, high);
-      final straight = _groupCost - 2 * strength;
+      final strength = numbers.straightStrength(high - low + 1, high);
+      final straight = _p.groupCost - 2 * strength;
       final without = _sets(work, phoenix, null);
       if (straight + without < sets) {
         total += straight;
@@ -525,7 +539,7 @@ final class _Thinker {
   double _sets(List<int> work, bool phoenix, List<_Group>? groups) {
     var sum = 0.0;
     if (work[1] > 0) {
-      sum += _groupCost;
+      sum += _p.groupCost;
       groups?.add(const _Group(_Kind.single, 0, high: 1));
     }
     var pairs = 0;
@@ -542,8 +556,8 @@ final class _Thinker {
       if (runStart != 0) {
         final length = rank - runStart;
         if (length >= 2) {
-          final strength = _pairSequenceStrength(length, rank - 1);
-          sum += _groupCost - 2 * strength;
+          final strength = numbers.pairSequenceStrength(length, rank - 1);
+          sum += _p.groupCost - 2 * strength;
           groups?.add(
             _Group(_Kind.pairSequence, strength, high: rank - 1, low: runStart),
           );
@@ -563,9 +577,9 @@ final class _Thinker {
     var pair = 0;
     for (var i = 0; i < triples; i++) {
       final rank = _tripleRanks[i];
-      if (pair < pairs && _pair[_pairRanks[pair]] < 0.4) {
+      if (pair < pairs && _pair[_pairRanks[pair]] < _p.fullHousePairLimit) {
         final strength = _fullHouseStrength(rank);
-        sum += _groupCost - 2 * strength;
+        sum += _p.groupCost - 2 * strength;
         groups?.add(
           _Group(
             _Kind.fullHouse,
@@ -576,13 +590,13 @@ final class _Thinker {
         );
         pair++;
       } else {
-        sum += _groupCost - 2 * _triple[rank];
+        sum += _p.groupCost - 2 * _triple[rank];
         groups?.add(_Group(_Kind.triple, _triple[rank], high: rank));
       }
     }
     for (; pair < pairs; pair++) {
       final rank = _pairRanks[pair];
-      sum += _groupCost - 2 * _pair[rank];
+      sum += _p.groupCost - 2 * _pair[rank];
       groups?.add(_Group(_Kind.pair, _pair[rank], high: rank));
     }
 
@@ -590,7 +604,7 @@ final class _Thinker {
     // the hand most.
     var phoenixRank = 0;
     if (phoenix) {
-      final alone = _groupCost - 2 * _phoenixStrength;
+      final alone = _p.groupCost - 2 * _phoenixStrength;
       var best = 0.0;
       for (var i = 0; i < singles; i++) {
         final rank = _singleRanks[i];
@@ -608,7 +622,7 @@ final class _Thinker {
     }
     for (var i = 0; i < singles; i++) {
       final rank = _singleRanks[i];
-      sum += _groupCost - 2 * _single[rank];
+      sum += _p.groupCost - 2 * _single[rank];
       if (rank == phoenixRank) {
         groups?.add(
           _Group(_Kind.pair, _pair[rank], high: rank, withPhoenix: true),
@@ -673,7 +687,8 @@ final class _Thinker {
         dog = false;
       }
     }
-    return _cost(rest, phoenix, dragon, dog) - _bombValue * shape.bombs.length;
+    return _cost(rest, phoenix, dragon, dog) -
+        _p.bombValue * shape.bombs.length;
   }
 
   /// The cost of the hand after the play of any [cards] of it.
@@ -684,7 +699,7 @@ final class _Thinker {
     ];
     final after = _Shape(rest);
     return _cost(after.counts, after.phoenix, after.dragon, after.dog) -
-        _bombValue * after.bombs.length;
+        _p.bombValue * after.bombs.length;
   }
 
   /// The chance that [combination] wins the trick when it lies on [top].
@@ -699,8 +714,11 @@ final class _Thinker {
       CombinationType.pair => _pair[rank],
       CombinationType.triple => _triple[rank],
       CombinationType.fullHouse => _fullHouseStrength(rank),
-      CombinationType.straight => _straightStrength(combination.length, rank),
-      CombinationType.pairSequence => _pairSequenceStrength(
+      CombinationType.straight => numbers.straightStrength(
+        combination.length,
+        rank,
+      ),
+      CombinationType.pairSequence => numbers.pairSequenceStrength(
         combination.length ~/ 2,
         rank,
       ),
@@ -720,12 +738,16 @@ final class _Thinker {
     for (var other = 0; other < seatCount; other++) {
       if (other == seat) continue;
       // A seat that has played many cards is ahead.
-      if (view.cardCounts[other] < 10) return false;
+      if (view.cardCounts[other] < _p.tichuFewestCards) return false;
       if (other != _partner && view.calls[other] != TichuCall.none) {
         opponentCalled = true;
       }
     }
-    final limit = early || opponentCalled ? _earlyTichuLimit : _tichuLimit;
+    final limit = early
+        ? _p.earlyTichuLimit
+        : opponentCalled
+        ? _p.contestedTichuLimit
+        : _p.tichuLimit;
     return _handCost <= limit;
   }
 
@@ -751,7 +773,8 @@ final class _Thinker {
         if (counts[rank] == 0) continue;
         counts[rank]--;
         final cost =
-            _cost(counts, shape.phoenix, shape.dragon, dog) + 0.07 * rank;
+            _cost(counts, shape.phoenix, shape.dragon, dog) +
+            _p.exchangeRankCost * rank;
         counts[rank]++;
         if (cost < bestCost) {
           bestCost = cost;
@@ -792,8 +815,8 @@ final class _Thinker {
       }
     } else if (called ||
         _cost(counts, shape.phoenix, shape.dragon, dog) -
-                _bombValue * shape.bombs.length <=
-            _tichuLimit + 1) {
+                _p.bombValue * shape.bombs.length <=
+            _p.tichuLimit + _p.exchangeKeepMargin) {
       // A hand that can win the round keeps its high cards.
       forPartner = weakest(withDog: false);
     }
@@ -926,7 +949,7 @@ final class _Thinker {
         group.kind == _Kind.phoenix ? 0 : group.strength;
     var losers = 0;
     for (final group in groups) {
-      if (onLead(group) < _winner) losers++;
+      if (onLead(group) < _p.winner) losers++;
     }
 
     _Group? pick;
@@ -936,7 +959,7 @@ final class _Thinker {
       var bestKey = double.negativeInfinity;
       for (final group in groups) {
         final strength = onLead(group);
-        if (strength < _winner) continue;
+        if (strength < _p.winner) continue;
         final key = group.kind == _Kind.bomb ? 0.0 : strength;
         if (key > bestKey) {
           bestKey = key;
@@ -951,7 +974,7 @@ final class _Thinker {
       var bestKey = double.infinity;
       for (final group in groups) {
         final strength = onLead(group);
-        if (strength >= _winner) continue;
+        if (strength >= _p.winner) continue;
         double key;
         if (group.kind == _Kind.dog) {
           key = partnerPlays ? -1 : 500;
@@ -961,7 +984,7 @@ final class _Thinker {
           // An opponent with one card left: no low single.
           key = 300 - group.high.toDouble();
         } else {
-          key = strength * 10 + group.high * 0.01;
+          key = strength * 10 + group.high * _p.leadRankWeight;
         }
         if (key < bestKey) {
           bestKey = key;
@@ -1004,14 +1027,14 @@ final class _Thinker {
     }
     final fewest = _fewestOpponentCards;
     var worth = 1.0;
-    if (fewest <= 3) worth += (4 - fewest) * 0.5;
+    if (fewest <= 3) worth += (4 - fewest) * _p.nearEndWorth;
     if (view.calls[owner] != TichuCall.none && view.finishOrder.isEmpty) {
-      worth += 0.5;
+      worth += _p.callWorth;
     }
-    if (points > 0) worth += points * 0.02;
+    if (points > 0) worth += points * _p.pointWorth;
 
     _Option? best;
-    var bestScore = _handCost + 0.15 + (worth - 1) * 0.5;
+    var bestScore = _handCost + _p.passMargin + (worth - 1) * _p.passWorth;
     for (final option in options) {
       if (option.cards.length == handSize) {
         if (protect) continue;
@@ -1020,7 +1043,9 @@ final class _Thinker {
       final strength = _strengthOf(option.combination, top);
       var score = _costAfter(option.cards) - strength * worth;
       // The Dragon trick goes to an opponent with its points.
-      if (option.combination.isDragon && points > 0) score += points * 0.04;
+      if (option.combination.isDragon && points > 0) {
+        score += points * _p.dragonPointCost;
+      }
       if (score < bestScore) {
         bestScore = score;
         best = option;
@@ -1186,9 +1211,9 @@ final class _Thinker {
     final ownerCalled =
         view.calls[owner] != TichuCall.none && view.finishOrder.isEmpty;
     var wanted =
-        points >= 20 ||
-        (ownerCards >= 1 && ownerCards <= 2) ||
-        (ownerCalled && ownerCards <= 7);
+        points >= _p.bombPoints ||
+        (ownerCards >= 1 && ownerCards <= _p.bombOwnerCards) ||
+        (ownerCalled && ownerCards <= _p.bombCalledCards);
     if (!wanted && !_partnerCallLive) {
       // The bomb wins the trick, and the rest of the hand is one play.
       final others = [

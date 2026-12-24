@@ -2,6 +2,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 
 import 'bot.dart';
 import 'heuristic_bot.dart';
+import 'heuristic_params.dart';
 
 /// A bot that looks ahead: level 2 of the bot ladder (E02-REQ-12).
 ///
@@ -49,20 +50,26 @@ import 'heuristic_bot.dart';
 /// searches, for the bot report ([fewestDeals]). No decision reads it.
 final class SearchBot implements Bot, DealCounter {
   /// The bot of [spec]. [startClock] is the clock of the search by time: a
-  /// test passes its own one.
+  /// test passes its own one. [playerParams] are the numbers of the rules
+  /// of the heuristic bot that plays the playouts: the default values with
+  /// none.
   ///
   /// Throws an [ArgumentError] when the playout count of [spec] is below 1,
   /// and when its time budget is below 1 ms or no whole number of
   /// milliseconds.
-  SearchBot(this.spec, {this._startClock = _startStopwatch})
-    : playouts = spec.playouts,
-      _player = HeuristicBot(
-        BotSpec(
-          botId: HeuristicBot.id,
-          level: HeuristicBot.level,
-          seed: spec.seed,
-        ),
-      ) {
+  SearchBot(
+    this.spec, {
+    this._startClock = _startStopwatch,
+    HeuristicParams playerParams = const HeuristicParams(),
+  }) : playouts = spec.playouts,
+       _player = HeuristicBot(
+         BotSpec(
+           botId: HeuristicBot.id,
+           level: HeuristicBot.level,
+           seed: spec.seed,
+         ),
+         params: playerParams,
+       ) {
     final playouts = this.playouts;
     if (playouts != null && playouts < 1) {
       throw ArgumentError.value(playouts, 'spec.playouts', 'below 1');
