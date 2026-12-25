@@ -1,3 +1,4 @@
 # The duels of the bot lab, see .github/workflows/bot-lab.yml.
 # <name> <bot A> <bot B> <deals of one part> <parts>
-apptime expert:200@app:1000 expert:80@app 30 20
+t80x4 expert:80@app:4000 expert:200@app:2000 30 20
+t80cap expert:80@app:4000 expert:80@app 30 20

@@ -36,7 +36,7 @@ Map<String, Object?> storedForm([Map<String, Object?> change = const {}]) => {
   'limits': {
     '2': {'deals': 80, 'budgetMs': 2000},
     '3': {'deals': 200, 'budgetMs': 4000},
-    '4': {'deals': 200, 'budgetMs': 2000},
+    '4': {'deals': 80, 'budgetMs': 4000},
   },
   'targetPoints': 500,
   ...change,
@@ -150,7 +150,7 @@ void main() {
         (1, null, null),
         (2, 80, const Duration(seconds: 2)),
         (3, 200, const Duration(seconds: 4)),
-        (4, 200, const Duration(seconds: 2)),
+        (4, 80, const Duration(seconds: 4)),
       ],
     );
     // A level with its preset limits is the level of the app.

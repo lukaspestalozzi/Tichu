@@ -167,15 +167,19 @@ const BotLevel searchStrongBotLevel = BotLevel(
 /// The level "Expert": the expert bot, which searches with a trained
 /// network (E02-REQ-23).
 ///
-/// A playout of this bot costs far more than one of the search bot, so on
-/// a phone its time limit ends most searches and decides how strong the
-/// bot plays. The deal limit is where more deals stop to pay off.
+/// A playout of this bot costs far more than one of the search bot, and a
+/// search of a move with many candidates takes several times as long as
+/// one with few. So the deal limit ends most searches, and the time limit
+/// only cuts the long ones. A time limit that ends most searches leaves
+/// the moves with many candidates, the difficult ones, with the fewest
+/// deals: with 200 deals and 1 s the bot lost 19.2 ± 4.5 points a round
+/// against the bot with 80 deals and no time limit.
 const BotLevel expertBotLevel = BotLevel(
   level: ExpertBot.level,
   botId: ExpertBot.id,
   plays: _expertPlays,
-  deals: 200,
-  budget: Duration(seconds: 2),
+  deals: 80,
+  budget: Duration(seconds: 4),
 );
 
 /// The bot levels that the app offers, from the weakest to the strongest.

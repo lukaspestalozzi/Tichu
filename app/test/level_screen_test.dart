@@ -791,12 +791,12 @@ void main() {
     });
 
     test('E02-REQ-23: the level "Expert" is the expert bot with the '
-        'seat view and its own 2 limits: 200 deals and 2 s', () {
+        'seat view and its own 2 limits: 80 deals and 4 s', () {
       expect(expertBotLevel.botId, ExpertBot.id);
       expect(expertBotLevel.level, 4);
       expect(expertBotLevel.information, InformationAccess.seatView);
-      expect(expertBotLevel.deals, 200);
-      expect(expertBotLevel.budget, const Duration(seconds: 2));
+      expect(expertBotLevel.deals, 80);
+      expect(expertBotLevel.budget, const Duration(seconds: 4));
       expect(expertBotLevel.hasLimits, isTrue);
       // The level screen offers both limits.
       expect(searchDealsChoices, contains(expertBotLevel.deals));
