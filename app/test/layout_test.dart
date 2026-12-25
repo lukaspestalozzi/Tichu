@@ -178,6 +178,22 @@ SeatView matchEndView() => seatView(
   roundIndex: 7,
 );
 
+/// The rows of the bot report of a match with a search bot, from top to
+/// bottom, as the keys of their values name them.
+const List<String> _reportRows = [
+  'level',
+  'moves',
+  'mean',
+  'longest',
+  'faults',
+  'deals-mean',
+  'deals',
+  'by-time',
+  'tichu',
+  'grand-tichu',
+  'first',
+];
+
 void main() {
   // E02-REQ-08, E02-REQ-16, E02-REQ-23: the level screen with the 5 levels
   // of the app, and with the first 4 and the first 2 of them, with the font
@@ -852,29 +868,26 @@ void main() {
         expect(tester.takeException(), isNull);
         final dialog = tester.getRect(byKey('bot-report-dialog'));
         expect(inside(screen, dialog), isTrue, reason: '$dialog');
-        // Every value, the line about "Continue" and "Close" are in sight
-        // with no scrolling.
+        // E02-REQ-26: the report has more rows than a phone is high, so
+        // the rows scroll. The first row is in sight at once. Every value
+        // and the line about "Continue" come in sight by scrolling, and
+        // "Close" stays in sight.
+        for (final seat in [3, 2, 1]) {
+          final rect = tester.getRect(byKey('report-level-$seat'));
+          expect(inside(dialog, rect), isTrue, reason: 'level $seat: $rect');
+        }
         for (final key in [
-          for (final seat in [3, 2, 1]) ...[
-            'report-level-$seat',
-            'report-longest-$seat',
-            'report-faults-$seat',
-            'report-deals-$seat',
-          ],
+          for (final row in _reportRows)
+            for (final seat in [3, 2, 1]) 'report-$row-$seat',
           'bot-report-resumed',
-          'bot-report-close',
         ]) {
+          await tester.ensureVisible(byKey(key));
+          await tester.pump();
           final rect = tester.getRect(byKey(key));
           expect(inside(dialog, rect), isTrue, reason: '$key: $rect');
           expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+          expect(byKey('bot-report-close').hitTestable(), findsOneWidget);
         }
-        final scrollable = tester.state<ScrollableState>(
-          find.descendant(
-            of: byKey('bot-report-dialog'),
-            matching: find.byType(Scrollable),
-          ),
-        );
-        expect(scrollable.position.maxScrollExtent, 0);
         await tester.tap(byKey('bot-report-close'));
         await tester.pumpAndSettle();
         expect(byKey('bot-report-dialog'), findsNothing);
@@ -941,14 +954,12 @@ void main() {
         final dialog = tester.getRect(byKey('bot-report-dialog'));
         expect(inside(screen, dialog), isTrue, reason: '$dialog');
         for (final key in [
-          for (final seat in [3, 2, 1]) ...[
-            'report-level-$seat',
-            'report-longest-$seat',
-            'report-faults-$seat',
-            'report-deals-$seat',
-          ],
+          for (final row in _reportRows)
+            for (final seat in [3, 2, 1]) 'report-$row-$seat',
           'bot-report-resumed',
         ]) {
+          await tester.ensureVisible(byKey(key));
+          await tester.pump();
           final rect = tester.getRect(byKey(key));
           expect(inside(dialog, rect), isTrue, reason: '$key: $rect');
           expect(byKey(key).hitTestable(), findsOneWidget, reason: key);

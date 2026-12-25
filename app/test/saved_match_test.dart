@@ -822,7 +822,10 @@ void main() {
     expect(textOf(tester, 'report-level-1'), 'Rules');
     // No bot has searched since "Continue": no row of the deals.
     expect(byKey('report-deals-3'), findsNothing);
-    expect(textOf(tester, 'bot-report-resumed'), 'Counted since "Continue".');
+    expect(
+      textOf(tester, 'bot-report-resumed'),
+      'Moves, times, faults and searches: counted since "Continue".',
+    );
     await tester.tap(byKey('bot-report-close'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('back-home'));
@@ -978,7 +981,10 @@ void main() {
       );
       expect(textOf(tester, 'report-faults-$seat'), '0');
     }
-    expect(textOf(tester, 'bot-report-resumed'), 'Counted since "Continue".');
+    expect(
+      textOf(tester, 'bot-report-resumed'),
+      'Moves, times, faults and searches: counted since "Continue".',
+    );
     await tester.tap(byKey('bot-report-close'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('back-home'));

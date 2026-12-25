@@ -757,6 +757,16 @@ void main() {
           reason: 'seat $seat',
         );
         expect(bot.faults, 0, reason: 'seat $seat');
+        // The moves of the bot at its turn and their time together: each
+        // bot has answered "Grand Tichu?" at least, and no move took longer
+        // than the longest one.
+        expect(bot.moves, greaterThanOrEqualTo(1), reason: 'seat $seat');
+        expect(bot.thinkingTime, greaterThan(Duration.zero));
+        expect(
+          bot.thinkingTime,
+          lessThanOrEqualTo(bot.longestThinkingTime * bot.moves),
+        );
+        expect(bot.meanThinkingTime, bot.thinkingTime ~/ bot.moves);
       }
       // Each bot was asked: a time was measured.
       expect(
@@ -796,14 +806,16 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       final report = session.botReport;
-      expect(
-        report.seats[1],
-        const BotSeatReport(longestThinkingTime: limit, faults: 1),
+      // One move each, the answer to "Grand Tichu?", with the time limit
+      // as its time.
+      const late = BotSeatReport(
+        longestThinkingTime: limit,
+        faults: 1,
+        moves: 1,
+        thinkingTime: limit,
       );
-      expect(
-        report.seats[2],
-        const BotSeatReport(longestThinkingTime: limit, faults: 1),
-      );
+      expect(report.seats[1], late);
+      expect(report.seats[2], late);
       expect(report.seats[3]!.faults, 0);
       expect(report.seats[3]!.longestThinkingTime, lessThan(limit));
     });
@@ -920,6 +932,18 @@ void main() {
       for (final seat in report.seats.values) {
         expect(seat.faults, 0);
       }
+      // The searches, their deals together and their mean. No search of a
+      // bot with a deal count and no time limit ends by time.
+      for (final seat in [2, 3]) {
+        final bot = report.seats[seat]!;
+        expect(bot.searches, greaterThanOrEqualTo(1));
+        expect(bot.dealsPlayed, 3 * bot.searches);
+        expect(bot.meanDeals, 3);
+        expect(bot.searchesEndedByTime, 0);
+      }
+      expect(report.seats[1]!.searches, 0);
+      expect(report.seats[1]!.dealsPlayed, 0);
+      expect(report.seats[1]!.meanDeals, isNull);
     });
 
     test('the session asks the bot of each seat for the number when it '
@@ -939,11 +963,20 @@ void main() {
       addTearDown(session.dispose);
       expect(counters.keys, [1, 3]);
       expect(session.botReport.seats[1]!.fewestDeals, isNull);
-      counters[1]!.fewestDeals = 41;
+      counters[1]!
+        ..fewestDeals = 41
+        ..searches = 4
+        ..dealsPlayed = 250
+        ..searchesEndedByTime = 3;
       counters[3]!.fewestDeals = 200;
       var report = session.botReport;
       expect(report.seats[1]!.fewestDeals, 41);
+      expect(report.seats[1]!.searches, 4);
+      expect(report.seats[1]!.dealsPlayed, 250);
+      expect(report.seats[1]!.meanDeals, 62.5);
+      expect(report.seats[1]!.searchesEndedByTime, 3);
       expect(report.seats[2]!.fewestDeals, isNull);
+      expect(report.seats[2]!.searches, 0);
       expect(report.seats[3]!.fewestDeals, 200);
       counters[1]!.fewestDeals = 7;
       // A report that was built does not change.
@@ -1039,9 +1072,57 @@ void main() {
       );
       expect(
         with41.toString(),
-        'BotSeatReport(longest $time, 0 faults, fewest deals 41)',
+        'BotSeatReport(0 moves in ${Duration.zero}, longest $time, 0 faults, '
+        '0 searches, 0 deals, fewest 41, 0 ended by time)',
       );
-      expect(none.toString(), 'BotSeatReport(longest $time, 0 faults)');
+      expect(
+        none.toString(),
+        'BotSeatReport(0 moves in ${Duration.zero}, longest $time, 0 faults)',
+      );
+      // Each count is part of the value.
+      const full = BotSeatReport(
+        longestThinkingTime: time,
+        faults: 0,
+        moves: 5,
+        thinkingTime: Duration(milliseconds: 100),
+        fewestDeals: 41,
+        searches: 4,
+        dealsPlayed: 250,
+        searchesEndedByTime: 3,
+      );
+      BotSeatReport copy({
+        int moves = 5,
+        int thinkingMs = 100,
+        int searches = 4,
+        int dealsPlayed = 250,
+        int searchesEndedByTime = 3,
+      }) => BotSeatReport(
+        longestThinkingTime: time,
+        faults: 0,
+        moves: moves,
+        thinkingTime: Duration(milliseconds: thinkingMs),
+        fewestDeals: 41,
+        searches: searches,
+        dealsPlayed: dealsPlayed,
+        searchesEndedByTime: searchesEndedByTime,
+      );
+      expect(full, copy());
+      expect(full.hashCode, copy().hashCode);
+      expect(full, isNot(copy(moves: 6)));
+      expect(full, isNot(copy(thinkingMs: 101)));
+      expect(full, isNot(copy(searches: 5)));
+      expect(full, isNot(copy(dealsPlayed: 251)));
+      expect(full, isNot(copy(searchesEndedByTime: 2)));
+      expect(full.meanThinkingTime, const Duration(milliseconds: 20));
+      expect(full.meanDeals, 62.5);
+      expect(none.meanThinkingTime, isNull);
+      expect(none.meanDeals, isNull);
+      expect(
+        full.toString(),
+        'BotSeatReport(5 moves in ${const Duration(milliseconds: 100)}, '
+        'longest $time, 0 faults, 4 searches, 250 deals, fewest 41, '
+        '3 ended by time)',
+      );
     });
   });
 

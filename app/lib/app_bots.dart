@@ -47,20 +47,42 @@ final class BackgroundSearchBot implements Bot, DealCounter {
   int? _fewestDeals;
 
   @override
+  int get searches => _searches;
+  int _searches = 0;
+
+  @override
+  int get dealsPlayed => _dealsPlayed;
+  int _dealsPlayed = 0;
+
+  @override
+  int get searchesEndedByTime => _searchesEndedByTime;
+  int _searchesEndedByTime = 0;
+
+  @override
   Future<Move?> chooseMove(BotRequest request) async {
     final answer = await _searchInOtherIsolate(spec, request);
-    final deals = answer.deals;
+    final deals = answer.fewestDeals;
     final fewest = _fewestDeals;
     if (deals != null && (fewest == null || deals < fewest)) {
       _fewestDeals = deals;
     }
+    _searches += answer.searches;
+    _dealsPlayed += answer.dealsPlayed;
+    _searchesEndedByTime += answer.searchesEndedByTime;
     return answer.move;
   }
 }
 
-/// The answer of a bot that searches to one request, and the number of
-/// deals of its search: null for an answer with no search.
-typedef _Answer = ({Move? move, int? deals});
+/// The answer of a bot that searches to one request, and the counts of
+/// its searches for this request, see [DealCounter]: [fewestDeals] is null
+/// for an answer with no search.
+typedef _Answer = ({
+  Move? move,
+  int? fewestDeals,
+  int searches,
+  int dealsPlayed,
+  int searchesEndedByTime,
+});
 
 /// Answers [request] in a new isolate. A top-level function: the function
 /// that goes to the other isolate holds [spec] and [request], which are
@@ -71,5 +93,12 @@ Future<_Answer> _searchInOtherIsolate(BotSpec spec, BotRequest request) =>
 Future<_Answer> _answer(BotSpec spec, BotRequest request) async {
   final bot = createBot(spec);
   final move = await bot.chooseMove(request);
-  return (move: move, deals: (bot as DealCounter).fewestDeals);
+  final counter = bot as DealCounter;
+  return (
+    move: move,
+    fewestDeals: counter.fewestDeals,
+    searches: counter.searches,
+    dealsPlayed: counter.dealsPlayed,
+    searchesEndedByTime: counter.searchesEndedByTime,
+  );
 }

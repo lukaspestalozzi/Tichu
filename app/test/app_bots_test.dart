@@ -219,6 +219,9 @@ void main() {
       // The deals of the searches in the other isolate reach the bot of
       // the app, for the bot report.
       expect(background.fewestDeals, 3);
+      expect(background.searches, searched);
+      expect(background.dealsPlayed, 3 * searched);
+      expect(background.searchesEndedByTime, 0);
     });
 
     test('E02-REQ-23: the expert bot answers from the other isolate with '
@@ -250,10 +253,13 @@ void main() {
       // The searches of the round have played deals: at least the 2 of the
       // limit, in a search of one stage.
       expect((background as DealCounter).fewestDeals, greaterThanOrEqualTo(2));
-      expect(
-        (inThread as DealCounter).fewestDeals,
-        (background as DealCounter).fewestDeals,
-      );
+      final counted = background as DealCounter;
+      final expected = inThread as DealCounter;
+      expect(counted.fewestDeals, expected.fewestDeals);
+      expect(counted.searches, greaterThan(3));
+      expect(counted.searches, expected.searches);
+      expect(counted.dealsPlayed, expected.dealsPlayed);
+      expect(counted.searchesEndedByTime, 0);
     });
 
     test('a request that the search bot answers with no search counts no '

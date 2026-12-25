@@ -873,6 +873,39 @@ void main() {
       expect(bot.fewestDeals, 4);
     });
 
+    test('the bot counts its searches, their deals and the searches that '
+        'the time limit ended before the deal limit', () {
+      // 10 ms a deal: a budget of 100 ms has time for 9 deals.
+      final byTime = SearchBot(
+        searchSpec(7, playouts: null, budget: ms100),
+        startClock: () => TestClock.every(ms10).start(),
+      );
+      expect(byTime.searches, 0);
+      expect(byTime.dealsPlayed, 0);
+      expect(byTime.searchesEndedByTime, 0);
+      byTime.search(requestOf(view));
+      byTime.search(requestOf(view));
+      expect(byTime.searches, 2);
+      expect(byTime.dealsPlayed, 18);
+      expect(byTime.searchesEndedByTime, 2);
+      // A deal limit of 5 ends the search before the time does.
+      final byDeals = SearchBot(
+        searchSpec(7, playouts: 5, budget: ms100),
+        startClock: () => TestClock.every(ms10).start(),
+      );
+      byDeals.search(requestOf(view));
+      expect(byDeals.searches, 1);
+      expect(byDeals.dealsPlayed, 5);
+      expect(byDeals.searchesEndedByTime, 0);
+      // A search by count has no time limit.
+      final byCount = SearchBot(searchSpec(7, playouts: 3));
+      byCount.search(requestOf(view));
+      byCount.search(requestOf(view));
+      expect(byCount.searches, 2);
+      expect(byCount.dealsPlayed, 6);
+      expect(byCount.searchesEndedByTime, 0);
+    });
+
     test('a bot that has not searched has no count, also after requests '
         'that it answers with no search', () async {
       final bot = createBot(searchSpec(7, playouts: 3)) as SearchBot;

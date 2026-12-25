@@ -48,8 +48,8 @@ import 'heuristic_params.dart';
 ///   repeatable: the number of deals, and with it the answer, depends on
 ///   the speed of the machine. The phone uses this mode.
 ///
-/// The bot keeps one number between two requests: the fewest deals of its
-/// searches, for the bot report ([fewestDeals]). No decision reads it.
+/// The bot keeps the counts of its searches between two requests, for the
+/// bot report (see [DealCounter]). No decision reads them.
 final class SearchBot implements Bot, DealCounter {
   /// The bot of [spec]. [startClock] is the clock of the search by time: a
   /// test passes its own one. [playerParams] are the numbers of the rules
@@ -119,6 +119,18 @@ final class SearchBot implements Bot, DealCounter {
   @override
   int? get fewestDeals => _fewestDeals;
   int? _fewestDeals;
+
+  @override
+  int get searches => _searches;
+  int _searches = 0;
+
+  @override
+  int get dealsPlayed => _dealsPlayed;
+  int _dealsPlayed = 0;
+
+  @override
+  int get searchesEndedByTime => _searchesEndedByTime;
+  int _searchesEndedByTime = 0;
 
   /// The player of every seat in a playout, and of the requests before the
   /// first play of a round.
@@ -197,9 +209,12 @@ final class SearchBot implements Bot, DealCounter {
         if (now - used > longest) longest = now - used;
         used = now;
       } while (deals < mostDeals && used + longest <= limit);
+      if (deals < mostDeals) _searchesEndedByTime++;
     }
     final fewest = _fewestDeals;
     if (fewest == null || deals < fewest) _fewestDeals = deals;
+    _searches++;
+    _dealsPlayed += deals;
     final means = [for (final sum in sums) sum / deals];
 
     // The best mean; of equal means the first one, so the move of the

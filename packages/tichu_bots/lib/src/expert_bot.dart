@@ -188,9 +188,25 @@ final class ExpertBot implements Bot, DealCounter {
     params: HeuristicParams.tuned,
   );
 
+  /// The deals of a search of this bot are its playouts by the number of
+  /// its candidates: the deal limit for a search that played all its
+  /// playouts, and less for a search that the time limit ended. With
+  /// halving the candidates that stay in play more deals than that.
   @override
   int? get fewestDeals => _fewestDeals;
   int? _fewestDeals;
+
+  @override
+  int get searches => _searches;
+  int _searches = 0;
+
+  @override
+  int get dealsPlayed => _dealsPlayed;
+  int _dealsPlayed = 0;
+
+  @override
+  int get searchesEndedByTime => _searchesEndedByTime;
+  int _searchesEndedByTime = 0;
 
   @override
   Future<Move?> chooseMove(BotRequest request) async => choose(request);
@@ -347,6 +363,9 @@ final class ExpertBot implements Bot, DealCounter {
     );
     final fewest = _fewestDeals;
     if (fewest == null || outcome.deals < fewest) _fewestDeals = outcome.deals;
+    _searches++;
+    _dealsPlayed += outcome.deals;
+    if (outcome.endedByTime) _searchesEndedByTime++;
     return outcome.best;
   }
 
@@ -519,6 +538,7 @@ final class ExpertBot implements Bot, DealCounter {
         : elapsed() + (budget.limit - elapsed()) * share;
     var done = 0;
     var playouts = 0;
+    var endedByTime = false;
     var longest = Duration.zero;
     for (var stage = 0; stage < stages; stage++) {
       // The playouts that may be used up at the end of this stage.
@@ -539,6 +559,7 @@ final class ExpertBot implements Bot, DealCounter {
           used = now;
         } while (playouts + alive.length <= stageMost &&
             used + longest <= stageEnd);
+        if (playouts + alive.length <= stageMost) endedByTime = true;
       }
       for (final i in alive) {
         played[i] = done;
@@ -568,7 +589,8 @@ final class ExpertBot implements Bot, DealCounter {
     return _Outcome(
       [for (var i = 0; i < arms; i++) sums[i] / played[i]],
       best,
-      done,
+      (playouts / arms).round(),
+      endedByTime: endedByTime,
     );
   }
 
@@ -616,7 +638,12 @@ final class _Budget {
 }
 
 final class _Outcome {
-  const _Outcome(this.means, this.best, this.deals);
+  const _Outcome(
+    this.means,
+    this.best,
+    this.deals, {
+    required this.endedByTime,
+  });
 
   /// The mean result of each arm over the deals that it played.
   final List<double> means;
@@ -624,8 +651,12 @@ final class _Outcome {
   /// The arm with the best result among the arms of the last stage.
   final int best;
 
-  /// The number of deals of the arms of the last stage.
+  /// The playouts of the search by the number of its arms, rounded: the
+  /// deals of a search in which every arm plays every deal.
   final int deals;
+
+  /// True when the time ended a stage before its playouts were played.
+  final bool endedByTime;
 }
 
 Duration Function() _startStopwatch() {

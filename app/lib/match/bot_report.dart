@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu_engine/tichu_engine.dart' show TichuCall;
 import 'package:tichu_table/tichu_table.dart' show BotHolder, BotReport;
 
 import '../bot_levels.dart';
@@ -40,16 +41,26 @@ String? botLevelsText(AppLocalizations l10n, MatchController controller) {
   );
 }
 
-/// Opens the bot report (E02-REQ-11): a sheet with one column for each
-/// bot seat and the rows "Level", "Longest move" and "Faults".
+/// Opens the bot report (E02-REQ-11, E02-REQ-26): a sheet with one column
+/// for each bot seat and these rows.
 ///
-/// One more row, "Fewest deals", shows when the report holds the number
-/// for a seat: the fewest card distributions that the search bot of the
-/// seat played out for one move (OKR-4). A seat with no number has "–"
-/// there.
+/// - "Level", "Moves", "Average move", "Longest move" and "Faults": the
+///   moves of the bot at its turn, their mean thinking time, the longest
+///   time of any request and the bot faults.
+/// - "Deals per search", "Fewest deals" and "Ended by time", when the
+///   report holds the fewest deals of a seat: the mean and the fewest card
+///   distributions that the search bot of the seat played out for one move
+///   (OKR-4), and how many of its searches the time limit ended before the
+///   deal limit. A seat with no search has "–" there.
+/// - "Tichu made", "Grand Tichu made" and "Out first": the calls that the
+///   seat made of those it called, and the rounds in which it was out
+///   first. A seat with no call, and a match with no finished round, has
+///   "–".
 ///
 /// [report] comes from the game session (AD-6). After "Continue" the
-/// session counts from there, and the sheet says so in one more line.
+/// session counts from there, and the sheet says so in one more line. The
+/// last 3 rows come from the finished rounds of the match, which a saved
+/// match holds: they count the whole match.
 Future<void> showBotReport(
   BuildContext context,
   MatchController controller,
@@ -63,6 +74,20 @@ Future<void> showBotReport(
   final withDeals = seats.any(
     (seat) => report.seats[seat.seat]!.fewestDeals != null,
   );
+  final rounds = controller.view.rounds;
+
+  // "2 of 3", or "–" when there is nothing to count.
+  String ofText(int count, int total) =>
+      total == 0 ? '–' : l10n.botReportOf(count, total);
+
+  // The calls [call] that the seat made, of those that it called.
+  String callsText(BotSeat seat, TichuCall call) {
+    final called = rounds.where((round) => round.calls[seat.seat] == call);
+    return ofText(
+      called.where((round) => round.first == seat.seat).length,
+      called.length,
+    );
+  }
 
   // Room between 2 columns: 2 long level names do not run together.
   TableRow line(Widget label, Widget Function(BotSeat seat) value) => TableRow(
@@ -101,6 +126,23 @@ Future<void> showBotReport(
           ),
         ),
         const SizedBox(height: 4),
+        // The names of the seats stay in sight over the rows, which scroll:
+        // a table of its own with the columns of the rows.
+        Table(
+          columnWidths: const {0: FlexColumnWidth(1.5)},
+          defaultColumnWidth: const FlexColumnWidth(),
+          border: const TableBorder(bottom: BorderSide(color: Look.line)),
+          children: [
+            line(
+              const SizedBox.shrink(),
+              (seat) => Text(
+                seat.place,
+                style: sheetText.copyWith(fontWeight: FontWeight.w700),
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
         Flexible(
           child: SingleChildScrollView(
             child: Column(
@@ -114,15 +156,21 @@ Future<void> showBotReport(
                     horizontalInside: BorderSide(color: Look.line),
                   ),
                   children: [
-                    line(
-                      const SizedBox.shrink(),
-                      (seat) => Text(
-                        seat.place,
-                        style: sheetText.copyWith(fontWeight: FontWeight.w700),
-                        textAlign: TextAlign.end,
+                    row('level', l10n.botReportLevel, (seat) => seat.level),
+                    row(
+                      'moves',
+                      l10n.botReportMoves,
+                      (seat) => '${report.seats[seat.seat]!.moves}',
+                    ),
+                    row(
+                      'mean',
+                      l10n.botReportMean,
+                      (seat) => thinkingTimeText(
+                        l10n,
+                        report.seats[seat.seat]!.meanThinkingTime ??
+                            Duration.zero,
                       ),
                     ),
-                    row('level', l10n.botReportLevel, (seat) => seat.level),
                     row(
                       'longest',
                       l10n.botReportLongest,
@@ -136,13 +184,47 @@ Future<void> showBotReport(
                       l10n.botReportFaults,
                       (seat) => '${report.seats[seat.seat]!.faults}',
                     ),
-                    if (withDeals)
+                    if (withDeals) ...[
+                      row(
+                        'deals-mean',
+                        l10n.botReportDealsMean,
+                        (seat) =>
+                            report.seats[seat.seat]!.meanDeals
+                                ?.round()
+                                .toString() ??
+                            '–',
+                      ),
                       row(
                         'deals',
                         l10n.botReportDeals,
                         (seat) =>
                             '${report.seats[seat.seat]!.fewestDeals ?? '–'}',
                       ),
+                      row('by-time', l10n.botReportByTime, (seat) {
+                        final bot = report.seats[seat.seat]!;
+                        return ofText(bot.searchesEndedByTime, bot.searches);
+                      }),
+                    ],
+                    row(
+                      'tichu',
+                      l10n.botReportTichu,
+                      (seat) => callsText(seat, TichuCall.tichu),
+                    ),
+                    row(
+                      'grand-tichu',
+                      l10n.botReportGrandTichu,
+                      (seat) => callsText(seat, TichuCall.grandTichu),
+                    ),
+                    row(
+                      'first',
+                      l10n.botReportFirst,
+                      (seat) => ofText(
+                        rounds
+                            .where((round) => round.first == seat.seat)
+                            .length,
+                        rounds.length,
+                      ),
+                    ),
                   ],
                 ),
                 if (report.resumed)

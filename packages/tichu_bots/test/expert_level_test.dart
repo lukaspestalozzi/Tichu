@@ -103,6 +103,14 @@ void main() {
         final bot = bots[request.view.seat] as ExpertBot;
         expect(bot.choose(request), move);
       }
+      // The counts for the bot report: a search by count plays the deals
+      // of its limit, 2 here, and no time limit ends it.
+      for (final bot in bots.cast<ExpertBot>()) {
+        expect(bot.searches, greaterThan(5));
+        expect(bot.fewestDeals, 2);
+        expect(bot.dealsPlayed, 2 * bot.searches);
+        expect(bot.searchesEndedByTime, 0);
+      }
     });
     test('a search by time gives the values of the adviser the weight that '
         'they have against the deals of a search by count: its answer does '
@@ -169,6 +177,15 @@ void main() {
       // The deals have their say: a weight of 1,000 deals or more against
       // 30 deals would leave the choice to the adviser.
       expect(differs, greaterThan(5));
+      // The counts for the bot report: the time ended every search far
+      // below the deal limit.
+      expect(low.searches, searched);
+      expect(low.searchesEndedByTime, searched);
+      expect(low.dealsPlayed, lessThan(100 * searched));
+      expect(
+        low.dealsPlayed,
+        greaterThanOrEqualTo(low.fewestDeals! * searched),
+      );
     });
   });
 }
