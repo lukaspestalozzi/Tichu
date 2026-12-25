@@ -254,5 +254,46 @@ void main() {
       expect(searched, greaterThan(40));
       expect(differs, greaterThan(10));
     });
+
+    test('as the player of the playouts of the expert bot: a network that '
+        'values every move the same changes no answer, another network '
+        'does', () {
+      const searchSpec = BotSpec(
+        botId: ExpertBot.id,
+        level: ExpertBot.level,
+        seed: 7,
+        playouts: 4,
+      );
+      final plain = ExpertBot(searchSpec);
+      final same = ExpertBot(
+        searchSpec,
+        player: NeuralBot(
+          spec,
+          MoveNet.fromBytes(Weights(4, 2, () => 0).bytes()),
+        ),
+      );
+      final other = ExpertBot(
+        searchSpec,
+        player: NeuralBot(
+          spec,
+          MoveNet.fromBytes(Weights(8, 2, exactNumbers(5)).bytes()),
+        ),
+      );
+      var searched = 0;
+      var differs = 0;
+      for (var i = 0; i < recording.asked.length; i += 7) {
+        final request = recording.asked[i].request;
+        final view = request.view;
+        // With 14 cards a Tichu call is open, and the two players call at
+        // other moments.
+        if (view.phase != Phase.playing || view.hand.length == 14) continue;
+        searched++;
+        final answer = plain.choose(request);
+        expect(same.choose(request), answer);
+        if (other.choose(request) != answer) differs++;
+      }
+      expect(searched, greaterThan(40));
+      expect(differs, greaterThan(5));
+    });
   });
 }
