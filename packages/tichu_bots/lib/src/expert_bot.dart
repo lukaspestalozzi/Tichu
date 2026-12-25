@@ -3,6 +3,7 @@ import 'package:tichu_engine/tichu_engine.dart';
 import 'bot.dart';
 import 'heuristic_bot.dart';
 import 'heuristic_params.dart';
+import 'neural/neural_bot.dart';
 import 'search_bot.dart';
 
 /// Which parts of the [ExpertBot] are switched on. The bot of the app uses
@@ -82,6 +83,8 @@ final class ExpertBot implements Bot, DealCounter {
     this.playerParams = const HeuristicParams(),
     RoundPlayer? player,
     this.caller,
+    this.adviser,
+    this.adviserDeals = 0,
     this._startClock = _startStopwatch,
   }) : _search = SearchBot(
          BotSpec(
@@ -122,6 +125,15 @@ final class ExpertBot implements Bot, DealCounter {
   /// The player that decides on Grand Tichu and on the Tichu call before
   /// the exchange in place of the playouts, or null.
   final RoundPlayer? caller;
+
+  /// The network bot whose values of the moves count in the search of a
+  /// play as the results of [adviserDeals] more deals, or null. With an
+  /// adviser the bot also calls Tichu at its first play when the adviser
+  /// does.
+  final NeuralBot? adviser;
+
+  /// The weight of the values of the [adviser], in deals.
+  final double adviserDeals;
 
   final SearchClock _startClock;
 
@@ -188,6 +200,19 @@ final class ExpertBot implements Bot, DealCounter {
   Move? _play(BotRequest request, _Budget budget) {
     final view = request.view;
     final seat = view.seat;
+    if (adviser != null) {
+      // The adviser decides on the call at a turn of the seat, the search
+      // on the play.
+      if (view.phase == Phase.playing &&
+          view.turn == seat &&
+          _mayCall(view) &&
+          adviser!.choose(request) is CallTichu) {
+        return const CallTichu();
+      }
+      final candidates = _search.candidatesOf(request, calls: false);
+      if (candidates == null) return _player.choose(request, mayCall: false);
+      return candidates[_searchMoves(request, candidates, budget, 1)];
+    }
     if (!options.searchCalls) {
       final candidates = _search.candidatesOf(request);
       if (candidates == null) return _player.choose(request);
@@ -263,6 +288,9 @@ final class ExpertBot implements Bot, DealCounter {
       budget: budget,
       share: share,
       halving: options.halving,
+      // The first candidate is the move of the heuristic bot.
+      prior: adviser?.valuesOf(request, candidates, 0),
+      priorDeals: adviserDeals,
       playDeal: (deal, alive, sums) {
         // The same deal for every candidate: the luck of the deal cancels
         // out when two candidates are compared.
@@ -420,8 +448,14 @@ final class ExpertBot implements Bot, DealCounter {
     required bool halving,
     required void Function(int deal, List<int> alive, List<double> sums)
     playDeal,
+    List<double>? prior,
+    double priorDeals = 0,
   }) {
     final sums = List<double>.filled(arms, 0);
+    // The sum of an arm with its prior value as [priorDeals] more deals.
+    double total(int i) =>
+        prior == null ? sums[i] : sums[i] + priorDeals * prior[i];
+
     final played = List<int>.filled(arms, 0);
     var alive = [for (var i = 0; i < arms; i++) i];
     var stages = 1;
@@ -466,7 +500,7 @@ final class ExpertBot implements Bot, DealCounter {
         // compare. Of equal sums the earlier arm stays: the move of the
         // heuristic bot is the first one.
         alive.sort((a, b) {
-          final order = sums[b].compareTo(sums[a]);
+          final order = total(b).compareTo(total(a));
           return order != 0 ? order : a - b;
         });
         alive = alive.sublist(0, (alive.length + 1) ~/ 2)..sort();
@@ -474,7 +508,7 @@ final class ExpertBot implements Bot, DealCounter {
     }
     var best = alive.first;
     for (final i in alive) {
-      if (sums[i] > sums[best]) best = i;
+      if (total(i) > total(best)) best = i;
     }
     return _Outcome(
       [for (var i = 0; i < arms; i++) sums[i] / played[i]],

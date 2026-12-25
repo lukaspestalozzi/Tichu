@@ -77,6 +77,33 @@ final class NeuralBot implements Bot, RoundPlayer {
     return choice.moves[best(request, choice)];
   }
 
+  /// The value of each of [moves] for the seat of [request]: what the
+  /// network expects the move to win over the move of the heuristic bot,
+  /// in points of a round. [base] is the index of the move of the
+  /// heuristic bot among [moves].
+  List<double> valuesOf(BotRequest request, List<Move?> moves, int base) {
+    final view = request.view;
+    final judge = choices.judgeOf(view);
+    net.setState(
+      _bits,
+      Features.encodeState(view, request.mustAct, judge, _bits),
+    );
+    return [
+      for (var i = 0; i < moves.length; i++)
+        100 *
+            net.value(
+              _bits,
+              Features.encodeAction(
+                view,
+                moves[i],
+                judge,
+                _bits,
+                isBase: i == base,
+              ),
+            ),
+    ];
+  }
+
   /// The index of the move of [choice] that the bot plays: the move with
   /// the highest value, when that value is more than [margin] above the
   /// value of the move of the heuristic bot, and else the move of the

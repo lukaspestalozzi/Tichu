@@ -216,6 +216,32 @@ Bot botOf(String name, int seed) {
       ),
     );
   }
+  if (at >= 0 && name.startsWith('mix:', at + 1)) {
+    // The expert bot with the network bot as caller and as adviser of its
+    // search: `expert:<deals>:<options>@mix:<deals of the adviser>:<file>`.
+    if (spec.botId != ExpertBot.id) {
+      throw FormatException('The bot "${spec.botId}" takes no network');
+    }
+    final rest = name.substring(at + 5);
+    final colon = rest.indexOf(':');
+    final path = rest.substring(colon + 1);
+    final parts = name.substring(0, at).split(':');
+    final network = NeuralBot(
+      spec,
+      _nets[path] ??= MoveNet.fromBytes(File(path).readAsBytesSync()),
+      playerParams: HeuristicParams.tuned,
+    );
+    return ExpertBot(
+      spec,
+      options: parts.length == 3
+          ? ExpertOptions.parse(parts[2])
+          : const ExpertOptions(),
+      playerParams: HeuristicParams.tuned,
+      caller: network,
+      adviser: network,
+      adviserDeals: double.parse(rest.substring(0, colon)),
+    );
+  }
   final params = at < 0
       ? const HeuristicParams()
       : paramsOf(name.substring(at + 1));
