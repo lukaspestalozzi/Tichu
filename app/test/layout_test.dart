@@ -179,11 +179,15 @@ SeatView matchEndView() => seatView(
 );
 
 void main() {
-  // E02-REQ-08, E02-REQ-16: the level screen with the 4 levels of the app,
-  // and with the first 2 of them, with the font of a phone.
+  // E02-REQ-08, E02-REQ-16, E02-REQ-23: the level screen with the 5 levels
+  // of the app, and with the first 4 and the first 2 of them, with the font
+  // of a phone.
   for (final size in [const Size(568, 320), smallPhoneSize, phoneSize]) {
     for (final locale in ['en', 'de']) {
-      for (final count in [2, 4]) {
+      for (final count in [2, 4, 5]) {
+        // 5 rows with room for a finger are higher than a phone 320 high.
+        // They scroll there: see the test with the large font.
+        if (count == 5 && size.height < 360) continue;
         testWidgets('E02-REQ-08: the level screen with $count levels fits '
             '${size.width.toInt()} x ${size.height.toInt()} ($locale)', (
           tester,
@@ -727,10 +731,24 @@ void main() {
   }
 
   testWidgets('the level screen with a large font of the phone fits: '
-      'nothing scrolls, and nothing is cut', (tester) async {
+      'nothing is cut, 4 levels do not scroll, and the fifth level is one '
+      'short scroll away on a phone 320 high', (tester) async {
     await tester.runAsync(loadPhoneFont);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    ScrollableState rows() => tester.state<ScrollableState>(
+      find.descendant(
+        of: byKey('level-screen'),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await pumpLevelScreen(
+      tester,
+      appBotLevels.sublist(0, 4),
+      locale: const Locale('de'),
+      size: const Size(568, 320),
+    );
+    expect(rows().position.maxScrollExtent, 0);
     for (final locale in ['en', 'de']) {
       await pumpLevelScreen(
         tester,
@@ -743,13 +761,26 @@ void main() {
       final title = tester.renderObject<RenderParagraph>(byKey('level-title'));
       expect(title.textScaler.scale(10), closeTo(11.5, 0.01));
       expect(byKey('level-start').hitTestable(), findsOneWidget);
-      final scrollable = tester.state<ScrollableState>(
-        find.descendant(
-          of: byKey('level-screen'),
-          matching: find.byType(Scrollable),
-        ),
+      // 5 rows with room for a finger are higher than this phone: the rows
+      // scroll by less than one row, and the last row then shows whole.
+      final position = rows().position;
+      expect(position.maxScrollExtent, inInclusiveRange(1, 42));
+      final last = byKey('level-${appBotLevels.last.level}');
+      expect(
+        tester.getRect(last).bottom,
+        greaterThan(tester.getRect(byKey('level-start')).top),
       );
-      expect(scrollable.position.maxScrollExtent, 0);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(
+        tester.getRect(last).bottom,
+        lessThanOrEqualTo(tester.getRect(byKey('level-start')).top),
+      );
+      expect(
+        byKey('level-${appBotLevels.last.level}-seat-${botSeatPlaces.first}')
+            .hitTestable(),
+        findsOneWidget,
+      );
       // A line that is too long for its column is drawn smaller. It stays
       // at the smallest size of the design for a phone 320 high.
       for (final level in appBotLevels) {

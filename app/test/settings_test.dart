@@ -14,6 +14,7 @@ final List<BotLevel> changedLevels = [
   rulesBotLevel,
   searchBotLevel.withLimits(deals: 80, budget: const Duration(seconds: 2)),
   searchStrongBotLevel,
+  expertBotLevel,
 ];
 
 /// The match choices of the story: "Search" with 80 deals and 2 s at the
@@ -35,6 +36,7 @@ Map<String, Object?> storedForm([Map<String, Object?> change = const {}]) => {
   'limits': {
     '2': {'deals': 80, 'budgetMs': 2000},
     '3': {'deals': 200, 'budgetMs': 4000},
+    '4': {'deals': 200, 'budgetMs': 2000},
   },
   'targetPoints': 500,
   ...change,
@@ -148,17 +150,19 @@ void main() {
         (1, null, null),
         (2, 80, const Duration(seconds: 2)),
         (3, 200, const Duration(seconds: 4)),
+        (4, 200, const Duration(seconds: 2)),
       ],
     );
     // A level with its preset limits is the level of the app.
     expect(levels[3], searchStrongBotLevel);
+    expect(levels[4], expertBotLevel);
     expect(settings.seatsFrom(levels), [levels[2], levels[0], levels[1]]);
     expect(settings.targetPoints, 500);
   });
 
   test('E04-REQ-07: a level number that the app does not offer is "Rules" '
       'at its seat, every other value stays, and nothing is deleted', () async {
-    for (final unknown in [4, 99, -1]) {
+    for (final unknown in [5, 99, -1]) {
       final text = jsonEncode(
         storedForm({
           'seatLevels': [2, unknown, 0],
@@ -181,14 +185,14 @@ void main() {
       'has no limits, are passed over: every other value stays, and nothing '
       'is deleted', () async {
     final passedOver = <String, Object?>{
-      '4': {'deals': 80, 'budgetMs': 2000},
+      '5': {'deals': 80, 'budgetMs': 2000},
       '1': {'deals': 80, 'budgetMs': 2000},
       'search': 80,
     };
     for (final MapEntry(key: number, value: limits) in passedOver.entries) {
       final text = jsonEncode(
         storedForm({
-          'seatLevels': [2, 4, 0],
+          'seatLevels': [2, 5, 0],
           'limits': {
             '2': {'deals': 80, 'budgetMs': 2000},
             number: limits,

@@ -732,26 +732,33 @@ void main() {
     });
   }
 
-  testWidgets('E02-REQ-09: a saved match with the bots that the app knows '
-      'is readable, and "Continue" goes on with these bots', (tester) async {
-    final holders = <SeatHolder>[
-      const HumanHolder(''),
-      for (final MapEntry(key: botId, value: level) in botLevels.entries)
-        BotHolder(BotSpec(botId: botId, level: level, seed: 7, playouts: 2)),
-    ];
-    expect(holders, hasLength(seatCount));
-    final saved = textOfSnapshot(lastPlaySnapshot(holders: holders));
-    final storage = RecordingStorage({savedSoloMatchKey: saved});
-    final sessions = await pumpApp(tester, storage);
-    expect(tester.takeException(), isNull);
-    expect(byKey('save-unreadable'), findsNothing);
-    expect(storage.saved, saved);
-    await tester.tap(byKey('continue-match'));
-    await tester.pumpAndSettle();
-    expect(find.byType(MatchScreen), findsOneWidget);
-    expect(sessions.last.view.holders, holders);
-    expect(tester.takeException(), isNull);
-  });
+  // The app knows one bot more than a match has bot seats: each bot sits
+  // in one of the 2 matches at least.
+  for (final first in [0, botLevels.length - 3]) {
+    testWidgets('E02-REQ-09: a saved match with the bots that the app knows '
+        'is readable, and "Continue" goes on with these bots (from bot '
+        '$first of the ladder)', (tester) async {
+      final holders = <SeatHolder>[
+        const HumanHolder(''),
+        for (final MapEntry(key: botId, value: level)
+            in botLevels.entries.skip(first).take(3))
+          BotHolder(BotSpec(botId: botId, level: level, seed: 7, playouts: 2)),
+      ];
+      expect(botLevels, hasLength(4));
+      expect(holders, hasLength(seatCount));
+      final saved = textOfSnapshot(lastPlaySnapshot(holders: holders));
+      final storage = RecordingStorage({savedSoloMatchKey: saved});
+      final sessions = await pumpApp(tester, storage);
+      expect(tester.takeException(), isNull);
+      expect(byKey('save-unreadable'), findsNothing);
+      expect(storage.saved, saved);
+      await tester.tap(byKey('continue-match'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MatchScreen), findsOneWidget);
+      expect(sessions.last.view.holders, holders);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('E02-REQ-16, AD-8: "Continue" of a match that was saved with '
       'the bots of "Search", "Search, strong" and "Rules" goes on with the '

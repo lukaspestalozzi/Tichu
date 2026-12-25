@@ -192,7 +192,7 @@ void main() {
         tester,
         matchEnd(),
         holders: botHolders(
-          const BotSpec(botId: 'later', level: 4, seed: 1),
+          const BotSpec(botId: 'later', level: 5, seed: 1),
           const BotSpec(botId: RandomBot.id, seed: 2),
           const BotSpec(botId: 'oracle', level: 9, seed: 3),
         ),
@@ -540,16 +540,16 @@ void main() {
 
     test('each level of the ladder has a name in both languages', () {
       final names = {
-        'en': ['Random', 'Rules', 'Search', 'Search, strong'],
-        'de': ['Zufall', 'Regeln', 'Suche', 'Suche, stark'],
+        'en': ['Random', 'Rules', 'Search', 'Search, strong', 'Expert'],
+        'de': ['Zufall', 'Regeln', 'Suche', 'Suche, stark', 'Experte'],
       };
       for (final locale in AppLocalizations.supportedLocales) {
         final l10n = lookupAppLocalizations(locale);
         expect([
-          for (var level = 0; level < 4; level++)
+          for (var level = 0; level < 5; level++)
             botLevelName(l10n, level, 'id'),
         ], names[locale.languageCode]);
-        expect(botLevelName(l10n, 4, 'later'), 'later');
+        expect(botLevelName(l10n, 5, 'later'), 'later');
         // The name comes from the level and not from the bot id.
         for (final MapEntry(key: botId, value: level) in botLevels.entries) {
           expect(

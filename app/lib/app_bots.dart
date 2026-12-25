@@ -3,35 +3,40 @@ import 'dart:isolate';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart' show Move;
 
-/// Builds the bot of [spec] for a match on the phone: a search bot whose
-/// searches run in another isolate (E02-REQ-17), and every other bot as
-/// `createBot` builds it. The random bot and the heuristic bot answer in
-/// far less than the time of one screen frame.
+/// Builds the bot of [spec] for a match on the phone: a bot that searches
+/// (the search bot, the expert bot) as a bot whose searches run in another
+/// isolate (E02-REQ-17), and every other bot as `createBot` builds it. The
+/// random bot and the heuristic bot answer in far less than the time of
+/// one screen frame.
 ///
 /// Throws an [ArgumentError] when no bot has the id of [spec], and when
-/// the search bot does not take [spec].
+/// its bot does not take [spec].
 Bot createAppBot(BotSpec spec) =>
-    spec.botId == SearchBot.id ? BackgroundSearchBot(spec) : createBot(spec);
+    spec.botId == SearchBot.id || spec.botId == ExpertBot.id
+    ? BackgroundSearchBot(spec)
+    : createBot(spec);
 
-/// The search bot of [spec], with each answer worked out in another
-/// isolate: a search of a second or more does not stop the user-interface
-/// thread (E02-REQ-17).
+/// The bot of [spec], a bot that searches, with each answer worked out in
+/// another isolate: a search of a second or more does not stop the
+/// user-interface thread (E02-REQ-17).
 ///
-/// Each request starts a new isolate. There a [SearchBot] is built from
-/// [spec] alone (AD-7), answers the request and ends. The search bot keeps
-/// nothing between 2 requests that an answer depends on, so the answer is
-/// the one that a search bot in the thread of the caller gives. An error in
-/// the other isolate is the error of the request.
+/// Each request starts a new isolate. There `createBot` builds the bot from
+/// [spec] alone (AD-7), the bot answers the request, and the isolate ends.
+/// These bots keep nothing between 2 requests that an answer depends on, so
+/// the answer is the one that the bot gives in the thread of the caller.
+/// An error in the other isolate is the error of the request.
 ///
 /// A request that the table cancels cannot be stopped. Its isolate ends by
 /// itself within the time budget of the bot, and the table drops the
 /// answer.
 final class BackgroundSearchBot implements Bot, DealCounter {
-  /// Throws an [ArgumentError] when the search bot does not take [spec]:
-  /// the check runs here, at the start of the match, and not in the first
-  /// request.
+  /// Throws an [ArgumentError] when no bot takes [spec], and when its bot
+  /// counts no deals and so does not search: the check runs here, at the
+  /// start of the match, and not in the first request.
   BackgroundSearchBot(this.spec) {
-    SearchBot(spec);
+    if (createBot(spec) is! DealCounter) {
+      throw ArgumentError.value(spec.botId, 'spec.botId', 'does not search');
+    }
   }
 
   @override
@@ -53,8 +58,8 @@ final class BackgroundSearchBot implements Bot, DealCounter {
   }
 }
 
-/// The answer of a search bot to one request, and the number of deals of
-/// its search: null for an answer with no search.
+/// The answer of a bot that searches to one request, and the number of
+/// deals of its search: null for an answer with no search.
 typedef _Answer = ({Move? move, int? deals});
 
 /// Answers [request] in a new isolate. A top-level function: the function
@@ -63,8 +68,8 @@ typedef _Answer = ({Move? move, int? deals});
 Future<_Answer> _searchInOtherIsolate(BotSpec spec, BotRequest request) =>
     Isolate.run(() => _answer(spec, request), debugName: 'search bot');
 
-_Answer _answer(BotSpec spec, BotRequest request) {
-  final bot = SearchBot(spec);
-  final move = bot.choose(request);
-  return (move: move, deals: bot.fewestDeals);
+Future<_Answer> _answer(BotSpec spec, BotRequest request) async {
+  final bot = createBot(spec);
+  final move = await bot.chooseMove(request);
+  return (move: move, deals: (bot as DealCounter).fewestDeals);
 }

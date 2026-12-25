@@ -7,8 +7,8 @@ import 'l10n/app_localizations.dart';
 /// The level names its bot by [botId]. Its name on the screen comes from
 /// [level], see `botLevelName`. 2 levels can have one bot: the 2 levels of
 /// the search bot differ in their limits [deals] and [budget] only
-/// (E02-REQ-16). The player can change these limits on the level screen
-/// (E02-REQ-22), see [withLimits].
+/// (E02-REQ-16). The player can change the limits of a level that has them
+/// on the level screen (E02-REQ-22), see [withLimits].
 final class BotLevel {
   const BotLevel({
     required this.level,
@@ -60,8 +60,9 @@ final class BotLevel {
   /// specification (E02-REQ-15).
   final Duration? budget;
 
-  /// True for a level with the 2 limits [deals] and [budget]: the level
-  /// screen lets the player change them.
+  /// True for a level with the 2 limits [deals] and [budget], a level of
+  /// the search bot or of the expert bot: the level screen lets the player
+  /// change them.
   bool get hasLimits => deals != null && budget != null;
 
   /// This level with other limits (E02-REQ-22).
@@ -99,11 +100,13 @@ String _searchPlays(AppLocalizations l10n) => l10n.levelSearchPlays;
 
 String _searchStrongPlays(AppLocalizations l10n) => l10n.levelSearchStrongPlays;
 
-/// The deal limits that the level screen offers for a search level
+String _expertPlays(AppLocalizations l10n) => l10n.levelExpertPlays;
+
+/// The deal limits that the level screen offers for a level with limits
 /// (E02-REQ-22).
 const List<int> searchDealsChoices = [20, 40, 80, 200, 400, 800];
 
-/// The time limits that the level screen offers for a search level
+/// The time limits that the level screen offers for a level with limits
 /// (E02-REQ-22). The table gives each request a budget of 5 s, and it stops
 /// waiting after 10 s (INV-6): a longer limit here would not hold.
 const List<Duration> searchBudgetChoices = [
@@ -161,12 +164,27 @@ const BotLevel searchStrongBotLevel = BotLevel(
   budget: Duration(seconds: 4),
 );
 
+/// The level "Expert": the expert bot, which searches with a trained
+/// network (E02-REQ-23).
+///
+/// A playout of this bot costs far more than one of the search bot, so on
+/// a phone its time limit ends most searches and decides how strong the
+/// bot plays. The deal limit is where more deals stop to pay off.
+const BotLevel expertBotLevel = BotLevel(
+  level: ExpertBot.level,
+  botId: ExpertBot.id,
+  plays: _expertPlays,
+  deals: 200,
+  budget: Duration(seconds: 2),
+);
+
 /// The bot levels that the app offers, from the weakest to the strongest.
 const List<BotLevel> appBotLevels = [
   randomBotLevel,
   rulesBotLevel,
   searchBotLevel,
   searchStrongBotLevel,
+  expertBotLevel,
 ];
 
 /// The level of each bot seat before the player has chosen one.

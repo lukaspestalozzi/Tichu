@@ -34,6 +34,7 @@ void main() {
     'limits': {
       '2': {'deals': 80, 'budgetMs': 2000},
       '3': {'deals': 200, 'budgetMs': 4000},
+      '4': {'deals': 200, 'budgetMs': 2000},
     },
     'targetPoints': 500,
   });

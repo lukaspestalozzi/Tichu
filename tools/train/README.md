@@ -59,11 +59,24 @@ The duel plays each deal twice with the bots in swapped seats and prints the mea
 
 First result (24 December 2026, 8.5 million labels from the rule bot, network 256 x 3, a few minutes of training on a CPU): the network bot beats the tuned rule bot by 5.6 ± 1.1 points a round with no search at all.
 
+## Put a network into the app
+
+The level "Expert" of the app plays with one network, and the bots package holds it as Dart code. A bot is built from its specification alone, so it cannot load a file at run time. To swap in a newer network:
+
+1. Measure it first, inside the expert bot and against the network it replaces: `./duel expert:80:hega@mixnet:80:<new>.bin expert:80:hega@mixnet:80:<old>.bin --rounds 800`, or the same pair as a line in `packages/tichu_bots/tool/lab.txt`. A gain without search can shrink to nothing inside the search.
+2. Commit the weight file under `tools/train/models/`.
+3. From the repository root run `dart run packages/tichu_bots/tool/embed_net.dart tools/train/models/<new>.bin`. It rewrites `packages/tichu_bots/lib/src/neural/trained_net.g.dart`.
+4. Run the tests of the bots package. `test/expert_level_test.dart` fails when the Dart file and the weight file differ.
+
+The tool refuses a weight file with another feature layout than the code (`Features.layoutVersion`).
+
 ## The files
 
 - `packages/tichu_bots/lib/src/neural/features.dart`: how a view and a move become bits.
 - `packages/tichu_bots/lib/src/neural/move_net.dart`: the network in Dart and the format of the weight file.
 - `packages/tichu_bots/lib/src/neural/neural_bot.dart`: the bot that plays by the network.
+- `packages/tichu_bots/lib/src/neural/trained_net.g.dart`: the network of the app's level "Expert", written by `packages/tichu_bots/tool/embed_net.dart`.
+- `packages/tichu_bots/lib/src/expert_bot.dart`: the search that uses the network (`ExpertBot.trained`).
 - `packages/tichu_bots/tool/selfplay.dart`: the generator and the format of the data files.
 - `tools/train/train.py`: the training. It turns the four suits in a random order for each batch, because the suits mean nothing in Tichu.
 - `tools/train/loop.py`: the steps.
