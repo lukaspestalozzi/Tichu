@@ -214,5 +214,45 @@ void main() {
       // The network is not the heuristic bot: it plays other moves.
       expect(differs, greaterThan(10));
     });
+
+    test('as adviser of the expert bot: with no weight the search decides, '
+        'with a very large weight the network does', () {
+      const searchSpec = BotSpec(
+        botId: ExpertBot.id,
+        level: ExpertBot.level,
+        seed: 7,
+        playouts: 4,
+      );
+      final network = NeuralBot(
+        spec,
+        MoveNet.fromBytes(Weights(8, 2, exactNumbers(4)).bytes()),
+      );
+      final plain = ExpertBot(searchSpec);
+      final unheard = ExpertBot(searchSpec, adviser: network);
+      final obeyed = ExpertBot(searchSpec, adviser: network, adviserDeals: 1e9);
+      final search = SearchBot(searchSpec);
+      var searched = 0;
+      var differs = 0;
+      for (var i = 0; i < recording.asked.length; i += 7) {
+        final request = recording.asked[i].request;
+        final view = request.view;
+        // With 14 cards a Tichu call is open, and the adviser decides on it.
+        if (view.phase != Phase.playing || view.hand.length == 14) continue;
+        final candidates = search.candidatesOf(request, calls: false);
+        if (candidates == null) continue;
+        searched++;
+        final answer = plain.choose(request);
+        expect(unheard.choose(request), answer);
+        final values = network.valuesOf(request, candidates, 0);
+        var best = 0;
+        for (var k = 1; k < values.length; k++) {
+          if (values[k] > values[best]) best = k;
+        }
+        expect(obeyed.choose(request), candidates[best]);
+        if (candidates[best] != answer) differs++;
+      }
+      expect(searched, greaterThan(40));
+      expect(differs, greaterThan(10));
+    });
   });
 }
