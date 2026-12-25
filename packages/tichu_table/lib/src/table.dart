@@ -187,10 +187,16 @@ final class Table {
   /// the time budget that each bot request carries; it defaults to 5 s or
   /// to the time limit if that is shorter. The table calls [onSnapshot] with
   /// each new snapshot and [log] with each log line.
+  ///
+  /// [botThinkingLimit] is the most that one move counts in [botMoveTime].
+  /// It defaults to [botTimeLimit]. A caller whose drivers wait after the
+  /// answer of the bot, so that its [botTimeLimit] holds that wait, gives
+  /// the limit of the bot alone.
   Table({
     required MatchSetup setup,
     required List<SeatDriver> drivers,
     Duration botTimeLimit = defaultBotTimeLimit,
+    Duration? botThinkingLimit,
     Duration? botBudget,
     void Function(TableSnapshot snapshot)? onSnapshot,
     void Function(String line)? log,
@@ -198,6 +204,7 @@ final class Table {
          state: newGame(setup),
          drivers: drivers,
          botTimeLimit: botTimeLimit,
+         botThinkingLimit: botThinkingLimit ?? botTimeLimit,
          botBudget: botBudget,
          onSnapshot: onSnapshot,
          log: log,
@@ -219,6 +226,7 @@ final class Table {
     required TableSnapshot snapshot,
     required List<SeatDriver> drivers,
     Duration botTimeLimit = defaultBotTimeLimit,
+    Duration? botThinkingLimit,
     Duration? botBudget,
     void Function(TableSnapshot snapshot)? onSnapshot,
     void Function(String line)? log,
@@ -228,6 +236,7 @@ final class Table {
          holders: snapshot.holders,
          drivers: drivers,
          botTimeLimit: botTimeLimit,
+         botThinkingLimit: botThinkingLimit ?? botTimeLimit,
          botBudget: botBudget,
          onSnapshot: onSnapshot,
          log: log,
@@ -237,6 +246,7 @@ final class Table {
     required this._state,
     required List<SeatDriver> drivers,
     required this.botTimeLimit,
+    required this.botThinkingLimit,
     required Duration? botBudget,
     required this.onSnapshot,
     required this.log,
@@ -282,6 +292,9 @@ final class Table {
   /// How long the table waits for the answer of a bot.
   final Duration botTimeLimit;
 
+  /// The most that one move counts in [botMoveTime].
+  final Duration botThinkingLimit;
+
   /// The time budget in each request to a bot.
   final Duration botBudget;
 
@@ -294,6 +307,8 @@ final class Table {
   final List<SeatDriver> _drivers;
   final List<BotFault> _faults = [];
   final List<Duration> _longestBotMove = List.filled(seatCount, Duration.zero);
+  final List<int> _botMoves = List.filled(seatCount, 0);
+  final List<Duration> _botMoveTime = List.filled(seatCount, Duration.zero);
 
   GameState _state;
   int _version;
@@ -348,6 +363,15 @@ final class Table {
   /// match.
   List<Duration> get longestBotMove =>
       List<Duration>.unmodifiable(_longestBotMove);
+
+  /// The number of requests that the bot of each seat got at its turn,
+  /// when the seat had to act: its moves. A request for a move out of turn
+  /// is not one of them. Zero for a human seat.
+  List<int> get botMoves => List<int>.unmodifiable(_botMoves);
+
+  /// The thinking time of the [botMoves] of each seat together, measured
+  /// as [longestBotMove] is. A move counts with [botThinkingLimit] at most.
+  List<Duration> get botMoveTime => List<Duration>.unmodifiable(_botMoveTime);
 
   /// Runs the match to its end and returns the last game state.
   ///
@@ -599,6 +623,10 @@ final class Table {
       request.measured = true;
       final time = watch.elapsed;
       if (time > _longestBotMove[seat]) _longestBotMove[seat] = time;
+      if (mustAct) {
+        _botMoves[seat]++;
+        _botMoveTime[seat] += time < botThinkingLimit ? time : botThinkingLimit;
+      }
     }
 
     void close(_Event event) {

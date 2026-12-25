@@ -358,7 +358,7 @@ void main() {
     });
 
     test('builds a bot for each bot id of the ladder, with its level', () {
-      expect(botLevels.keys, ['random', 'heuristic', 'search']);
+      expect(botLevels.keys, ['random', 'heuristic', 'search', 'expert']);
       for (final MapEntry(key: botId, value: level) in botLevels.entries) {
         final spec = BotSpec(botId: botId, level: level, seed: 7);
         expect(createBot(spec).spec, spec);
@@ -366,6 +366,8 @@ void main() {
       expect(RandomBot.level, 0);
       expect(HeuristicBot.level, 1);
       expect(SearchBot.level, 2);
+      // The app numbers its second level of the search bot 3.
+      expect(ExpertBot.level, 4);
     });
 
     test('builds the search bot with the playout count of its '

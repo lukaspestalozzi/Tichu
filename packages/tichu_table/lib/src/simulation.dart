@@ -56,11 +56,11 @@ joiners of such a table drop and rejoin at random (E03-REQ-30).
                  a seed and in the seats 1 and 3 in the second one.
   --target <n>   Target points of a match, 1 or more. Default: 1000.
   --team-a <bot> The bot of team A: $_botIdList. Default: random.
-                 The search bot also takes the form ${SearchBot.id}:<count> with its
-                 playout count, 1 or more: the number of card distributions
-                 that the bot deals for one request. It plays each of its
-                 candidate moves one time on each of them. With no count it
-                 uses ${SearchBot.defaultPlayouts}.
+                 The search bot and the expert bot also take the forms
+                 ${SearchBot.id}:<count> and ${ExpertBot.id}:<count> with a playout count, 1 or
+                 more: the most card distributions that the bot deals for
+                 one request. It plays its candidate moves on them. With no
+                 count it uses ${SearchBot.defaultPlayouts}.
   --team-b <bot> The bot of team B, in the same form. Default: random.
   --min-win-rate <percent>
                  The gate: the run fails when team A wins less than this
@@ -98,7 +98,10 @@ or the win rate is below the gate, 64 for bad arguments.''';
 
 /// The bot ids that a team option takes, for the usage text.
 const String _botIdList =
-    '${RandomBot.id}, ${HeuristicBot.id}, ${SearchBot.id}';
+    '${RandomBot.id}, ${HeuristicBot.id}, ${SearchBot.id}, ${ExpertBot.id}';
+
+/// The bots that search and so take a playout count in a team option.
+const Set<String> _searchingBots = {SearchBot.id, ExpertBot.id};
 
 /// The simulation runner: plays matches of 4 bots on a [Table] with no user
 /// interface (INV-5) and returns the exit code.
@@ -794,12 +797,13 @@ final class _TeamBot {
   const _TeamBot._(this.text, this.botId, this.level, [this.playouts]);
 
   /// Reads the value [text] of the option `--[option]`: a bot id, or
-  /// `search:<count>` for the search bot with a playout count. This is the
-  /// one place that knows the form of the value.
+  /// `search:<count>` and `expert:<count>` for a bot that searches, with
+  /// its playout count. This is the one place that knows the form of the
+  /// value.
   ///
-  /// The search bot with no count gets [SearchBot.defaultPlayouts]: every
-  /// search bot of a simulation has a count and so reads no clock (AD-3).
-  /// A specification with no count would search by time.
+  /// A bot that searches gets [SearchBot.defaultPlayouts] with no count:
+  /// every such bot of a simulation has a count and so reads no clock
+  /// (AD-3). A specification with no count would search by time.
   ///
   /// Throws a [FormatException] for a bot id that no bot has, for a count
   /// that is no whole number of 1 or more, and for a count behind a bot
@@ -818,13 +822,13 @@ final class _TeamBot {
         text,
         botId,
         level,
-        botId == SearchBot.id ? SearchBot.defaultPlayouts : null,
+        _searchingBots.contains(botId) ? SearchBot.defaultPlayouts : null,
       );
     }
-    if (botId != SearchBot.id) {
+    if (!_searchingBots.contains(botId)) {
       throw FormatException(
         'The bot "$botId" takes no playout count: "$text" (--$option). '
-        'Only ${SearchBot.id}:<count> has one.',
+        'Only ${SearchBot.id}:<count> and ${ExpertBot.id}:<count> have one.',
       );
     }
     final count = text.substring(colon + 1);
@@ -854,8 +858,9 @@ final class _TeamBot {
   final String botId;
   final int level;
 
-  /// The playout count of the search bot: the count of `search:<count>`,
-  /// or [SearchBot.defaultPlayouts] for `search`. Null for every other bot.
+  /// The playout count of a bot that searches: the count of
+  /// `search:<count>` or `expert:<count>`, or [SearchBot.defaultPlayouts]
+  /// for the bot id alone. Null for every other bot.
   final int? playouts;
 
   /// The specification of this bot with [seed].

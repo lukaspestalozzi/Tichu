@@ -1,0 +1,121 @@
+name: Bot lab
+
+# Measures bots against each other while a new bot is built. A push that
+# changes packages/tichu_bots/tool/lab.txt starts a run. Each line of that
+# file is one duel (see packages/tichu_bots/tool/duel.dart):
+#
+#   <name> <bot A> <bot B> <deals of one part> <parts>
+#
+# Part k of a duel plays the deals with the seeds 1 + k * <deals> to
+# (k + 1) * <deals> on a machine of its own. The job "summary" adds the
+# parts of each duel up and writes a table to the job summary. A line that
+# starts with # is no duel.
+#
+# The run is no gate: the ladder (ladder.yml) is the measure of the levels
+# that the app offers.
+
+on:
+  push:
+    paths:
+      - packages/tichu_bots/tool/lab.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot-lab-${{ github.ref }}-${{ github.sha }}
+
+env:
+  # The same Flutter version as in ci.yml.
+  FLUTTER_VERSION: "3.50.4"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: matrix
+        run: |
+          matrix="$(awk '
+            /^#/ || NF == 0 { next }
+            NF != 5 { print "bad line: " $0 > "/dev/stderr"; exit 1 }
+            {
+              for (part = 0; part < $5; part++) {
+                printf "%s{\"name\":\"%s\",\"a\":\"%s\",\"b\":\"%s\",\"deals\":%d,\"seed\":%d,\"part\":%d}",
+                  sep, $1, $2, $3, $4, 1 + part * $4, part
+                sep = ","
+              }
+            }
+          ' packages/tichu_bots/tool/lab.txt)"
+          echo "matrix={\"include\":[$matrix]}" >> "$GITHUB_OUTPUT"
+
+  duel:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }} ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: dart compile exe packages/tichu_bots/tool/duel.dart -o "$RUNNER_TEMP/duel"
+      - name: Duel
+        run: |
+          mkdir -p "$RUNNER_TEMP/lab"
+          "$RUNNER_TEMP/duel" "${{ matrix.a }}" "${{ matrix.b }}" \
+            --rounds "${{ matrix.deals }}" --seed "${{ matrix.seed }}" \
+            --out "$RUNNER_TEMP/lab/${{ matrix.name }}.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lab-${{ matrix.name }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/lab/*.txt
+          if-no-files-found: error
+
+  summary:
+    needs: duel
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Each artifact comes into a directory of its own: parts/<name>/.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lab-*
+          path: parts
+      - name: Add up the parts
+        run: |
+          # A line of a part: the score of A less the score of B over the 2
+          # rounds of a deal, the call points of A, the call points of B.
+          table="| Duel | A | B | Deals | Points of a round, A less B | ± | Calls A | Calls B |"
+          table="$table"$'\n'"| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"
+          shopt -s nullglob
+          while read -r name a b deals parts; do
+            case "$name" in ''|'#'*) continue ;; esac
+            files=(parts/lab-"$name"-*/"$name".txt)
+            if [ "${#files[@]}" -eq 0 ]; then
+              table="$table"$'\n'"| $name | $a | $b | 0 | | | | |"
+              continue
+            fi
+            row="$(cat "${files[@]}" | awk -v name="$name" -v a="$a" -v b="$b" '
+              NF == 3 { x = $1 / 2; sum += x; squares += x * x; ca += $2; cb += $3; n++ }
+              END {
+                mean = sum / n
+                error = n > 1 ? sqrt((squares / n - mean * mean) / (n - 1)) : 0
+                printf "| %s | %s | %s | %d | %.1f | %.1f | %.1f | %.1f |", name, a, b, n, mean, error, ca / n / 2, cb / n / 2
+              }')"
+            table="$table"$'\n'"$row"
+          done < packages/tichu_bots/tool/lab.txt
+          echo "$table" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -392,6 +392,71 @@ void main() {
       expect(dealUnseenCards(view, Rng(5)), dealUnseenCards(view, Rng(5)));
     });
 
+    test('a deal that fits the calls: the same cards as a plain deal, with '
+        'a better hand for a seat that has called', () {
+      final judge = HeuristicBot(
+        const BotSpec(botId: HeuristicBot.id, level: 1, seed: 0),
+        params: HeuristicParams.tuned,
+      );
+      var withCall = 0;
+      var withNoCall = 0;
+      var plainCost = 0.0;
+      var fittingCost = 0.0;
+      for (var i = 0; i < recording.asked.length; i++) {
+        final (:request, move: _) = recording.asked[i];
+        if (!inPlay(request)) continue;
+        final view = request.view;
+        final seat = view.seat;
+        final plain = dealUnseenCards(view, Rng(i));
+        final fitting = dealFittingCalls(view, Rng(i), judge);
+        final callers = [
+          for (var other = 0; other < seatCount; other++)
+            if (other != seat &&
+                view.calls[other] != TichuCall.none &&
+                view.cardCounts[other] > 0)
+              other,
+        ];
+        if (callers.isEmpty) {
+          withNoCall++;
+          expect(fitting, plain);
+          continue;
+        }
+        withCall++;
+        expect(fitting[seat], view.hand);
+        for (var other = 0; other < seatCount; other++) {
+          expect(fitting[other], hasLength(view.cardCounts[other]));
+          expect(fitting[other], [...fitting[other]]..sort());
+        }
+        expect(
+          {for (final hand in fitting) ...hand},
+          {for (final hand in plain) ...hand},
+        );
+        // The first 14 cards of a seat that has called.
+        final played = [for (var s = 0; s < seatCount; s++) <Card>[]];
+        for (final trick in view.tricks) {
+          for (final play in trick.plays) {
+            played[play.seat].addAll(play.combination.cards);
+          }
+        }
+        for (final play in view.trick) {
+          played[play.seat].addAll(play.combination.cards);
+        }
+        for (final caller in callers) {
+          plainCost += judge.costOfFreshHand(
+            [...plain[caller], ...played[caller]]..sort(),
+          );
+          fittingCost += judge.costOfFreshHand(
+            [...fitting[caller], ...played[caller]]..sort(),
+          );
+        }
+        // The same random numbers give the same deal.
+        expect(dealFittingCalls(view, Rng(i), judge), fitting);
+      }
+      expect(withCall, greaterThan(50));
+      expect(withNoCall, greaterThan(50));
+      expect(fittingCost, lessThan(plainCost - withCall * 0.5));
+    });
+
     test('E02-REQ-13, AD-3: 2 search bots with the same seed and playout '
         'count give the same move for the same request, also after other '
         'requests', () async {
@@ -806,6 +871,39 @@ void main() {
       steps[0] = ms10;
       expect(bot.choose(requestOf(view)), isNotNull);
       expect(bot.fewestDeals, 4);
+    });
+
+    test('the bot counts its searches, their deals and the searches that '
+        'the time limit ended before the deal limit', () {
+      // 10 ms a deal: a budget of 100 ms has time for 9 deals.
+      final byTime = SearchBot(
+        searchSpec(7, playouts: null, budget: ms100),
+        startClock: () => TestClock.every(ms10).start(),
+      );
+      expect(byTime.searches, 0);
+      expect(byTime.dealsPlayed, 0);
+      expect(byTime.searchesEndedByTime, 0);
+      byTime.search(requestOf(view));
+      byTime.search(requestOf(view));
+      expect(byTime.searches, 2);
+      expect(byTime.dealsPlayed, 18);
+      expect(byTime.searchesEndedByTime, 2);
+      // A deal limit of 5 ends the search before the time does.
+      final byDeals = SearchBot(
+        searchSpec(7, playouts: 5, budget: ms100),
+        startClock: () => TestClock.every(ms10).start(),
+      );
+      byDeals.search(requestOf(view));
+      expect(byDeals.searches, 1);
+      expect(byDeals.dealsPlayed, 5);
+      expect(byDeals.searchesEndedByTime, 0);
+      // A search by count has no time limit.
+      final byCount = SearchBot(searchSpec(7, playouts: 3));
+      byCount.search(requestOf(view));
+      byCount.search(requestOf(view));
+      expect(byCount.searches, 2);
+      expect(byCount.dealsPlayed, 6);
+      expect(byCount.searchesEndedByTime, 0);
     });
 
     test('a bot that has not searched has no count, also after requests '

@@ -209,4 +209,23 @@ abstract interface class DealCounter {
   /// The fewest deals that the bot played out in one search, or null when
   /// the bot has not searched.
   int? get fewestDeals;
+
+  /// The number of searches of the bot.
+  int get searches;
+
+  /// The deals of all searches of the bot together: [dealsPlayed] by
+  /// [searches] is the mean of a search.
+  int get dealsPlayed;
+
+  /// The number of searches that the time limit of the bot ended before
+  /// they had played the deals of its deal limit.
+  int get searchesEndedByTime;
+}
+
+/// A player that answers at once: the player of every seat in the playouts
+/// of a search.
+abstract interface class RoundPlayer {
+  /// The move of the seat of [request]. With [mayCall] false the player
+  /// calls no Tichu: the answer is its move without the call.
+  Move? choose(BotRequest request, {bool mayCall = true});
 }

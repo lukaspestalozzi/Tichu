@@ -93,6 +93,15 @@ class CountingBot implements Bot, DealCounter {
   int? fewestDeals;
 
   @override
+  int searches = 0;
+
+  @override
+  int dealsPlayed = 0;
+
+  @override
+  int searchesEndedByTime = 0;
+
+  @override
   Future<Move?> chooseMove(BotRequest request) => _inner.chooseMove(request);
 }
 

@@ -47,6 +47,7 @@ String botLevelName(AppLocalizations l10n, int level, String botId) =>
       1 => l10n.levelRules,
       2 => l10n.levelSearch,
       3 => l10n.levelSearchStrong,
+      4 => l10n.levelExpert,
       _ => botId,
     };
 

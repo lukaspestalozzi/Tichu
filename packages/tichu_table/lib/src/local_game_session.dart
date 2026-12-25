@@ -207,6 +207,7 @@ final class LocalGameSession implements GameSession {
             setup: setup!,
             drivers: drivers,
             botTimeLimit: tableTimeLimit,
+            botThinkingLimit: botTimeLimit,
             botBudget: tableBudget,
             onSnapshot: _onSnapshot,
             log: log,
@@ -215,6 +216,7 @@ final class LocalGameSession implements GameSession {
             snapshot: resumeFrom,
             drivers: drivers,
             botTimeLimit: tableTimeLimit,
+            botThinkingLimit: botTimeLimit,
             botBudget: tableBudget,
             onSnapshot: _onSnapshot,
             log: log,
@@ -333,31 +335,43 @@ final class LocalGameSession implements GameSession {
   /// A bot that does not answer within [botTimeLimit] has a fault, and the
   /// time limit counts as its thinking time.
   ///
-  /// A seat whose bot is a [DealCounter] also has the fewest deals of one
-  /// search of that bot (OKR-4). The session asks the bot for the number
-  /// here, and nothing else reads it.
+  /// It also has the number of moves of each bot at its turn and their
+  /// thinking time together.
+  ///
+  /// A seat whose bot is a [DealCounter] also has the counts of the
+  /// searches of that bot (OKR-4). The session asks the bot for the
+  /// numbers here, and nothing else reads them.
   @override
   BotReport get botReport {
     final longest = _table.longestBotMove;
+    final moves = _table.botMoves;
+    final moveTime = _table.botMoveTime;
     final faults = _table.faults;
     return BotReport(
       seats: {
         for (var s = 0; s < seatCount; s++)
-          if (_bots.containsKey(s))
+          if (_bots[s] case final bot?)
             s: BotSeatReport(
               longestThinkingTime: longest[s] < botTimeLimit
                   ? longest[s]
                   : botTimeLimit,
               faults: faults.where((fault) => fault.seat == s).length,
-              fewestDeals: switch (_bots[s]) {
-                final DealCounter counter => counter.fewestDeals,
-                _ => null,
-              },
+              moves: moves[s],
+              thinkingTime: moveTime[s],
+              fewestDeals: _counterOf(bot)?.fewestDeals,
+              searches: _counterOf(bot)?.searches ?? 0,
+              dealsPlayed: _counterOf(bot)?.dealsPlayed ?? 0,
+              searchesEndedByTime: _counterOf(bot)?.searchesEndedByTime ?? 0,
             ),
       },
       resumed: _resumed,
     );
   }
+
+  static DealCounter? _counterOf(Bot bot) => switch (bot) {
+    final DealCounter counter => counter,
+    _ => null,
+  };
 
   /// Starts each wait of the bot pace.
   final TimerFactory createTimer;

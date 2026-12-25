@@ -168,9 +168,10 @@ void main() {
       expect(textOf(tester, 'level-1-name'), 'Rules');
       expect(textOf(tester, 'level-2-name'), 'Search');
       expect(textOf(tester, 'level-3-name'), 'Search, strong');
-      // E02-REQ-16, E05-REQ-44: 4 rows, the weakest level at the top.
-      expect(byKey('level-4'), findsNothing);
-      for (final level in [1, 2, 3]) {
+      expect(textOf(tester, 'level-4-name'), 'Expert');
+      // E02-REQ-16, E05-REQ-44: 5 rows, the weakest level at the top.
+      expect(byKey('level-5'), findsNothing);
+      for (final level in [1, 2, 3, 4]) {
         final before = tester.getRect(byKey('level-${level - 1}'));
         final row = tester.getRect(byKey('level-$level'));
         expect(before.bottom, lessThanOrEqualTo(row.top));
@@ -729,17 +730,18 @@ void main() {
       expect(starts.bots.last[2]!.budget, const Duration(seconds: 4));
     });
 
-    test('E02-REQ-16: the levels of the app are "Random", "Rules", '
-        '"Search" and "Search, strong", with the bots and the declared '
-        'information of the bot specifications that a solo match seats for '
-        'them', () {
+    test('E02-REQ-16, E02-REQ-23: the levels of the app are "Random", '
+        '"Rules", "Search", "Search, strong" and "Expert", with the bots '
+        'and the declared information of the bot specifications that a solo '
+        'match seats for them', () {
       expect(appBotLevels, [
         randomBotLevel,
         rulesBotLevel,
         searchBotLevel,
         searchStrongBotLevel,
+        expertBotLevel,
       ]);
-      expect([for (final level in appBotLevels) level.level], [0, 1, 2, 3]);
+      expect([for (final level in appBotLevels) level.level], [0, 1, 2, 3, 4]);
       expect(defaultBotLevel, rulesBotLevel);
       expect(botSeatPlaces, [3, 2, 1]);
       for (final level in appBotLevels) {
@@ -786,6 +788,23 @@ void main() {
         ],
         ['level', 'playouts', 'budgetMs'],
       );
+    });
+
+    test('E02-REQ-23: the level "Expert" is the expert bot with the '
+        'seat view and its own 2 limits: 80 deals and 4 s', () {
+      expect(expertBotLevel.botId, ExpertBot.id);
+      expect(expertBotLevel.level, 4);
+      expect(expertBotLevel.information, InformationAccess.seatView);
+      expect(expertBotLevel.deals, 80);
+      expect(expertBotLevel.budget, const Duration(seconds: 4));
+      expect(expertBotLevel.hasLimits, isTrue);
+      // The level screen offers both limits.
+      expect(searchDealsChoices, contains(expertBotLevel.deals));
+      expect(searchBudgetChoices, contains(expertBotLevel.budget));
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        expect(expertBotLevel.plays(l10n), l10n.levelExpertPlays);
+      }
     });
 
     test('E02-REQ-22: the limits that the level screen offers hold the '

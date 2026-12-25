@@ -43,7 +43,7 @@ A player chooses between bots of different strength, and the strongest bot pair 
 
 ## Requirements
 
-The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuristic bot, levels 2 and 3 the search bot with low and with high limits for the deals and the time of one move.
+The ladder has 5 bot levels: level 0 is the random bot of E01, level 1 the heuristic bot, levels 2 and 3 the search bot with low and with high limits for the deals and the time of one move, and level 4 the expert bot, a search in which a trained network plays.
 
 - **E02-REQ-01 — Line-up:** The simulation runner shall accept one bot specification for each of the 2 teams of a run.
 - **E02-REQ-02 — Seat swap:** The simulation runner shall play each match seed 2 times, with the teams in swapped seats.
@@ -63,9 +63,13 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - **E02-REQ-14 (OKR-2) — Ladder run:** WHEN a person starts the ladder run, the CI workflow shall report the win rate of each bot level against the level below.
 - **E02-REQ-15 (OKR-4) — Time budget:** WHILE its specification holds a budget or no playout count, the search bot shall give its move within the time budget of the request.
 - **E02-REQ-16 — Two search levels:** The app shall offer the search bot at 2 levels that differ only in their deal limit and their time limit.
-- **E02-REQ-17 — Responsive screen:** The app shall run each search bot outside the user-interface thread.
+- **E02-REQ-17 — Responsive screen:** The app shall run each search bot and each expert bot outside the user-interface thread.
 - **E02-REQ-21 — Two limits:** WHILE its specification holds a playout count and a budget, the search bot shall end its search at the first of the 2 limits.
-- **E02-REQ-22 — Limits of a level:** WHEN the player starts a new solo match, the app shall let the player change the deal limit and time limit of each search level.
+- **E02-REQ-22 — Limits of a level:** WHEN the player starts a new solo match, the app shall let the player change the deal limit and time limit of each search level and of the expert level.
+- **E02-REQ-23 — Expert level:** The app shall offer the expert bot as the level above the 2 search levels, with a deal limit and a time limit of its own.
+- **E02-REQ-24 — Expert bot:** The expert bot shall choose each move by playing out card distributions that fit the seat view of its seat, with its trained network as the player of every seat.
+- **E02-REQ-25 — Network in the build:** The bots package shall hold the trained network of the expert bot, so that the bot is built from its bot specification alone.
+- **E02-REQ-26 (OKR-4) — Report statistics:** The bot report shall also show for each bot seat the number of its moves and their mean thinking time, for a search bot the mean and the fewest deals of a search and the number of searches that the time limit ended, and from the rounds of the match the Tichu and Grand Tichu calls that the seat made of those it called and the rounds in which it finished first.
 - **E02-REQ-18 — Search crash gate:** WHEN a commit changes a package, the CI workflow shall run simulated matches with the search bot and fail on a failed match.
 
 ## Story Coverage Matrix
@@ -76,6 +80,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 | **S2** | A player picks the bot level and plays against the heuristic bot | E02-REQ-07 to E02-REQ-11, E02-REQ-19, E02-REQ-20 | INV-2, INV-6 | OKR-3, OKR-4 |
 | **S3** | The search bot beats the heuristic bot in simulation | E02-REQ-12 to E02-REQ-14, E02-REQ-18 | INV-1, INV-2, INV-5 | OKR-2 |
 | **S4** | The search bots play on the phone within their time budget | E02-REQ-15 to E02-REQ-17, E02-REQ-21, E02-REQ-22 | INV-2, INV-6 | OKR-3, OKR-4 |
+| **S5** | A player picks the expert bot, a search with a trained network | E02-REQ-23 to E02-REQ-26 | INV-1, INV-2, INV-5, INV-6 | OKR-3, OKR-4 |
 
 ## Done when
 
@@ -89,7 +94,7 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Non-goal: unfair bots (PRD scope "Later").
 - Touch point: rules engine, table loop and simulation runner — used and extended; owner: epic-rules-engine-and-solo-match.
 - Touch point: bot choice and target points in the settings — owner: epic-app-shell. E02 adds a plain choice of both at the start of a match; E04 keeps them with the settings.
-- Non-goal: a trained model. It comes back only if the search bot misses OKR-3 Passable.
+- A trained model was a non-goal of the first 4 stories. Since 2026-12-24 it is in scope: see the notes on S5.
 - Non-goal: OKR-3 with a human partner. It needs the Bluetooth table; owner: epic-bluetooth-table.
 
 ## References
@@ -119,6 +124,11 @@ The ladder has 4 bot levels: level 0 is the random bot of E01, level 1 the heuri
 - Assumption: the limits are chosen from menus, with no free number: 20, 40, 80, 200, 400 or 800 deals and 0.5 s, 1 s, 2 s or 4 s. The table gives a request 5 s and stops waiting at 10 s (INV-6), so no time limit is longer. "Search" starts with 40 deals and 1 s, "Search, strong" with 200 deals and 4 s. The app remembers changed limits while it runs, as it does for the levels.
 - Decision: 2026-12-23, Q on OKR-3: the match of that day does not count, "as it was only to 250 points". My reading: a match counts with 1,000 target points, the number a new match starts with. "The strongest bot" is "Search, strong" with the highest limits of the menus, 800 deals and 4 s, at the partner seat and at both opponent seats.
 - Decision: 2026-12-23, Q on the ladder run: "Search, strong" against "Search" plays 200 matches in CI, not 1,000. The run uses the starting limits of the 2 levels, 200 and 40 deals. Assumption: the second pair is "Search" with 40 deals against the heuristic bot, in place of the 80 deals of story 3, so that the run measures the levels that the app offers.
+- Decision: 2026-12-24, Q, in the thread "Create the strongest phone bot": the goal is "the strongest Bot possible on a phone", and "completely new approaches are in scope, probably even needed". Q chose "Smarter search, then a trained model" and added: "pretrain the heuristic somehow [...] and use it in montecarlo for example. alphazero style". This lifts the non-goal "a trained model" of 2026-12-22.
+- Decision: 2026-12-25, Q on the card "Add the new bot to the app as a fourth level now?": "Add it as a fourth level", built on the draft pull request with a time limit per move, and Q tests the APK on the phone (S5, E02-REQ-23 to E02-REQ-25). The level is the fifth entry of the level screen, because the app counts the 2 search levels as levels 2 and 3. How the bot works: tools/train/README.md and the code comments of `ExpertBot`.
+- Assumption: the level has the names "Expert" and "Experte" and starts with 80 deals and 4 s. The deal limit ends most searches, and the time limit only cuts the long ones: a search of a move with many candidates takes several times as long as one with few, so a time limit that ends most searches leaves the difficult moves with the fewest deals. In a duel the bot with 200 deals and 1 s lost 19.2 ± 4.5 points a round against the bot with 80 deals and no time limit.
+- Decision: 2026-12-25, Q, before the phone test of the level "Expert": "Add more useful statistics to the bot report." (E02-REQ-26). Assumption: the statistics are the 7 new rows "Moves", "Average move", "Deals per search", "Ended by time", "Tichu made", "Grand Tichu made" and "Out first". A move is a request at the turn of the seat; a request for a move out of turn is in the longest time only. The deals of a search of the expert bot are its playouts by the number of its candidates, so they compare with the deal limit of the level. The 3 rows of the calls and the rounds come from the finished rounds of the match and count the whole match, also after "Continue". The report now has more rows than a phone is high: the rows scroll and the names of the seats stay in sight.
+- Assumption: S5 has no story file and no ladder run of its own. It was built in the research thread, and its strength is measured there in duels of single rounds (table in the description of pull request 29). Q's phone test of S5 is open.
 - Assumption: the ladder run of 1,000 matches per pair of levels takes too long for each commit, so a person starts it (E02-REQ-14). Each commit runs the gate of the heuristic bot and a short run of the search bot.
 - Assumption: the app remembers the chosen levels while it runs. E04 keeps them with the settings.
 - Assumption: the bot report counts from the last start of the session. After "Continue" it says so, because the snapshot of a saved match holds no thinking times.

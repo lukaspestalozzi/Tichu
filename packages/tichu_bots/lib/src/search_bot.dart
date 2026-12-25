@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:tichu_engine/tichu_engine.dart';
 
 import 'bot.dart';
 import 'heuristic_bot.dart';
+import 'heuristic_params.dart';
 
 /// A bot that looks ahead: level 2 of the bot ladder (E02-REQ-12).
 ///
@@ -45,24 +48,33 @@ import 'heuristic_bot.dart';
 ///   repeatable: the number of deals, and with it the answer, depends on
 ///   the speed of the machine. The phone uses this mode.
 ///
-/// The bot keeps one number between two requests: the fewest deals of its
-/// searches, for the bot report ([fewestDeals]). No decision reads it.
+/// The bot keeps the counts of its searches between two requests, for the
+/// bot report (see [DealCounter]). No decision reads them.
 final class SearchBot implements Bot, DealCounter {
   /// The bot of [spec]. [startClock] is the clock of the search by time: a
-  /// test passes its own one.
+  /// test passes its own one. [playerParams] are the numbers of the rules
+  /// of the heuristic bot that plays the playouts: the default values with
+  /// none. [player] plays the playouts in place of the heuristic bot.
   ///
   /// Throws an [ArgumentError] when the playout count of [spec] is below 1,
   /// and when its time budget is below 1 ms or no whole number of
   /// milliseconds.
-  SearchBot(this.spec, {this._startClock = _startStopwatch})
-    : playouts = spec.playouts,
-      _player = HeuristicBot(
-        BotSpec(
-          botId: HeuristicBot.id,
-          level: HeuristicBot.level,
-          seed: spec.seed,
-        ),
-      ) {
+  SearchBot(
+    this.spec, {
+    this._startClock = _startStopwatch,
+    HeuristicParams playerParams = const HeuristicParams(),
+    RoundPlayer? player,
+  }) : playouts = spec.playouts,
+       _player =
+           player ??
+           HeuristicBot(
+             BotSpec(
+               botId: HeuristicBot.id,
+               level: HeuristicBot.level,
+               seed: spec.seed,
+             ),
+             params: playerParams,
+           ) {
     final playouts = this.playouts;
     if (playouts != null && playouts < 1) {
       throw ArgumentError.value(playouts, 'spec.playouts', 'below 1');
@@ -108,9 +120,21 @@ final class SearchBot implements Bot, DealCounter {
   int? get fewestDeals => _fewestDeals;
   int? _fewestDeals;
 
+  @override
+  int get searches => _searches;
+  int _searches = 0;
+
+  @override
+  int get dealsPlayed => _dealsPlayed;
+  int _dealsPlayed = 0;
+
+  @override
+  int get searchesEndedByTime => _searchesEndedByTime;
+  int _searchesEndedByTime = 0;
+
   /// The player of every seat in a playout, and of the requests before the
   /// first play of a round.
-  final HeuristicBot _player;
+  final RoundPlayer _player;
 
   // Scratch lists of [_holdsBomb].
   final List<int> _perRank = List<int>.filled(13, 0);
@@ -146,13 +170,13 @@ final class SearchBot implements Bot, DealCounter {
     final byCount = playouts != null && spec.budget == null;
     final elapsed = byCount ? null : _startClock();
     final view = request.view;
-    final candidates = _candidatesOf(request);
+    final candidates = candidatesOf(request);
     if (candidates == null) return null;
 
     final seat = view.seat;
     final count = candidates.length;
     final sums = List<double>.filled(count, 0);
-    final requestSeed = _seedOf(spec.seed, request);
+    final requestSeed = requestSeedOf(spec.seed, request);
     void playDeal(int deal) {
       // The same deal for every candidate: the luck of the deal cancels
       // out when two candidates are compared.
@@ -185,9 +209,12 @@ final class SearchBot implements Bot, DealCounter {
         if (now - used > longest) longest = now - used;
         used = now;
       } while (deals < mostDeals && used + longest <= limit);
+      if (deals < mostDeals) _searchesEndedByTime++;
     }
     final fewest = _fewestDeals;
     if (fewest == null || deals < fewest) _fewestDeals = deals;
+    _searches++;
+    _dealsPlayed += deals;
     final means = [for (final sum in sums) sum / deals];
 
     // The best mean; of equal means the first one, so the move of the
@@ -220,7 +247,11 @@ final class SearchBot implements Bot, DealCounter {
   /// The candidate moves of [request], the answer of the heuristic bot
   /// first. Null stands for "no move" in a request that needs none. Returns
   /// null when the bot answers with no search, see [_withoutSearch].
-  List<Move?>? _candidatesOf(BotRequest request) {
+  ///
+  /// With [calls] false no candidate is a Tichu call, and the first
+  /// candidate is the move of the heuristic bot without a call: the
+  /// [ExpertBot] decides its calls in a search of their own.
+  List<Move?>? candidatesOf(BotRequest request, {bool calls = true}) {
     final view = request.view;
     final seat = view.seat;
     if (view.phase == Phase.dragonGift) {
@@ -243,7 +274,7 @@ final class SearchBot implements Bot, DealCounter {
       }
       final bombs = _representatives(view, legalMovesInView(view));
       if (bombs.isEmpty) return null;
-      final heuristic = _player.choose(request);
+      final heuristic = _player.choose(request, mayCall: calls);
       // The call of the heuristic bot comes before a bomb: the seat can
       // call only while it holds 14 cards.
       if (heuristic is CallTichu) return null;
@@ -256,7 +287,7 @@ final class SearchBot implements Bot, DealCounter {
 
     final legal = legalMovesInView(view);
     if (legal.length < 2) return null;
-    final heuristic = _player.choose(request);
+    final heuristic = _player.choose(request, mayCall: calls);
     if (heuristic is CallTichu) {
       // The heuristic bot wants to call Tichu: the search compares the call
       // with the play of the heuristic bot and no call. After a call the
@@ -265,7 +296,7 @@ final class SearchBot implements Bot, DealCounter {
         heuristic,
         _player.choose(
           BotRequest(
-            view: _withCall(view),
+            view: withCall(view),
             mustAct: true,
             budget: request.budget,
           ),
@@ -340,6 +371,12 @@ final class SearchBot implements Bot, DealCounter {
     }
     return candidates;
   }
+
+  /// The plays of [_representatives] as moves, for a bot that looks at
+  /// every play of the hand and not only at the candidates of the search.
+  List<PlayCards> representativeMoves(SeatView view, List<Move> legal) => [
+    for (final play in _representatives(view, legal)) play.move,
+  ];
 
   /// One play for each combination that [legal] holds, by type and by the
   /// ranks of its cards: the plays of a group differ in their suits only.
@@ -477,7 +514,7 @@ final class SearchBot implements Bot, DealCounter {
   }
 
   /// [view] after a Tichu call of its seat.
-  static SeatView _withCall(SeatView view) => SeatView(
+  static SeatView withCall(SeatView view) => SeatView(
     seat: view.seat,
     targetPoints: view.targetPoints,
     roundIndex: view.roundIndex,
@@ -775,11 +812,74 @@ List<List<Card>> dealUnseenCards(SeatView view, Rng rng) {
   return hands;
 }
 
+/// Deals the unseen cards as [dealUnseenCards] does, so that the hand of a
+/// seat that has called Tichu or Grand Tichu is one with which seats call.
+///
+/// The first 14 cards of a seat that has called are the cards of its hand
+/// in the deal and the cards that it has played. [judge] names the cost of
+/// such a hand, see [HeuristicBot.costOfFreshHand], and the chance of a
+/// call falls with the cost as [callChanceOf] says. The function deals up
+/// to [tries] times and takes each deal with the chance that all seats
+/// that have called would call with it. With none taken, the answer is
+/// the deal with the highest such chance.
+///
+/// With no call of another seat the answer is the one of [dealUnseenCards]
+/// with the same [rng].
+List<List<Card>> dealFittingCalls(
+  SeatView view,
+  Rng rng,
+  HeuristicBot judge, {
+  int tries = 16,
+}) {
+  final seat = view.seat;
+  final callers = [
+    for (var other = 0; other < seatCount; other++)
+      if (other != seat &&
+          view.calls[other] != TichuCall.none &&
+          view.cardCounts[other] > 0)
+        other,
+  ];
+  if (callers.isEmpty) return dealUnseenCards(view, rng);
+  final played = [for (var other = 0; other < seatCount; other++) <Card>[]];
+  for (final trick in view.tricks) {
+    for (final play in trick.plays) {
+      played[play.seat].addAll(play.combination.cards);
+    }
+  }
+  for (final play in view.trick) {
+    played[play.seat].addAll(play.combination.cards);
+  }
+  List<List<Card>>? best;
+  var bestChance = -1.0;
+  for (var i = 0; i < tries; i++) {
+    final hands = dealUnseenCards(view, rng);
+    var chance = 1.0;
+    for (final caller in callers) {
+      chance *= callChanceOf(
+        judge.costOfFreshHand([...hands[caller], ...played[caller]]..sort()),
+      );
+    }
+    if (rng.nextInt(1 << 20) < chance * (1 << 20)) return hands;
+    if (chance > bestChance) {
+      bestChance = chance;
+      best = hands;
+    }
+  }
+  return best!;
+}
+
+/// The chance that a seat calls Tichu or Grand Tichu with a hand of the
+/// [cost] of [HeuristicBot.costOfFreshHand] with the tuned numbers of the
+/// rules. The curve fits the calls of the network bot in 12,000 rounds:
+/// 87 % of the hands with a cost under -3, half of the hands with the cost
+/// 0.5, 9 % with the cost 4.5.
+double callChanceOf(double cost) => 1 / (1 + math.exp((cost - 0.5) / 1.7));
+
 /// The seed of the random numbers of one request: a mix of [seed] and of
 /// what [request] shows. The mix uses 32-bit integer operations only, so it
 /// is the same in every run and on every platform (`Object.hash` gives no
 /// such promise).
-int _seedOf(int seed, BotRequest request) {
+int requestSeedOf(int seed, BotRequest request) {
   final view = request.view;
   var hash = 0x811C9DC5;
   void mix(int value) {

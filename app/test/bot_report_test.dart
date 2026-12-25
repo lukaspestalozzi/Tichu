@@ -6,7 +6,8 @@ import 'package:tichu_app/l10n/app_localizations.dart';
 import 'package:tichu_app/match/texts.dart';
 import 'package:tichu_bots/tichu_bots.dart';
 import 'package:tichu_engine/tichu_engine.dart';
-import 'package:tichu_table/tichu_table.dart' show SeatHolder;
+import 'package:tichu_table/tichu_table.dart'
+    show BotReport, BotSeatReport, SeatHolder;
 
 import 'support.dart';
 
@@ -192,7 +193,7 @@ void main() {
         tester,
         matchEnd(),
         holders: botHolders(
-          const BotSpec(botId: 'later', level: 4, seed: 1),
+          const BotSpec(botId: 'later', level: 5, seed: 1),
           const BotSpec(botId: RandomBot.id, seed: 2),
           const BotSpec(botId: 'oracle', level: 9, seed: 3),
         ),
@@ -441,9 +442,187 @@ void main() {
       expect(find.text('Fewest deals'), findsNothing);
     });
 
+    for (final (locale, rows, of) in [
+      (
+        'en',
+        [
+          'Level',
+          'Moves',
+          'Average move',
+          'Longest move',
+          'Faults',
+          'Deals per search',
+          'Fewest deals',
+          'Ended by time',
+          'Tichu made',
+          'Grand Tichu made',
+          'Out first',
+        ],
+        'of',
+      ),
+      (
+        'de',
+        [
+          'Stufe',
+          'Züge',
+          'Zug im Schnitt',
+          'Längster Zug',
+          'Fehler',
+          'Verteilungen pro Suche',
+          'Wenigste Verteilungen',
+          'Durch Zeit beendet',
+          'Tichu geschafft',
+          'Grosses Tichu geschafft',
+          'Zuerst fertig',
+        ],
+        'von',
+      ),
+    ]) {
+      testWidgets('the report has the moves of each bot and their mean '
+          'time, the searches of a search bot (deals per search, searches '
+          'that the time ended), and from the rounds of the match the calls '
+          'that the bot made of those it called and the rounds in which it '
+          'was out first ($locale)', (tester) async {
+        const none = TichuCall.none;
+        const tichu = TichuCall.tichu;
+        const grand = TichuCall.grandTichu;
+        await pumpMatch(
+          tester,
+          seatView(
+            phase: Phase.matchEnd,
+            cardCounts: [0, 5, 0, 7],
+            finishOrder: [0, 2],
+            result: const RoundResult(
+              cardPoints: [200, 0],
+              callPoints: [0, 0],
+              doubleVictory: true,
+            ),
+            totals: [1040, 615],
+            roundIndex: 2,
+            rounds: const [
+              FinishedRound(
+                score: [100, 0],
+                calls: [none, tichu, none, grand],
+                first: 1,
+              ),
+              FinishedRound(
+                score: [0, 100],
+                calls: [none, tichu, tichu, none],
+                first: 2,
+              ),
+              FinishedRound(
+                score: [100, 0],
+                calls: [tichu, none, none, grand],
+                first: 3,
+              ),
+            ],
+          ),
+          locale: Locale(locale),
+          holders: mixedHolders,
+          botReport: BotReport(
+            seats: const {
+              // Left: a bot that was not asked since the session started.
+              3: BotSeatReport(longestThinkingTime: Duration.zero, faults: 0),
+              2: BotSeatReport(
+                longestThinkingTime: _six,
+                faults: 0,
+                moves: 40,
+                thinkingTime: Duration(milliseconds: 120),
+              ),
+              1: BotSeatReport(
+                longestThinkingTime: _long,
+                faults: 0,
+                moves: 50,
+                thinkingTime: Duration(seconds: 60),
+                fewestDeals: 37,
+                searches: 30,
+                dealsPlayed: 1850,
+                searchesEndedByTime: 12,
+              ),
+            },
+            resumed: false,
+          ),
+        );
+        await tester.tap(byKey('bot-report'));
+        await tester.pumpAndSettle();
+        final dialog = byKey('bot-report-dialog');
+        // The rows from top to bottom.
+        double? y;
+        for (final row in rows) {
+          final label = find.descendant(of: dialog, matching: find.text(row));
+          expect(label, findsOneWidget, reason: row);
+          final top = tester.getRect(label).top;
+          if (y != null) expect(top, greaterThan(y), reason: row);
+          y = top;
+        }
+        List<String> values(String row) => [
+          for (final seat in [3, 2, 1]) textOf(tester, 'report-$row-$seat'),
+        ];
+        expect(values('moves'), ['0', '40', '50']);
+        expect(values('mean'), ['–', '3 ms', '1.2 s']);
+        expect(values('longest'), ['–', '6 ms', '3.9 s']);
+        // 1,850 deals in 30 searches: 62 after rounding.
+        expect(values('deals-mean'), ['–', '–', '62']);
+        expect(values('deals'), ['–', '–', '37']);
+        expect(values('by-time'), ['–', '–', '12 $of 30']);
+        // Left called Grand Tichu 2 times and was first 1 time. The partner
+        // made its Tichu. Right made 1 of its 2.
+        expect(values('tichu'), ['–', '1 $of 1', '1 $of 2']);
+        expect(values('grand-tichu'), ['1 $of 2', '–', '–']);
+        expect(values('first'), ['1 $of 3', '1 $of 3', '1 $of 3']);
+
+        // The rows scroll on a phone, and the names of the seats stay in
+        // sight over them: each last value lies under the name of its
+        // seat, and the row "Level" is out of sight.
+        final names = [
+          for (final name
+              in find
+                  .descendant(of: dialog, matching: find.byType(Text))
+                  .evaluate()
+                  .map((element) => element.widget as Text)
+                  .where((text) => text.style?.fontWeight == FontWeight.w700))
+            find.descendant(of: dialog, matching: find.text(name.data!)),
+        ];
+        expect(names, hasLength(3));
+        final before = [for (final name in names) tester.getRect(name)];
+        await tester.ensureVisible(byKey('report-first-1'));
+        await tester.pumpAndSettle();
+        expect(byKey('report-level-3').hitTestable(), findsNothing);
+        final seats = [3, 2, 1];
+        for (var i = 0; i < seats.length; i++) {
+          expect(tester.getRect(names[i]), before[i]);
+          expect(names[i].hitTestable(), findsOneWidget);
+          final value = tester.getRect(byKey('report-first-${seats[i]}'));
+          expect(value.right, before[i].right);
+          expect(value.top, greaterThan(before[i].bottom));
+        }
+      });
+    }
+
+    testWidgets('a match with no finished round has "–" for the calls and '
+        'for the rounds, and a report with no search has no row of the '
+        'searches', (tester) async {
+      await pumpMatch(
+        tester,
+        matchEnd(),
+        holders: mixedHolders,
+        botReport: botReportOf([_short, _six, _long]),
+      );
+      await tester.tap(byKey('bot-report'));
+      await tester.pumpAndSettle();
+      for (final seat in [3, 2, 1]) {
+        for (final row in ['tichu', 'grand-tichu', 'first']) {
+          expect(textOf(tester, 'report-$row-$seat'), '–', reason: row);
+        }
+        for (final row in ['deals-mean', 'deals', 'by-time']) {
+          expect(byKey('report-$row-$seat'), findsNothing, reason: row);
+        }
+      }
+    });
+
     for (final (locale, line) in [
-      ('en', 'Counted since "Continue".'),
-      ('de', 'Gezählt seit «Weiterspielen».'),
+      ('en', 'Moves, times, faults and searches: counted since "Continue".'),
+      ('de', 'Züge, Zeiten, Fehler und Suchen: gezählt seit «Weiterspielen».'),
     ]) {
       testWidgets('the report of a session that went on from a saved match '
           'says that it counts from "Continue" ($locale)', (tester) async {
@@ -540,16 +719,16 @@ void main() {
 
     test('each level of the ladder has a name in both languages', () {
       final names = {
-        'en': ['Random', 'Rules', 'Search', 'Search, strong'],
-        'de': ['Zufall', 'Regeln', 'Suche', 'Suche, stark'],
+        'en': ['Random', 'Rules', 'Search', 'Search, strong', 'Expert'],
+        'de': ['Zufall', 'Regeln', 'Suche', 'Suche, stark', 'Experte'],
       };
       for (final locale in AppLocalizations.supportedLocales) {
         final l10n = lookupAppLocalizations(locale);
         expect([
-          for (var level = 0; level < 4; level++)
+          for (var level = 0; level < 5; level++)
             botLevelName(l10n, level, 'id'),
         ], names[locale.languageCode]);
-        expect(botLevelName(l10n, 4, 'later'), 'later');
+        expect(botLevelName(l10n, 5, 'later'), 'later');
         // The name comes from the level and not from the bot id.
         for (final MapEntry(key: botId, value: level) in botLevels.entries) {
           expect(

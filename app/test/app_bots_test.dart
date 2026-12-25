@@ -140,9 +140,13 @@ void main() {
 
   group('E02-REQ-17 the bots of the app', () {
     test('the app builds a bot that searches in another isolate for a '
-        'search specification of both levels, and the random bot and the '
-        'heuristic bot as before', () {
-      for (final level in [searchBotLevel, searchStrongBotLevel]) {
+        'specification of the 2 search levels and of the level "Expert", '
+        'and the random bot and the heuristic bot as before', () {
+      for (final level in [
+        searchBotLevel,
+        searchStrongBotLevel,
+        expertBotLevel,
+      ]) {
         final spec = level.spec(7);
         final bot = createAppBot(spec);
         expect(bot, isA<BackgroundSearchBot>());
@@ -215,6 +219,47 @@ void main() {
       // The deals of the searches in the other isolate reach the bot of
       // the app, for the bot report.
       expect(background.fewestDeals, 3);
+      expect(background.searches, searched);
+      expect(background.dealsPlayed, 3 * searched);
+      expect(background.searchesEndedByTime, 0);
+    });
+
+    test('E02-REQ-23: the expert bot answers from the other isolate with '
+        'the move that it gives in the thread of the caller, and its deals '
+        'reach the bot of the app', () async {
+      const spec = BotSpec(
+        botId: ExpertBot.id,
+        level: ExpertBot.level,
+        seed: 11 * 4 + 2,
+        playouts: 2,
+      );
+      final background = createAppBot(spec);
+      expect(background, isA<BackgroundSearchBot>());
+      final inThread = createBot(spec);
+      final phases = <Phase>{};
+      for (var i = 0; i < requests.length; i += 5) {
+        final request = requests[i];
+        final expected = await inThread.chooseMove(request);
+        expect(await background.chooseMove(request), expected, reason: '$i');
+        phases.add(request.view.phase);
+      }
+      expect(phases, containsAll([Phase.grandTichu, Phase.exchange]));
+      expect(phases, contains(Phase.playing));
+      // A bot that does not search has no place in another isolate.
+      expect(
+        () => BackgroundSearchBot(rulesBotLevel.spec(7)),
+        throwsArgumentError,
+      );
+      // The searches of the round have played deals: at least the 2 of the
+      // limit, in a search of one stage.
+      expect((background as DealCounter).fewestDeals, greaterThanOrEqualTo(2));
+      final counted = background as DealCounter;
+      final expected = inThread as DealCounter;
+      expect(counted.fewestDeals, expected.fewestDeals);
+      expect(counted.searches, greaterThan(3));
+      expect(counted.searches, expected.searches);
+      expect(counted.dealsPlayed, expected.dealsPlayed);
+      expect(counted.searchesEndedByTime, 0);
     });
 
     test('a request that the search bot answers with no search counts no '

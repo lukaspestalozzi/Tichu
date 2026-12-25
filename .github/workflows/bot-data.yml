@@ -1,0 +1,85 @@
+name: Bot data
+
+# Generates training data for the move network (tools/train/README.md) on
+# several machines. A push that changes tools/train/data.txt starts a run.
+# Each line of that file is one data set:
+#
+#   <name> <parts> <shards> <rounds> <first seed> <weight file or -> <margin>
+#
+# Each part runs `selfplay` on a machine of its own, with <shards> shards
+# of <rounds> rounds for each of its 4 cores, and stores its data files as
+# the artifact data-<name>-<part>. Part k starts at the seed <first seed> +
+# k * 10,000,000. The player is the network of the weight file, a path in
+# the repository, with the margin in points, or the heuristic bot for "-".
+# A line that starts with # is no data set.
+
+on:
+  push:
+    paths:
+      - tools/train/data.txt
+
+permissions:
+  contents: read
+
+env:
+  # The same Flutter version as in ci.yml.
+  FLUTTER_VERSION: "3.50.4"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: matrix
+        run: |
+          matrix="$(awk '
+            /^#/ || NF == 0 { next }
+            NF != 7 { print "bad line: " $0 > "/dev/stderr"; exit 1 }
+            {
+              for (part = 0; part < $2; part++) {
+                printf "%s{\"name\":\"%s\",\"part\":%d,\"shards\":%d,\"rounds\":%d,\"seed\":%d,\"weights\":\"%s\",\"margin\":\"%s\"}",
+                  sep, $1, part, $3, $4, $5 + part * 10000000, $6, $7
+                sep = ","
+              }
+            }
+          ' tools/train/data.txt)"
+          echo "matrix={\"include\":[$matrix]}" >> "$GITHUB_OUTPUT"
+
+  generate:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }} ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: dart compile exe packages/tichu_bots/tool/selfplay.dart -o "$RUNNER_TEMP/selfplay"
+      - name: Self-play
+        run: |
+          player=()
+          if [ "${{ matrix.weights }}" != "-" ]; then
+            player=(--weights "${{ matrix.weights }}" --margin "${{ matrix.margin }}")
+          fi
+          "$RUNNER_TEMP/selfplay" --out-dir "$RUNNER_TEMP/data" \
+            --shards "${{ matrix.shards }}" --rounds "${{ matrix.rounds }}" \
+            --seed "${{ matrix.seed }}" --tuned "${player[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data-${{ matrix.name }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/data/*.tqd
+          if-no-files-found: error
+          retention-days: 3

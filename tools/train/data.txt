@@ -1,0 +1,3 @@
+# The data sets of the workflow "Bot data", see .github/workflows/bot-data.yml.
+# <name> <parts> <shards> <rounds> <first seed> <weight file or -> <margin>
+v3s5 16 5 2000 1300000001 tools/train/models/v3-step4-256x3.bin 0
