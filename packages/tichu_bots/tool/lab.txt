@@ -1,5 +1,6 @@
 # The duels of the bot lab, see .github/workflows/bot-lab.yml.
 # <name> <bot A> <bot B> <deals of one part> <parts>
-px20 expert:20:hega@mixnet:20:tools/train/models/v3-step2-256x3.bin expert:200:hega@mix:100:tools/train/models/v3-step2-256x3.bin 100 8
-px40 expert:40:hega@mixnet:40:tools/train/models/v3-step2-256x3.bin expert:200:hega@mix:100:tools/train/models/v3-step2-256x3.bin 100 8
-px20s3 expert:20:hega@mixnet:20:tools/train/models/v3-step3-256x3.bin expert:20:hega@mixnet:20:tools/train/models/v3-step2-256x3.bin 100 6
+px80 expert:80:hega@mixnet:80:tools/train/models/v3-step3-256x3.bin expert:40:hega@mixnet:40:tools/train/models/v3-step3-256x3.bin 100 8
+px40s3 expert:40:hega@mixnet:40:tools/train/models/v3-step3-256x3.bin expert:40:hega@mixnet:40:tools/train/models/v3-step2-256x3.bin 100 8
+px40k0 expert:40:hega@mixnet:0:tools/train/models/v3-step3-256x3.bin expert:40:hega@mixnet:40:tools/train/models/v3-step3-256x3.bin 100 6
+px40k120 expert:40:hega@mixnet:120:tools/train/models/v3-step3-256x3.bin expert:40:hega@mixnet:40:tools/train/models/v3-step3-256x3.bin 100 6
