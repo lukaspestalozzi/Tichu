@@ -51,7 +51,7 @@ def main():
     parser.add_argument("--label-share", type=float, default=0.25)
     parser.add_argument("--width", type=int, default=256)
     parser.add_argument("--layers", type=int, default=3)
-    parser.add_argument("--epochs", type=float, default=4)
+    parser.add_argument("--epochs", type=float, default=1.2)
     parser.add_argument("--batch", type=int, default=4096)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--margin", type=float, default=10,
@@ -102,7 +102,7 @@ def main():
                  "--data", data, "--out", draft,
                  "--width", str(args.width), "--layers", str(args.layers),
                  "--epochs", str(args.epochs), "--batch", str(args.batch),
-                 "--lr", str(args.lr)], log)
+                 "--lr", str(args.lr), "--decay"], log)
             margin = f"neural:{args.margin:g}"
             before = f"{margin}@{player}" if step > 0 else "heuristic@tuned"
             text = run([tools["duel"], f"{margin}@{draft}", before,

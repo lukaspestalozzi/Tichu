@@ -43,7 +43,7 @@ Useful options, see `python tools/train/loop.py --help`:
 | --- | --- | --- |
 | `--rounds` | 200000 | Rounds of self-play of one step. More rounds give more labels. |
 | `--width`, `--layers` | 256, 3 | Size of the network. A larger one learns more and plays slower. |
-| `--epochs` | 4 | Passes over the data of a step. |
+| `--epochs` | 1.2 | Passes over the data of a step. More passes made the network worse: after the first pass it starts to learn the noise of the labels. |
 | `--margin` | 10 | Points a move must be worth more than the rule bot's move before the network bot plays it. |
 | `--jobs` | all cores | Processes of the self-play and of the duel. |
 

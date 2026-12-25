@@ -20,6 +20,7 @@ See README.md.
 
 import argparse
 import glob
+import math
 import os
 import struct
 import time
@@ -148,6 +149,9 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--epochs", type=float, default=1.0,
                         help="passes over the data, without --watch")
+    parser.add_argument("--decay", action="store_true",
+                        help="without --watch: the learning rate falls to "
+                        "a twentieth over the training, along a cosine")
     parser.add_argument("--chunk", type=int, default=40_000_000,
                         help="samples in the memory at one time, without "
                         "--watch")
@@ -197,10 +201,18 @@ def main():
             start += count
         return torch.from_numpy(rows).to(device)
 
+    # The first step and the number of steps of a training with --decay.
+    decay_from, decay_steps = steps, 0
+
     def train(rows, count):
         nonlocal steps
         total = 0.0
         for _ in range(count):
+            if decay_steps:
+                done = min(1.0, (steps - decay_from) / decay_steps)
+                rate = args.lr * (0.05 + 0.475 * (1 + math.cos(math.pi * done)))
+                for group in optimizer.param_groups:
+                    group["lr"] = rate
             index = torch.randint(rows.shape[0], (args.batch,), device=device)
             bits, target = batches.unpack(rows[index], True)
             loss = ((model(bits) - target) ** 2).mean()
@@ -227,6 +239,8 @@ def main():
         # the data takes the parts in a new order.
         sizes = {p: (os.path.getsize(p) - 20) // SAMPLE_BYTES for p in paths}
         total = sum(sizes.values())
+        if args.decay:
+            decay_steps = int(args.epochs * total / args.batch)
         passes = int(np.ceil(args.epochs))
         generator = np.random.default_rng(steps)
         first = True
