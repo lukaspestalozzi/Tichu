@@ -27,7 +27,7 @@ final class MoveNet {
     this.layers,
     this._first,
     this._firstBias,
-    this._rows,
+    this._columns,
     this._biases,
     this._last,
     this._lastBias,
@@ -79,11 +79,19 @@ final class MoveNet {
 
     final first = read(inputs * width);
     final firstBias = read(width);
-    final rows = <Float32x4List>[];
-    final biases = <Float32List>[];
+    final columns = <Float32x4List>[];
+    final biases = <Float32x4List>[];
     for (var layer = 1; layer < layers; layer++) {
-      rows.add(read(width * width));
-      biases.add(Float32List.fromList(read(width).buffer.asFloat32List()));
+      // The file has the layer by output, the network keeps it by input.
+      final rows = read(width * width).buffer.asFloat32List();
+      final turned = Float32List(width * width);
+      for (var j = 0; j < width; j++) {
+        for (var i = 0; i < width; i++) {
+          turned[i * width + j] = rows[j * width + i];
+        }
+      }
+      columns.add(turned.buffer.asFloat32x4List());
+      biases.add(read(width));
     }
     final last = read(width);
     final lastBias = data.getFloat32(offset, Endian.little);
@@ -92,7 +100,7 @@ final class MoveNet {
       layers,
       first,
       firstBias,
-      rows,
+      columns,
       biases,
       last,
       lastBias,
@@ -107,8 +115,10 @@ final class MoveNet {
 
   final Float32x4List _first;
   final Float32x4List _firstBias;
-  final List<Float32x4List> _rows;
-  final List<Float32List> _biases;
+  // Each next layer by input: most inputs of a layer are 0, and the column
+  // of such an input is skipped.
+  final List<Float32x4List> _columns;
+  final List<Float32x4List> _biases;
   final Float32x4List _last;
   final double _lastBias;
 
@@ -153,19 +163,24 @@ final class MoveNet {
     for (var i = 0; i < quarter; i++) {
       input[i] = input[i].max(_zero);
     }
-    for (var layer = 0; layer < _rows.length; layer++) {
-      final rows = _rows[layer];
+    for (var layer = 0; layer < _columns.length; layer++) {
+      final columns = _columns[layer];
       final bias = _biases[layer];
-      final values = output.buffer.asFloat32List();
-      var row = 0;
+      for (var i = 0; i < quarter; i++) {
+        output[i] = bias[i];
+      }
+      final values = input.buffer.asFloat32List();
       for (var j = 0; j < width; j++) {
-        var sum = _zero;
+        final value = values[j];
+        if (value == 0) continue;
+        final factor = Float32x4.splat(value);
+        final column = j * quarter;
         for (var i = 0; i < quarter; i++) {
-          sum += rows[row + i] * input[i];
+          output[i] += columns[column + i] * factor;
         }
-        row += quarter;
-        final total = sum.x + sum.y + sum.z + sum.w + bias[j];
-        values[j] = total > 0 ? total : 0;
+      }
+      for (var i = 0; i < quarter; i++) {
+        output[i] = output[i].max(_zero);
       }
       final swap = input;
       input = output;
