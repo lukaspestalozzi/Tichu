@@ -15,7 +15,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // E04-REQ-23: Q keeps this app id (2026-12-24). A store wants an id
+        // that is unique there and can never change it.
         applicationId = "dev.tichu.tichu_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -29,11 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        // E04-REQ-21: one key for every release build, so that the APK of a
+        // later build installs over an earlier one and the phone keeps the
+        // saved match, the settings and the player. The key file and its
+        // password are public on purpose (Q, 2026-12-24): the app goes from
+        // hand to hand among friends. The key proves nothing about who built
+        // an APK. A store release needs another key, kept secret.
+        create("sideload") {
+            storeFile = file("sideload.jks")
+            storePassword = "tichu-sideload"
+            keyAlias = "sideload"
+            keyPassword = "tichu-sideload"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("sideload")
         }
     }
 }

@@ -21,6 +21,8 @@
   "settingsPlayerName": "Spielername",
   "settingsNoName": "Noch kein Name",
   "settingsChangeName": "Ändern",
+  "settingsBuild": "Build {number}",
+  "settingsLocalBuild": "Lokaler Build",
   "appLog": "App-Protokoll",
   "appLogEmpty": "Das Protokoll hat noch keine Zeilen.",
   "appLogCopy": "Protokoll kopieren",

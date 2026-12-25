@@ -11,7 +11,9 @@ name: CI
 #   German translation (INV-7).
 # android: builds the release APK and stores it as the artifact
 #   tichu-android-apk. Fails when the APK asks for the INTERNET permission
-#   (INV-3) or lacks a Bluetooth permission of the table (E03-REQ-31).
+#   (INV-3) or lacks a Bluetooth permission of the table (E03-REQ-31), and
+#   when it is not signed with the key of the repository, does not carry the
+#   run number as its version code, or allows a backup (E04-REQ-21 to 24).
 # ios: proves that the app compiles for iOS. An iPhone accepts no unsigned
 #   build, so the job stores no artifact. It needs a macOS runner, and GitHub
 #   often has none free, so it runs only when the change touches the iOS
@@ -176,8 +178,9 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-  # E01-REQ-36: the release APK of each push. Flutter signs it with the
-  # debug key, which is enough for a sideload.
+  # E01-REQ-36: the release APK of each push. E04-REQ-21, E04-REQ-22: Gradle
+  # signs it with the key file of the repository, and the number of this run
+  # is its version code, so it installs over the APK of an earlier run.
   android:
     needs: [packages, app]
     runs-on: ubuntu-latest
@@ -197,7 +200,11 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - run: flutter gen-l10n
-      - run: flutter build apk --release
+      # E04-REQ-25: the app shows the same number on its settings screen.
+      - run: >-
+          flutter build apk --release
+          --build-number="$GITHUB_RUN_NUMBER"
+          --dart-define=BUILD_NUMBER="$GITHUB_RUN_NUMBER"
       # INV-3: the app makes no network call. E03-REQ-31: the Bluetooth
       # table needs the 3 Bluetooth permissions of Android 12 and newer.
       # aapt2 prints the package and one line for each permission of the
@@ -225,6 +232,52 @@ jobs:
               exit 1
             fi
           done
+      # E04-REQ-21 to E04-REQ-24: what makes an update install over the old
+      # app and keeps the stored values on the phone. Each check prints what
+      # it compares, and fails when a tool prints nothing.
+      - name: The release APK has the key of the repository, the run number and no backup
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ ! -x "$tools/apksigner" ] || [ ! -x "$tools/aapt2" ]; then
+            echo "No apksigner or aapt2 in $ANDROID_HOME/build-tools." >&2
+            exit 1
+          fi
+
+          # The SHA-256 of the certificate in android/app/sideload.jks. It
+          # is written here and not read from the key file: a commit that
+          # swaps the key file fails, because no APK with another key
+          # installs over the builds that the players have.
+          key=87a398ee69837292b088454b5db3dd75692a73a2c9698cd2e0d3da32d742004c
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signers.txt"
+          # apksigner prints one line for each signer and signing scheme,
+          # as "Signer #1 certificate SHA-256 digest: <hex>" or as
+          # "V2 Signer: certificate SHA-256 digest: <hex>". Every line must
+          # name the one key: 2 different digests never equal it.
+          signed="$(sed -n 's/^.*Signer.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers.txt" | sort -u)"
+          echo "certificate of the key:  $key"
+          echo "certificate of the APK:  $signed"
+          if [ "$key" != "$signed" ]; then
+            echo "The release APK is not signed with the key of android/app/sideload.jks (E04-REQ-21)." >&2
+            exit 1
+          fi
+
+          "$tools/aapt2" dump badging "$apk" | grep '^package:' | tee "$RUNNER_TEMP/package.txt"
+          if ! grep -q "^package: name='dev\.tichu\.tichu_app' versionCode='$GITHUB_RUN_NUMBER' " "$RUNNER_TEMP/package.txt"; then
+            echo "The release APK is not dev.tichu.tichu_app with version code $GITHUB_RUN_NUMBER (E04-REQ-22, E04-REQ-23)." >&2
+            exit 1
+          fi
+
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "$RUNNER_TEMP/manifest.txt"
+          grep -E 'allowBackup|dataExtractionRules' "$RUNNER_TEMP/manifest.txt" || true
+          if ! grep -qE 'android:allowBackup\(0x[0-9a-f]+\)=false' "$RUNNER_TEMP/manifest.txt"; then
+            echo "The release APK does not set allowBackup to false (E04-REQ-24)." >&2
+            exit 1
+          fi
+          if ! grep -qE 'android:dataExtractionRules\(0x[0-9a-f]+\)=@' "$RUNNER_TEMP/manifest.txt"; then
+            echo "The release APK has no data extraction rules (E04-REQ-24)." >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: tichu-android-apk

@@ -4,7 +4,7 @@ type: feature
 ticket: '2'
 created: '2026-12-24'
 status: built
-baseline_revision: '298aa2f2953ea9a94f98fb67acc9c978b6c86b44'
+baseline_revision: '64f1ad331f7b0f6fe8fbeafefc59a7ec502cdc47'
 route: full
 route_source: auto
 risk: medium

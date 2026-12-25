@@ -564,6 +564,7 @@ void main() {
           'settings-name',
           'settings-change-name',
           'settings-log',
+          'settings-build',
           'settings-back',
         ];
         for (final font in [1.0, 2.0]) {
@@ -591,10 +592,15 @@ void main() {
             await tester.tap(byKey('memory-helper-switch'));
             await tester.pumpAndSettle();
             expectScreen(tester, keys, 'off, font $font');
-            // Room for one more line beside "Back" (story 3 of E04).
+            // "Back" stays at the right, and the build line stands beside it
+            // (E04-REQ-25).
             expect(
               tester.getRect(byKey('settings-back')).left,
               greaterThan(size.width / 2),
+            );
+            expect(
+              tester.getRect(byKey('settings-build')).right,
+              lessThanOrEqualTo(tester.getRect(byKey('settings-back')).left),
             );
             await tester.tap(byKey('settings-change-name'));
             await tester.pumpAndSettle();
