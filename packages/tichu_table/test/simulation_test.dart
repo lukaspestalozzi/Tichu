@@ -847,9 +847,56 @@ void searchTests() {
       });
     }
 
+    test('"expert" and "expert:<count>": the expert bot of the ladder with '
+        'the default count or its own, and no time budget', () async {
+      for (final (value, count) in [('expert', 80), ('expert:3', 3)]) {
+        final specs = <BotSpec>[];
+        final result = await run(
+          ['--matches', '2', '--team-a', value, '--team-b', 'heuristic'],
+          // The specification is what the test reads: the heuristic bot
+          // plays for every seat.
+          botFactory: (spec) {
+            specs.add(spec);
+            return HeuristicBot(spec);
+          },
+        );
+        expect(result.exitCode, 0);
+        expect(result.lines.last, startsWith('team A ($value) won '));
+        final experts = specs.where((spec) => spec.botId == 'expert');
+        expect(experts, hasLength(4));
+        for (final spec in experts) {
+          expect(spec.level, 4);
+          expect(spec.playouts, count);
+          expect(spec.budget, isNull);
+        }
+      }
+    });
+
+    test('simulate --matches 2 --team-a expert:2 --team-b heuristic, twice: '
+        '0 failed matches and the same text line for line', () async {
+      final arguments = [
+        '--matches',
+        '2',
+        '--target',
+        '300',
+        '--team-a',
+        'expert:2',
+        '--team-b',
+        'heuristic',
+      ];
+      final first = await run(arguments);
+      final second = await run(arguments);
+      expect(first.err, isEmpty);
+      expect(first.exitCode, 0);
+      expect(first.lines[2], 'finished 2, failed 0');
+      expect(first.lines[3], startsWith('team A (expert:2) won '));
+      expect(second.out, first.out);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
     test('the usage text says what the playout count is', () async {
       final result = await run(['--help']);
       expect(result.out, contains('search:<count>'));
+      expect(result.out, contains('expert:<count>'));
       expect(result.out, contains('playout count'));
       expect(result.out, contains('uses ${SearchBot.defaultPlayouts}.'));
     });

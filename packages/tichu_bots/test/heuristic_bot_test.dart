@@ -146,7 +146,12 @@ void main() {
       expect(bot, isA<HeuristicBot>());
       expect(bot.spec, heuristicSpec(7));
       expect(bot.spec.information, InformationAccess.seatView);
-      expect(botLevels, {'random': 0, 'heuristic': 1, 'search': 2});
+      expect(botLevels, {
+        'random': 0,
+        'heuristic': 1,
+        'search': 2,
+        'expert': 4,
+      });
     });
 
     test('Grand Tichu: it calls with the Dragon, the Phoenix and an Ace, and '

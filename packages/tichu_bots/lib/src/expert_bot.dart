@@ -4,10 +4,12 @@ import 'bot.dart';
 import 'heuristic_bot.dart';
 import 'heuristic_params.dart';
 import 'neural/neural_bot.dart';
+import 'neural/trained_net.dart';
 import 'search_bot.dart';
 
-/// Which parts of the [ExpertBot] are switched on. The bot of the app uses
-/// the default; the duel tool switches parts off to measure each of them.
+/// Which parts of the [ExpertBot] are switched on. The duel tool switches
+/// parts on and off to measure each of them. The bot of the app is the one
+/// of [ExpertBot.trained].
 final class ExpertOptions {
   const ExpertOptions({
     this.halving = true,
@@ -60,10 +62,10 @@ final class ExpertOptions {
   final bool dealsFitCalls;
 }
 
-/// The strongest bot: level 3 of the bot ladder.
+/// The strongest bot: level 4 of the bot ladder, see [ExpertBot.trained].
 ///
-/// It searches as the [SearchBot] does, with playouts of the heuristic bot
-/// on deals of the unseen cards, and differs in these parts:
+/// It searches as the [SearchBot] does, with playouts on deals of the unseen
+/// cards, and differs in these parts:
 ///
 /// - Halving: the candidates share the playouts of a request unequally.
 ///   After each of a few stages the worse half of the candidates is out,
@@ -71,7 +73,10 @@ final class ExpertOptions {
 ///   playouts as one of the search bot with the same count.
 /// - Calls: Grand Tichu, the Tichu call before the exchange and the Tichu
 ///   call before the first play are decided with playouts of the whole
-///   round: one arm with the call and one without.
+///   round, one arm with the call and one without, or by the [caller].
+/// - The move network: a network bot can be the player of the playouts in
+///   place of the heuristic bot, the [caller] and the [adviser] of the
+///   search.
 ///
 /// The bot reads the seat view of its request and nothing else (INV-2,
 /// AD-7). The 2 modes of the search bot hold here too: a specification
@@ -108,11 +113,36 @@ final class ExpertBot implements Bot, DealCounter {
              params: playerParams,
            );
 
+  /// The expert bot of the bot ladder, built from [spec] alone (AD-7): the
+  /// bot that `createBot` builds.
+  ///
+  /// The move network of the package ([trainedNet]) is the caller, the
+  /// adviser and the player of the playouts, the numbers of the rules are
+  /// the tuned ones, and the deals fit the calls. The values of the adviser
+  /// weigh as many deals as the deal limit of [spec].
+  factory ExpertBot.trained(BotSpec spec) {
+    final network = NeuralBot(
+      spec,
+      trainedNet,
+      playerParams: HeuristicParams.tuned,
+    );
+    return ExpertBot(
+      spec,
+      options: const ExpertOptions(dealsFitCalls: true),
+      playerParams: HeuristicParams.tuned,
+      player: network,
+      caller: network,
+      adviser: network,
+      adviserDeals: (spec.playouts ?? SearchBot.maxDeals).toDouble(),
+    );
+  }
+
   /// The bot id of this bot in a [BotSpec].
   static const String id = 'expert';
 
-  /// The place of this bot on the ladder of bot levels.
-  static const int level = 3;
+  /// The place of this bot on the ladder of bot levels: above the 2 levels
+  /// of the search bot, which the app numbers 2 and 3.
+  static const int level = 4;
 
   @override
   final BotSpec spec;
@@ -138,7 +168,9 @@ final class ExpertBot implements Bot, DealCounter {
     params: playerParams,
   );
 
-  /// The weight of the values of the [adviser], in deals.
+  /// The weight of the values of the [adviser], in deals, for a search
+  /// that plays all the playouts of its deal limit. A search by time that
+  /// plays a part of them gives the values that part of the weight.
   final double adviserDeals;
 
   final SearchClock _startClock;
@@ -452,6 +484,9 @@ final class ExpertBot implements Bot, DealCounter {
   /// playouts are split into stages of the same size, and after each stage
   /// the worse half of the arms is out. A search by time ends at [share] of
   /// what is left of the budget.
+  ///
+  /// [prior] is a value of each arm that counts as the results of
+  /// [priorDeals] more deals when the arms are compared.
   _Outcome _run({
     required int arms,
     required int deals,
@@ -464,9 +499,10 @@ final class ExpertBot implements Bot, DealCounter {
     double priorDeals = 0,
   }) {
     final sums = List<double>.filled(arms, 0);
-    // The sum of an arm with its prior value as [priorDeals] more deals.
+    // The sum of an arm with its prior value as [priorWeight] more deals.
+    var priorWeight = priorDeals;
     double total(int i) =>
-        prior == null ? sums[i] : sums[i] + priorDeals * prior[i];
+        prior == null ? sums[i] : sums[i] + priorWeight * prior[i];
 
     final played = List<int>.filled(arms, 0);
     var alive = [for (var i = 0; i < arms; i++) i];
@@ -506,6 +542,13 @@ final class ExpertBot implements Bot, DealCounter {
       }
       for (final i in alive) {
         played[i] = done;
+      }
+      if (elapsed != null) {
+        // A search by time that has played a part of the playouts of its
+        // deal limit gives the prior values that part of their weight. So
+        // they weigh as much against the deals played as in a search by
+        // count, whatever the deal limit is.
+        priorWeight = priorDeals * playouts / (most * (stage + 1) / stages);
       }
       if (alive.length > 1) {
         // Every arm that is in has played the same deals, so the sums
