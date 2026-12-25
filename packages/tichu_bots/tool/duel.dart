@@ -216,13 +216,19 @@ Bot botOf(String name, int seed) {
       ),
     );
   }
-  if (at >= 0 && name.startsWith('mix:', at + 1)) {
+  final mixed =
+      at >= 0 &&
+      (name.startsWith('mix:', at + 1) || name.startsWith('mixnet:', at + 1));
+  if (mixed) {
     // The expert bot with the network bot as caller and as adviser of its
     // search: `expert:<deals>:<options>@mix:<deals of the adviser>:<file>`.
+    // With `mixnet` in place of `mix` the network bot is the player of the
+    // playouts as well.
     if (spec.botId != ExpertBot.id) {
       throw FormatException('The bot "${spec.botId}" takes no network');
     }
-    final rest = name.substring(at + 5);
+    final inPlayouts = name.startsWith('mixnet:', at + 1);
+    final rest = name.substring(at + (inPlayouts ? 8 : 5));
     final colon = rest.indexOf(':');
     final path = rest.substring(colon + 1);
     final parts = name.substring(0, at).split(':');
@@ -237,6 +243,7 @@ Bot botOf(String name, int seed) {
           ? ExpertOptions.parse(parts[2])
           : const ExpertOptions(),
       playerParams: HeuristicParams.tuned,
+      player: inPlayouts ? network : null,
       caller: network,
       adviser: network,
       adviserDeals: double.parse(rest.substring(0, colon)),
