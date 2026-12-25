@@ -82,6 +82,8 @@ final class ExpertBot implements Bot, DealCounter {
     this.options = const ExpertOptions(),
     this.playerParams = const HeuristicParams(),
     RoundPlayer? player,
+    int? playerMoves,
+    this.ruleBase = false,
     this.caller,
     this.adviser,
     this.adviserDeals = 0,
@@ -96,6 +98,7 @@ final class ExpertBot implements Bot, DealCounter {
          ),
          playerParams: playerParams,
          player: player,
+         playerMoves: playerMoves,
        ),
        _player =
            player ??
@@ -131,6 +134,16 @@ final class ExpertBot implements Bot, DealCounter {
   /// adviser the bot also calls Tichu at its first play when the adviser
   /// does.
   final NeuralBot? adviser;
+
+  /// True when the adviser is told which candidate is the move of the
+  /// heuristic bot, as in its training. Else it takes the first candidate
+  /// for it, which is the move of the player of the playouts.
+  final bool ruleBase;
+
+  late final HeuristicBot _rule = HeuristicBot(
+    BotSpec(botId: HeuristicBot.id, level: HeuristicBot.level, seed: spec.seed),
+    params: playerParams,
+  );
 
   /// The weight of the values of the [adviser], in deals.
   final double adviserDeals;
@@ -289,7 +302,13 @@ final class ExpertBot implements Bot, DealCounter {
       share: share,
       halving: options.halving,
       // The first candidate is the move of the heuristic bot.
-      prior: adviser?.valuesOf(request, candidates, 0),
+      prior: adviser?.valuesOf(
+        request,
+        candidates,
+        ruleBase
+            ? candidates.indexOf(_rule.choose(request, mayCall: false))
+            : 0,
+      ),
       priorDeals: adviserDeals,
       playDeal: (deal, alive, sums) {
         // The same deal for every candidate: the luck of the deal cancels
