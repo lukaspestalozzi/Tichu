@@ -1,3 +1,3 @@
 # The duels of the bot lab, see .github/workflows/bot-lab.yml.
 # <name> <bot A> <bot B> <deals of one part> <parts>
-px320 expert:320:hega@mixnet:320:tools/train/models/v3-step4-256x3.bin expert:160:hega@mixnet:160:tools/train/models/v3-step4-256x3.bin 50 12
+apptime expert:200@app:1000 expert:80@app 30 20

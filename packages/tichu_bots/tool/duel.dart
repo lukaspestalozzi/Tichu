@@ -14,6 +14,11 @@
 // or `expert:<deals>`,
 // the last one also with its options: `expert:<deals>:<options>`.
 //
+// `expert:<deals>@app` is the expert bot of the ladder as `createBot`
+// builds it for the app, with the network of the package. With
+// `expert:<deals>@app:<milliseconds>` it also has a time limit for a move
+// and searches by time, as on a phone: such a duel does not repeat.
+//
 // `heuristic@<params>` and `search:<deals>@<params>` play with other numbers
 // of the rules of the heuristic bot (for the search bot: of the player of
 // its playouts). <params> is `tuned` for [HeuristicParams.tuned], or the
@@ -135,8 +140,8 @@ void report(List<List<int>> results) {
 /// The specification of the bot [name] with [seed].
 BotSpec specOf(String name, int seed) {
   final parts = name.split('@').first.split(':');
-  // The expert bot is not on the ladder of the app yet.
-  final level = parts[0] == ExpertBot.id || parts[0] == NeuralBot.id
+  // The network bot is on no ladder: it gets the level of the expert bot.
+  final level = parts[0] == NeuralBot.id
       ? ExpertBot.level
       : botLevels[parts[0]];
   if (level == null || parts.length > 3) {
@@ -158,6 +163,24 @@ BotSpec specOf(String name, int seed) {
 Bot botOf(String name, int seed) {
   final spec = specOf(name, seed);
   final at = name.indexOf('@');
+  if (at >= 0 && RegExp(r'^app(:[0-9]+)?$').hasMatch(name.substring(at + 1))) {
+    // The expert bot of the ladder: `expert:<deals>@app[:<milliseconds>]`.
+    if (spec.botId != ExpertBot.id || name.substring(0, at).contains('::')) {
+      throw FormatException('Only expert:<deals>@app is a bot: "$name"');
+    }
+    final limit = name.substring(at + 1).split(':');
+    return createBot(
+      BotSpec(
+        botId: spec.botId,
+        level: spec.level,
+        seed: spec.seed,
+        playouts: spec.playouts,
+        budget: limit.length == 2
+            ? Duration(milliseconds: int.parse(limit[1]))
+            : null,
+      ),
+    );
+  }
   if (spec.botId == NeuralBot.id) {
     // The network bot: `neural[:<margin in points>[:p]]@<weight file>`,
     // with `p` it never ends its hand before a partner that has called. It was trained beside the
