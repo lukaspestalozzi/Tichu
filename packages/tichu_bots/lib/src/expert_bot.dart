@@ -82,8 +82,6 @@ final class ExpertBot implements Bot, DealCounter {
     this.options = const ExpertOptions(),
     this.playerParams = const HeuristicParams(),
     RoundPlayer? player,
-    int? playerMoves,
-    this.ruleBase = false,
     this.caller,
     this.adviser,
     this.adviserDeals = 0,
@@ -98,7 +96,6 @@ final class ExpertBot implements Bot, DealCounter {
          ),
          playerParams: playerParams,
          player: player,
-         playerMoves: playerMoves,
        ),
        _player =
            player ??
@@ -135,11 +132,7 @@ final class ExpertBot implements Bot, DealCounter {
   /// does.
   final NeuralBot? adviser;
 
-  /// True when the adviser is told which candidate is the move of the
-  /// heuristic bot, as in its training. Else it takes the first candidate
-  /// for it, which is the move of the player of the playouts.
-  final bool ruleBase;
-
+  // The heuristic bot whose move the adviser was trained to compare with.
   late final HeuristicBot _rule = HeuristicBot(
     BotSpec(botId: HeuristicBot.id, level: HeuristicBot.level, seed: spec.seed),
     params: playerParams,
@@ -305,9 +298,9 @@ final class ExpertBot implements Bot, DealCounter {
       prior: adviser?.valuesOf(
         request,
         candidates,
-        ruleBase
-            ? candidates.indexOf(_rule.choose(request, mayCall: false))
-            : 0,
+        // The first candidate is the move of the player of the playouts,
+        // which is another player with a network in the playouts.
+        candidates.indexOf(_rule.choose(request, mayCall: false)),
       ),
       priorDeals: adviserDeals,
       playDeal: (deal, alive, sums) {

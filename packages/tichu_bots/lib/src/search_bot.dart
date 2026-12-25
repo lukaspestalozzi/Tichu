@@ -54,9 +54,7 @@ final class SearchBot implements Bot, DealCounter {
   /// The bot of [spec]. [startClock] is the clock of the search by time: a
   /// test passes its own one. [playerParams] are the numbers of the rules
   /// of the heuristic bot that plays the playouts: the default values with
-  /// none. [player] plays the playouts in place of the heuristic bot: the
-  /// whole playout, or with [playerMoves] that many moves after the
-  /// candidate, and the heuristic bot plays the rest.
+  /// none. [player] plays the playouts in place of the heuristic bot.
   ///
   /// Throws an [ArgumentError] when the playout count of [spec] is below 1,
   /// and when its time budget is below 1 ms or no whole number of
@@ -66,16 +64,7 @@ final class SearchBot implements Bot, DealCounter {
     this._startClock = _startStopwatch,
     HeuristicParams playerParams = const HeuristicParams(),
     RoundPlayer? player,
-    this.playerMoves,
   }) : playouts = spec.playouts,
-       _later = HeuristicBot(
-         BotSpec(
-           botId: HeuristicBot.id,
-           level: HeuristicBot.level,
-           seed: spec.seed,
-         ),
-         params: playerParams,
-       ),
        _player =
            player ??
            HeuristicBot(
@@ -134,13 +123,6 @@ final class SearchBot implements Bot, DealCounter {
   /// The player of every seat in a playout, and of the requests before the
   /// first play of a round.
   final RoundPlayer _player;
-
-  /// How many moves of a playout the player of the bot plays, or null for
-  /// the whole playout.
-  final int? playerMoves;
-
-  // The player of the rest of a playout.
-  final RoundPlayer _later;
 
   // Scratch lists of [_holdsBomb].
   final List<int> _perRank = List<int>.filled(13, 0);
@@ -616,12 +598,8 @@ final class SearchBot implements Bot, DealCounter {
       state = _apply(state, seat, first);
     }
     var steps = 0;
-    final playerMoves = this.playerMoves;
     while (state.phase == Phase.playing || state.phase == Phase.dragonGift) {
       if (++steps > 2000) throw StateError('a playout does not end');
-      final player = playerMoves == null || steps <= playerMoves
-          ? _player
-          : _later;
       final turn = state.turn!;
       var actor = turn;
       Move? move;
@@ -631,7 +609,7 @@ final class SearchBot implements Bot, DealCounter {
         for (var other = 0; other < seatCount; other++) {
           if (other == turn || other == silent) continue;
           if (!_holdsBomb(state.hands[other])) continue;
-          move = player.choose(
+          move = _player.choose(
             BotRequest(
               view: viewFor(state, other),
               mustAct: false,
@@ -645,7 +623,7 @@ final class SearchBot implements Bot, DealCounter {
         }
       }
       silent = -1;
-      move ??= player.choose(
+      move ??= _player.choose(
         BotRequest(
           view: viewFor(state, turn),
           mustAct: true,

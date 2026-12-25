@@ -223,21 +223,14 @@ Bot botOf(String name, int seed) {
     // The expert bot with the network bot as caller and as adviser of its
     // search: `expert:<deals>:<options>@mix:<deals of the adviser>:<file>`.
     // With `mixnet` in place of `mix` the network bot is the player of the
-    // playouts as well: `...@mixnet:<deals of the adviser>:[p<moves>:]<file>`.
+    // playouts as well.
     if (spec.botId != ExpertBot.id) {
       throw FormatException('The bot "${spec.botId}" takes no network');
     }
     final inPlayouts = name.startsWith('mixnet:', at + 1);
     final rest = name.substring(at + (inPlayouts ? 8 : 5));
     final colon = rest.indexOf(':');
-    // `p<moves>:` before the file: the network plays that many moves of a
-    // playout and the heuristic bot the rest.
-    final moves = RegExp(r'^p(\d+):').firstMatch(rest.substring(colon + 1));
-    // `r:` before the file: the adviser knows the move of the heuristic bot.
-    final ruleBase = rest.startsWith('r:', colon + 1 + (moves?.end ?? 0));
-    final path = rest.substring(
-      colon + 1 + (moves?.end ?? 0) + (ruleBase ? 2 : 0),
-    );
+    final path = rest.substring(colon + 1);
     final parts = name.substring(0, at).split(':');
     final network = NeuralBot(
       spec,
@@ -251,8 +244,6 @@ Bot botOf(String name, int seed) {
           : const ExpertOptions(),
       playerParams: HeuristicParams.tuned,
       player: inPlayouts ? network : null,
-      playerMoves: moves == null ? null : int.parse(moves.group(1)!),
-      ruleBase: ruleBase,
       caller: network,
       adviser: network,
       adviserDeals: double.parse(rest.substring(0, colon)),
